@@ -28,9 +28,26 @@ import * as z from "zod/mini";
 
 import { getSession } from "@/auth/func";
 
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/components/alert-dialog";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
-import { ModalDialog } from "@/components/dialog";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/field";
 import { Input } from "@/components/input";
 import {
@@ -470,119 +487,122 @@ function CreateUserDialog({ open, onClose }: { open: boolean; onClose: () => voi
 	};
 
 	return (
-		<ModalDialog
+		<Dialog
 			open={open}
-			onClose={handleClose}
-			title="Create email account"
-			titleId={titleId}
-			description="Provision a new email and password login."
-			closedBy="closerequest"
+			onOpenChange={(nextOpen) => {
+				if (!nextOpen) handleClose();
+			}}
 		>
-			<Form
-				aria-labelledby={titleId}
-				errors={fieldErrors}
-				onFormSubmit={handleSubmit}
-				className="flex flex-col gap-3"
-			>
-				<Field name="email">
-					<FieldLabel htmlFor="create-user-email">Email</FieldLabel>
-					<Input
-						id="create-user-email"
-						name="email"
-						type="email"
-						value={email}
-						onChange={(e) => setEmail(e.target.value)}
-						placeholder="user@example.com"
-						autoComplete="off"
-						spellCheck={false}
-						enterKeyHint="next"
-						autoFocus
-						data-autofocus=""
-						required
-					/>
-					<FieldError />
-				</Field>
-
-				<Field name="name">
-					<FieldLabel htmlFor="create-user-name">Display name</FieldLabel>
-					<Input
-						id="create-user-name"
-						name="name"
-						type="text"
-						value={name}
-						onChange={(e) => setName(e.target.value)}
-						placeholder="Optional"
-						autoComplete="off"
-						enterKeyHint="next"
-					/>
-					<FieldDescription>
-						Optional — defaults to the email prefix if left blank.
-					</FieldDescription>
-					<FieldError />
-				</Field>
-
-				<Field name="password">
-					<FieldLabel htmlFor="create-user-password">Password</FieldLabel>
-					<InputGroup>
-						<InputGroupInput
-							id="create-user-password"
-							name="password"
-							type={showPassword ? "text" : "password"}
-							value={password}
-							onChange={(e) => setPassword(e.target.value)}
-							placeholder="Minimum 8 characters"
-							autoComplete="new-password"
-							enterKeyHint="done"
-							minLength={8}
+			<DialogContent className="sm:max-w-md">
+				<DialogHeader>
+					<DialogTitle id={titleId}>Create email account</DialogTitle>
+					<DialogDescription>Provision a new email and password login.</DialogDescription>
+				</DialogHeader>
+				<Form
+					aria-labelledby={titleId}
+					errors={fieldErrors}
+					onFormSubmit={handleSubmit}
+					className="flex flex-col gap-3"
+				>
+					<Field name="email">
+						<FieldLabel htmlFor="create-user-email">Email</FieldLabel>
+						<Input
+							id="create-user-email"
+							name="email"
+							type="email"
+							value={email}
+							onChange={(e) => setEmail(e.target.value)}
+							placeholder="user@example.com"
+							autoComplete="off"
+							spellCheck={false}
+							enterKeyHint="next"
+							autoFocus
 							required
 						/>
-						<InputGroupAddon align="inline-end">
-							<InputGroupButton
-								type="button"
-								size="icon-xs"
-								aria-label="Generate password"
-								title="Generate password"
-								onClick={() => {
-									setPassword(generateSecurePassword());
-									setShowPassword(true);
-								}}
-							>
-								<LucideRefreshCw />
-							</InputGroupButton>
-							<InputGroupButton
-								type="button"
-								size="icon-xs"
-								aria-label="Copy password"
-								title="Copy password"
-								disabled={!password}
-								onClick={handleCopyPassword}
-							>
-								<LucideCopy />
-							</InputGroupButton>
-							<InputGroupButton
-								type="button"
-								size="icon-xs"
-								aria-pressed={showPassword}
-								aria-label={showPassword ? "Hide password" : "Show password"}
-								onClick={() => setShowPassword((prev) => !prev)}
-							>
-								{showPassword ? <LucideEyeOff /> : <LucideEye />}
-							</InputGroupButton>
-						</InputGroupAddon>
-					</InputGroup>
-					<FieldError />
-				</Field>
+						<FieldError />
+					</Field>
 
-				<div className="mt-1 flex justify-end gap-2">
-					<Button type="button" variant="outline" onClick={handleClose}>
-						Cancel
-					</Button>
-					<Button type="submit" disabled={createMutation.isPending}>
-						{createMutation.isPending ? "Creating..." : "Create account"}
-					</Button>
-				</div>
-			</Form>
-		</ModalDialog>
+					<Field name="name">
+						<FieldLabel htmlFor="create-user-name">Display name</FieldLabel>
+						<Input
+							id="create-user-name"
+							name="name"
+							type="text"
+							value={name}
+							onChange={(e) => setName(e.target.value)}
+							placeholder="Optional"
+							autoComplete="off"
+							enterKeyHint="next"
+						/>
+						<FieldDescription>
+							Optional — defaults to the email prefix if left blank.
+						</FieldDescription>
+						<FieldError />
+					</Field>
+
+					<Field name="password">
+						<FieldLabel htmlFor="create-user-password">Password</FieldLabel>
+						<InputGroup>
+							<InputGroupInput
+								id="create-user-password"
+								name="password"
+								type={showPassword ? "text" : "password"}
+								value={password}
+								onChange={(e) => setPassword(e.target.value)}
+								placeholder="Minimum 8 characters"
+								autoComplete="new-password"
+								enterKeyHint="done"
+								minLength={8}
+								required
+							/>
+							<InputGroupAddon align="inline-end">
+								<InputGroupButton
+									type="button"
+									size="icon-xs"
+									aria-label="Generate password"
+									title="Generate password"
+									onClick={() => {
+										setPassword(generateSecurePassword());
+										setShowPassword(true);
+									}}
+								>
+									<LucideRefreshCw />
+								</InputGroupButton>
+								<InputGroupButton
+									type="button"
+									size="icon-xs"
+									aria-label="Copy password"
+									title="Copy password"
+									disabled={!password}
+									onClick={handleCopyPassword}
+								>
+									<LucideCopy />
+								</InputGroupButton>
+								<InputGroupButton
+									type="button"
+									size="icon-xs"
+									aria-pressed={showPassword}
+									aria-label={showPassword ? "Hide password" : "Show password"}
+									onClick={() => setShowPassword((prev) => !prev)}
+								>
+									{showPassword ? <LucideEyeOff /> : <LucideEye />}
+								</InputGroupButton>
+							</InputGroupAddon>
+						</InputGroup>
+						<FieldError />
+					</Field>
+
+					<DialogFooter className="mt-1">
+						<Button type="button" variant="outline" onClick={handleClose}>
+							Cancel
+						</Button>
+						<Button type="submit" disabled={createMutation.isPending}>
+							{createMutation.isPending ? "Creating..." : "Create account"}
+						</Button>
+					</DialogFooter>
+				</Form>
+			</DialogContent>
+		</Dialog>
 	);
 }
 
@@ -651,104 +671,109 @@ function ResetPasswordDialog({
 	};
 
 	return (
-		<ModalDialog
+		<Dialog
 			open={user !== null}
-			onClose={handleClose}
-			title="Reset password"
-			titleId={titleId}
-			description={user ? `Set a new password for ${user.email}.` : undefined}
-			closedBy="closerequest"
+			onOpenChange={(nextOpen) => {
+				if (!nextOpen) handleClose();
+			}}
 		>
-			<Form
-				aria-labelledby={titleId}
-				errors={fieldErrors}
-				onFormSubmit={handleSubmit}
-				className="flex flex-col gap-3"
-			>
-				<Field name="newPassword">
-					<FieldLabel htmlFor="reset-user-password">New password</FieldLabel>
-					<InputGroup>
-						<InputGroupInput
-							id="reset-user-password"
-							name="newPassword"
-							type={showPassword ? "text" : "password"}
-							value={newPassword}
-							onChange={(e) => setNewPassword(e.target.value)}
-							placeholder="Minimum 8 characters"
-							autoComplete="new-password"
-							enterKeyHint="done"
-							minLength={8}
-							autoFocus
-							data-autofocus=""
-							required
+			<DialogContent className="sm:max-w-md">
+				<DialogHeader>
+					<DialogTitle id={titleId}>Reset password</DialogTitle>
+					{user && (
+						<DialogDescription>Set a new password for {user.email}.</DialogDescription>
+					)}
+				</DialogHeader>
+				<Form
+					aria-labelledby={titleId}
+					errors={fieldErrors}
+					onFormSubmit={handleSubmit}
+					className="flex flex-col gap-3"
+				>
+					<Field name="newPassword">
+						<FieldLabel htmlFor="reset-user-password">New password</FieldLabel>
+						<InputGroup>
+							<InputGroupInput
+								id="reset-user-password"
+								name="newPassword"
+								type={showPassword ? "text" : "password"}
+								value={newPassword}
+								onChange={(e) => setNewPassword(e.target.value)}
+								placeholder="Minimum 8 characters"
+								autoComplete="new-password"
+								enterKeyHint="done"
+								minLength={8}
+								autoFocus
+								required
+							/>
+							<InputGroupAddon align="inline-end">
+								<InputGroupButton
+									type="button"
+									size="icon-xs"
+									aria-label="Generate password"
+									title="Generate password"
+									onClick={() => {
+										setNewPassword(generateSecurePassword());
+										setShowPassword(true);
+									}}
+								>
+									<LucideRefreshCw />
+								</InputGroupButton>
+								<InputGroupButton
+									type="button"
+									size="icon-xs"
+									aria-label="Copy password"
+									title="Copy password"
+									disabled={!newPassword}
+									onClick={() => {
+										if (!newPassword) return;
+										navigator.clipboard.writeText(newPassword);
+										toast.success("Copied password to clipboard");
+									}}
+								>
+									<LucideCopy />
+								</InputGroupButton>
+								<InputGroupButton
+									type="button"
+									size="icon-xs"
+									aria-pressed={showPassword}
+									aria-label={showPassword ? "Hide password" : "Show password"}
+									onClick={() => setShowPassword((prev) => !prev)}
+								>
+									{showPassword ? <LucideEyeOff /> : <LucideEye />}
+								</InputGroupButton>
+							</InputGroupAddon>
+						</InputGroup>
+						<FieldError />
+					</Field>
+
+					<div className="flex items-center gap-2">
+						<input
+							id="reset-revoke-sessions"
+							name="revokeSessions"
+							type="checkbox"
+							checked={revokeSessions}
+							onChange={(e) => setRevokeSessions(e.target.checked)}
+							className="size-3.5 accent-primary"
 						/>
-						<InputGroupAddon align="inline-end">
-							<InputGroupButton
-								type="button"
-								size="icon-xs"
-								aria-label="Generate password"
-								title="Generate password"
-								onClick={() => {
-									setNewPassword(generateSecurePassword());
-									setShowPassword(true);
-								}}
-							>
-								<LucideRefreshCw />
-							</InputGroupButton>
-							<InputGroupButton
-								type="button"
-								size="icon-xs"
-								aria-label="Copy password"
-								title="Copy password"
-								disabled={!newPassword}
-								onClick={() => {
-									if (!newPassword) return;
-									navigator.clipboard.writeText(newPassword);
-									toast.success("Copied password to clipboard");
-								}}
-							>
-								<LucideCopy />
-							</InputGroupButton>
-							<InputGroupButton
-								type="button"
-								size="icon-xs"
-								aria-pressed={showPassword}
-								aria-label={showPassword ? "Hide password" : "Show password"}
-								onClick={() => setShowPassword((prev) => !prev)}
-							>
-								{showPassword ? <LucideEyeOff /> : <LucideEye />}
-							</InputGroupButton>
-						</InputGroupAddon>
-					</InputGroup>
-					<FieldError />
-				</Field>
+						<label htmlFor="reset-revoke-sessions" className="text-xs text-foreground">
+							{user?.isCurrentUser
+								? "Revoke other active sessions"
+								: "Revoke active sessions"}
+						</label>
+					</div>
 
-				<div className="flex items-center gap-2">
-					<input
-						id="reset-revoke-sessions"
-						name="revokeSessions"
-						type="checkbox"
-						checked={revokeSessions}
-						onChange={(e) => setRevokeSessions(e.target.checked)}
-						className="size-3.5 accent-primary"
-					/>
-					<label htmlFor="reset-revoke-sessions" className="text-xs text-foreground">
-						{user?.isCurrentUser
-							? "Revoke other active sessions"
-							: "Revoke active sessions"}
-					</label>
-				</div>
-
-				<div className="mt-1 flex justify-end gap-2">
-					<Button type="button" variant="outline" onClick={handleClose}>
-						Cancel
-					</Button>
-					<Button type="submit" disabled={resetMutation.isPending}>
-						{resetMutation.isPending ? "Updating..." : "Update password"}
-					</Button>
-				</div>
-			</Form>
-		</ModalDialog>
+					<DialogFooter className="mt-1">
+						<Button type="button" variant="outline" onClick={handleClose}>
+							Cancel
+						</Button>
+						<Button type="submit" disabled={resetMutation.isPending}>
+							{resetMutation.isPending ? "Updating..." : "Update password"}
+						</Button>
+					</DialogFooter>
+				</Form>
+			</DialogContent>
+		</Dialog>
 	);
 }
 
@@ -778,50 +803,48 @@ function RevokeSessionsDialog({
 	});
 
 	return (
-		<ModalDialog
+		<AlertDialog
 			open={user !== null}
-			onClose={onClose}
-			title={user?.isCurrentUser ? "Revoke other sessions" : "Revoke active sessions"}
-			closedBy="any"
+			onOpenChange={(nextOpen) => {
+				if (!nextOpen) onClose();
+			}}
 		>
-			<p className="text-xs text-muted-foreground">
-				{user?.isCurrentUser ? (
-					<>
-						This will sign out all other active sessions for{" "}
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-							{user.email}
-						</code>
-						, keeping your current session signed in.
-					</>
-				) : (
-					<>
-						This will immediately sign out all active sessions for{" "}
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-							{user?.email}
-						</code>
-						.
-					</>
-				)}
-			</p>
-			<div className="mt-1 flex justify-end gap-2">
-				<Button
-					type="button"
-					variant="outline"
-					autoFocus
-					data-autofocus=""
-					onClick={onClose}
-				>
-					Cancel
-				</Button>
-				<Button
-					type="button"
-					disabled={revokeMutation.isPending || !user}
-					onClick={() => user && revokeMutation.mutate(user.id)}
-				>
-					{revokeMutation.isPending ? "Revoking..." : "Revoke sessions"}
-				</Button>
-			</div>
-		</ModalDialog>
+			<AlertDialogContent>
+				<AlertDialogHeader>
+					<AlertDialogTitle>
+						{user?.isCurrentUser ? "Revoke other sessions" : "Revoke active sessions"}
+					</AlertDialogTitle>
+					<AlertDialogDescription>
+						{user?.isCurrentUser ? (
+							<>
+								This will sign out all other active sessions for{" "}
+								<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+									{user.email}
+								</code>
+								, keeping your current session signed in.
+							</>
+						) : (
+							<>
+								This will immediately sign out all active sessions for{" "}
+								<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+									{user?.email}
+								</code>
+								.
+							</>
+						)}
+					</AlertDialogDescription>
+				</AlertDialogHeader>
+				<AlertDialogFooter>
+					<AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+					<AlertDialogAction
+						disabled={revokeMutation.isPending || !user}
+						onClick={() => user && revokeMutation.mutate(user.id)}
+					>
+						{revokeMutation.isPending ? "Revoking..." : "Revoke sessions"}
+					</AlertDialogAction>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
 	);
 }
 
@@ -841,31 +864,34 @@ function DeleteUserDialog({ user, onClose }: { user: AdminUserItem | null; onClo
 	});
 
 	return (
-		<ModalDialog open={user !== null} onClose={onClose} title="Delete user" closedBy="any">
-			<p className="text-xs text-muted-foreground">
-				Permanently delete{" "}
-				<code className="rounded bg-accent px-1 py-0.5 text-foreground">{user?.email}</code>{" "}
-				along with all linked accounts and sessions? This action cannot be undone.
-			</p>
-			<div className="mt-1 flex justify-end gap-2">
-				<Button
-					type="button"
-					variant="outline"
-					autoFocus
-					data-autofocus=""
-					onClick={onClose}
-				>
-					Cancel
-				</Button>
-				<Button
-					type="button"
-					variant="destructive"
-					disabled={deleteMutation.isPending || !user}
-					onClick={() => user && deleteMutation.mutate(user.id)}
-				>
-					{deleteMutation.isPending ? "Deleting..." : "Delete user"}
-				</Button>
-			</div>
-		</ModalDialog>
+		<AlertDialog
+			open={user !== null}
+			onOpenChange={(nextOpen) => {
+				if (!nextOpen) onClose();
+			}}
+		>
+			<AlertDialogContent>
+				<AlertDialogHeader>
+					<AlertDialogTitle>Delete user</AlertDialogTitle>
+					<AlertDialogDescription>
+						Permanently delete{" "}
+						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+							{user?.email}
+						</code>{" "}
+						along with all linked accounts and sessions? This action cannot be undone.
+					</AlertDialogDescription>
+				</AlertDialogHeader>
+				<AlertDialogFooter>
+					<AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+					<AlertDialogAction
+						variant="destructive"
+						disabled={deleteMutation.isPending || !user}
+						onClick={() => user && deleteMutation.mutate(user.id)}
+					>
+						{deleteMutation.isPending ? "Deleting..." : "Delete user"}
+					</AlertDialogAction>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
 	);
 }
