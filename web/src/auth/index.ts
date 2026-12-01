@@ -1,6 +1,7 @@
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
+import { admin } from "better-auth/plugins/admin";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 
 import { checkDiscordAccess } from "@/auth/func";
@@ -55,5 +56,5 @@ export const auth = betterAuth({
 			}
 		}),
 	},
-	plugins: [tanstackStartCookies()],
+	plugins: [admin(), tanstackStartCookies()],
 });

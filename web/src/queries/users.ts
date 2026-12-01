@@ -1,10 +1,11 @@
 import { queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
+import { APIError } from "better-auth/api";
 import { and, eq, ne } from "drizzle-orm";
 import * as z from "zod/mini";
 
-import { isAdminUser } from "@/auth/func";
+import { isAdminRole } from "@/auth/func";
 
 import { session } from "@/db/schema";
 
@@ -15,7 +16,18 @@ import type { UserItem } from "@/types/users";
 
 import { auth } from "@/auth";
 import { db } from "@/db";
-import { env } from "@/env";
+
+function rethrowAuthApiError(error: unknown): never {
+	if (error instanceof APIError) {
+		if (error.body?.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL") {
+			setResponseStatus(409);
+			throw new Error("A user with this email already exists.");
+		}
+		setResponseStatus(error.statusCode);
+		throw new Error(error.body?.message ?? error.message);
+	}
+	throw error;
+}
 
 export const fetchUsersInput = z.object({
 	search: z.optional(z.string().check(z.trim())),
@@ -35,6 +47,7 @@ export const fetchUsers = createServerFn({ method: "GET" })
 				name: true,
 				email: true,
 				emailVerified: true,
+				role: true,
 				createdAt: true,
 			},
 			with: {
@@ -78,9 +91,7 @@ export const fetchUsers = createServerFn({ method: "GET" })
 				createdAt: row.createdAt,
 				providers,
 				activeSessionCount,
-				isAdmin:
-					env.ADMIN_USERS.includes(row.email.toLowerCase()) &&
-					providers.includes("credential"),
+				isAdmin: isAdminRole(row.role),
 				isCurrentUser: row.id === context.auth.session.user.id,
 			});
 		}
@@ -124,44 +135,29 @@ export const createEmailUserInput = z.object({
 export const createEmailUser = createServerFn({ method: "POST" })
 	.validator(createEmailUserInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
-	.handler(async ({ data }) => {
+	.handler(async ({ context, data }) => {
 		const email = data.email.toLowerCase();
 		const name = data.name && data.name.length > 0 ? data.name : email.split("@")[0];
 
-		const ctx = await auth.$context;
-		const existing = await ctx.internalAdapter.findUserByEmail(email);
-		if (existing?.user) {
-			setResponseStatus(409);
-			throw new Error("A user with this email already exists.");
-		}
-
-		const hashedPassword = await ctx.password.hash(data.password);
-		const createdUser = await ctx.internalAdapter.createUser(
-			{
-				email,
-				name,
-				emailVerified: false,
-			},
-			{ method: "email-password" },
-		);
-
 		try {
-			await ctx.internalAdapter.linkAccount({
-				userId: createdUser.id,
-				providerId: "credential",
-				accountId: createdUser.id,
-				password: hashedPassword,
+			const created = await auth.api.createUser({
+				headers: context.auth.headers,
+				body: {
+					email,
+					password: data.password,
+					name,
+					role: "user",
+				},
 			});
-		} catch (error) {
-			await ctx.internalAdapter.deleteUser(createdUser.id);
-			throw error;
-		}
 
-		return {
-			id: createdUser.id,
-			email: createdUser.email,
-			name: createdUser.name,
-		};
+			return {
+				id: created.user.id,
+				email: created.user.email,
+				name: created.user.name,
+			};
+		} catch (error) {
+			rethrowAuthApiError(error);
+		}
 	});
 
 export const resetUserPasswordInput = z.object({
@@ -177,29 +173,43 @@ export const resetUserPassword = createServerFn({ method: "POST" })
 	.validator(resetUserPasswordInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ context, data }) => {
-		const ctx = await auth.$context;
-		const cred = await ctx.internalAdapter.findCredentialAccount(data.userId);
+		const cred = await db.query.account.findFirst({
+			columns: { id: true },
+			where: { userId: data.userId, providerId: "credential" },
+		});
 		if (!cred) {
 			setResponseStatus(400);
 			throw new Error("This user does not have an email/password account.");
 		}
 
-		const hashedPassword = await ctx.password.hash(data.newPassword);
-		await ctx.internalAdapter.updatePassword(data.userId, hashedPassword);
+		try {
+			await auth.api.setUserPassword({
+				headers: context.auth.headers,
+				body: {
+					userId: data.userId,
+					newPassword: data.newPassword,
+				},
+			});
 
-		if (data.revokeSessions) {
-			if (data.userId === context.auth.session.user.id) {
-				await db
-					.delete(session)
-					.where(
-						and(
-							eq(session.userId, data.userId),
-							ne(session.id, context.auth.session.session.id),
-						),
-					);
-			} else {
-				await ctx.internalAdapter.deleteUserSessions(data.userId);
+			if (data.revokeSessions) {
+				if (data.userId === context.auth.session.user.id) {
+					await db
+						.delete(session)
+						.where(
+							and(
+								eq(session.userId, data.userId),
+								ne(session.id, context.auth.session.session.id),
+							),
+						);
+				} else {
+					await auth.api.revokeUserSessions({
+						headers: context.auth.headers,
+						body: { userId: data.userId },
+					});
+				}
 			}
+		} catch (error) {
+			rethrowAuthApiError(error);
 		}
 
 		return { ok: true };
@@ -223,8 +233,43 @@ export const revokeUserSessions = createServerFn({ method: "POST" })
 					),
 				);
 		} else {
-			const ctx = await auth.$context;
-			await ctx.internalAdapter.deleteUserSessions(data.userId);
+			try {
+				await auth.api.revokeUserSessions({
+					headers: context.auth.headers,
+					body: { userId: data.userId },
+				});
+			} catch (error) {
+				rethrowAuthApiError(error);
+			}
+		}
+
+		return { ok: true };
+	});
+
+export const setUserRoleInput = z.object({
+	userId: z.string().check(z.minLength(1, "User ID is required")),
+	role: z.enum(["admin", "user"]),
+});
+
+export const setUserRole = createServerFn({ method: "POST" })
+	.validator(setUserRoleInput)
+	.middleware([adminAuthMiddleware, loggingMiddleware])
+	.handler(async ({ context, data }) => {
+		if (data.userId === context.auth.session.user.id) {
+			setResponseStatus(400);
+			throw new Error("You cannot change your own role.");
+		}
+
+		try {
+			await auth.api.setRole({
+				headers: context.auth.headers,
+				body: {
+					userId: data.userId,
+					role: data.role,
+				},
+			});
+		} catch (error) {
+			rethrowAuthApiError(error);
 		}
 
 		return { ok: true };
@@ -243,21 +288,30 @@ export const deleteUser = createServerFn({ method: "POST" })
 			throw new Error("You cannot delete your own account.");
 		}
 
-		const ctx = await auth.$context;
-		const target = await ctx.internalAdapter.findUserById(data.userId);
+		const target = await db.query.user.findFirst({
+			columns: { id: true, role: true },
+			where: { id: data.userId },
+		});
 		if (!target) {
 			setResponseStatus(404);
 			throw new Error("User not found.");
 		}
 
-		if (await isAdminUser(target.id, target.email)) {
+		if (isAdminRole(target.role)) {
 			setResponseStatus(400);
 			throw new Error(
-				"Configured admin accounts cannot be deleted from the UI. Remove them from ADMIN_USERS first.",
+				"Admin accounts cannot be deleted directly. Remove their admin role first.",
 			);
 		}
 
-		await ctx.internalAdapter.deleteUser(data.userId);
+		try {
+			await auth.api.removeUser({
+				headers: context.auth.headers,
+				body: { userId: data.userId },
+			});
+		} catch (error) {
+			rethrowAuthApiError(error);
+		}
 
 		return { ok: true };
 	});

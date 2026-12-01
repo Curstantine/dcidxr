@@ -3,30 +3,22 @@ import { getRequestHeaders, setResponseStatus } from "@tanstack/react-start/serv
 import { APIError } from "better-auth/api";
 
 import { auth } from "@/auth";
-import { db } from "@/db";
 import { env } from "@/env";
 
-export const isAdminUser = createServerOnlyFn(
-	async (userId: string, email: string): Promise<boolean> => {
-		if (!env.ADMIN_USERS.includes(email.trim().toLowerCase())) return false;
-
-		const credentialAccount = await db.query.account.findFirst({
-			columns: { id: true },
-			where: { userId, providerId: "credential" },
-		});
-
-		return credentialAccount !== undefined;
-	},
-);
+export function isAdminRole(role?: string | null): boolean {
+	if (!role) return false;
+	return role
+		.split(",")
+		.map((r) => r.trim())
+		.includes("admin");
+}
 
 export const getSession = createServerFn({ method: "GET" }).handler(async () => {
 	const headers = getRequestHeaders();
 	const session = await auth.api.getSession({ headers });
 	if (!session) return null;
 
-	const isAdmin = await isAdminUser(session.user.id, session.user.email);
-
-	return { ...session, isAdmin };
+	return { ...session, isAdmin: isAdminRole(session.user.role) };
 });
 
 export const ensureSessionUtil = createServerOnlyFn(async () => {
@@ -43,9 +35,8 @@ export const ensureSessionUtil = createServerOnlyFn(async () => {
 
 export const ensureAdminSessionUtil = createServerOnlyFn(async () => {
 	const { headers, session } = await ensureSessionUtil();
-	const isAdmin = await isAdminUser(session.user.id, session.user.email);
 
-	if (!isAdmin) {
+	if (!isAdminRole(session.user.role)) {
 		setResponseStatus(403);
 		throw new Error("Forbidden");
 	}

@@ -1,6 +1,8 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { admin } from "better-auth/plugins/admin";
 import { config } from "dotenv";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 
 import { relations } from "../src/db/relations.ts";
@@ -16,9 +18,17 @@ const auth = betterAuth({
 	database: drizzleAdapter(db, { provider: "pg", schema }),
 	emailAndPassword: {
 		enabled: true,
-		disableSignUp: false,
 	},
+	plugins: [admin()],
 });
+
+function isAdminRole(role?: string | null): boolean {
+	if (!role) return false;
+	return role
+		.split(",")
+		.map((r) => r.trim())
+		.includes("admin");
+}
 
 const split = process.env.ADMIN_USERS?.split(";");
 if (split === undefined || split.length === 0 || split.length % 2 !== 0)
@@ -43,20 +53,27 @@ console.log(`Found ${users.length} admin user(s) to process.`);
 
 for (const { email, password } of users) {
 	const name = email.split("@")[0];
-	try {
-		const result = await auth.api.signUpEmail({
-			body: { email, password, name },
-			headers: new Headers(),
-		});
+	const existing = await db.query.user.findFirst({
+		columns: { id: true, role: true },
+		where: { email },
+	});
 
-		console.log(`Created user ${email} (id: ${result.user.id}).`);
-	} catch (e) {
-		if (e instanceof Error && e.message.toLowerCase().includes("already exists")) {
-			console.log(`Skipping ${email} — already exists.`);
+	if (existing) {
+		if (isAdminRole(existing.role)) {
+			console.log(`Skipping ${email} — already an admin.`);
 			continue;
 		}
-		throw e;
+
+		await db.update(schema.user).set({ role: "admin" }).where(eq(schema.user.id, existing.id));
+		console.log(`Promoted existing user ${email} (id: ${existing.id}) to admin.`);
+		continue;
 	}
+
+	const result = await auth.api.createUser({
+		body: { email, password, name, role: "admin" },
+	});
+
+	console.log(`Created admin user ${email} (id: ${result.user.id}).`);
 }
 
 process.exit(0);

@@ -10,7 +10,9 @@ import {
 	LucideKeyRound,
 	LucideRefreshCw,
 	LucideSearch,
+	LucideShieldMinus,
 	LucideShieldOff,
+	LucideShieldPlus,
 	LucideTrash2,
 	LucideUserPlus,
 } from "lucide-react";
@@ -75,6 +77,7 @@ import {
 	resetUserPassword,
 	resetUserPasswordInput,
 	revokeUserSessions,
+	setUserRole,
 	usersQueryOptions,
 } from "@/queries/users";
 
@@ -323,6 +326,7 @@ function UsersList() {
 	const { data } = useSuspenseQuery(usersQueryOptions({ search, provider }));
 
 	const [resetTarget, setResetTarget] = useState<UserItem | null>(null);
+	const [roleTarget, setRoleTarget] = useState<UserItem | null>(null);
 	const [revokeTarget, setRevokeTarget] = useState<UserItem | null>(null);
 	const [deleteTarget, setDeleteTarget] = useState<UserItem | null>(null);
 
@@ -335,6 +339,7 @@ function UsersList() {
 							key={user.id}
 							user={user}
 							onResetPassword={() => setResetTarget(user)}
+							onToggleRole={() => setRoleTarget(user)}
 							onRevokeSessions={() => setRevokeTarget(user)}
 							onDelete={() => setDeleteTarget(user)}
 						/>
@@ -347,6 +352,7 @@ function UsersList() {
 			)}
 
 			<ResetPasswordDialog user={resetTarget} onClose={() => setResetTarget(null)} />
+			<ToggleAdminRoleDialog user={roleTarget} onClose={() => setRoleTarget(null)} />
 			<RevokeSessionsDialog user={revokeTarget} onClose={() => setRevokeTarget(null)} />
 			<DeleteUserDialog user={deleteTarget} onClose={() => setDeleteTarget(null)} />
 		</section>
@@ -356,11 +362,13 @@ function UsersList() {
 function UserCard({
 	user,
 	onResetPassword,
+	onToggleRole,
 	onRevokeSessions,
 	onDelete,
 }: {
 	user: UserItem;
 	onResetPassword: () => void;
+	onToggleRole: () => void;
 	onRevokeSessions: () => void;
 	onDelete: () => void;
 }) {
@@ -390,6 +398,25 @@ function UserCard({
 						Reset password
 					</Button>
 				)}
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					disabled={user.isCurrentUser}
+					onClick={onToggleRole}
+				>
+					{user.isAdmin ? (
+						<>
+							<LucideShieldMinus className="size-3" aria-hidden="true" />
+							Remove admin
+						</>
+					) : (
+						<>
+							<LucideShieldPlus className="size-3" aria-hidden="true" />
+							Make admin
+						</>
+					)}
+				</Button>
 				<Button
 					type="button"
 					size="sm"
@@ -768,6 +795,79 @@ function ResetPasswordDialog({ user, onClose }: { user: UserItem | null; onClose
 				</Form>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+function ToggleAdminRoleDialog({ user, onClose }: { user: UserItem | null; onClose: () => void }) {
+	const queryClient = useQueryClient();
+	const nextRole = user?.isAdmin ? "user" : "admin";
+
+	const roleMutation = useMutation({
+		mutationFn: async (input: { userId: string; role: "admin" | "user" }) =>
+			setUserRole({ data: input }),
+		onSuccess: async (_res, variables) => {
+			await queryClient.invalidateQueries({ queryKey: ["users"] });
+			toast.success(
+				variables.role === "admin"
+					? `Granted admin role to ${user?.email ?? "user"}`
+					: `Removed admin role from ${user?.email ?? "user"}`,
+			);
+			onClose();
+		},
+		onError: (err) => {
+			toast.error(err instanceof Error ? err.message : "Failed to update user role.");
+		},
+	});
+
+	return (
+		<AlertDialog
+			open={user !== null}
+			onOpenChange={(nextOpen) => {
+				if (!nextOpen) onClose();
+			}}
+		>
+			<AlertDialogContent>
+				<AlertDialogHeader>
+					<AlertDialogTitle>
+						{user?.isAdmin ? "Remove admin role" : "Grant admin role"}
+					</AlertDialogTitle>
+					<AlertDialogDescription>
+						{user?.isAdmin ? (
+							<>
+								This will revoke admin privileges from{" "}
+								<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+									{user.email}
+								</code>
+								. They will no longer be able to access user management.
+							</>
+						) : (
+							<>
+								This will grant admin privileges to{" "}
+								<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+									{user?.email}
+								</code>
+								, allowing them to manage users and roles.
+							</>
+						)}
+					</AlertDialogDescription>
+				</AlertDialogHeader>
+				<AlertDialogFooter>
+					<AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+					<AlertDialogAction
+						disabled={roleMutation.isPending || !user}
+						onClick={() =>
+							user && roleMutation.mutate({ userId: user.id, role: nextRole })
+						}
+					>
+						{roleMutation.isPending
+							? "Updating..."
+							: user?.isAdmin
+								? "Remove admin"
+								: "Make admin"}
+					</AlertDialogAction>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
 	);
 }
 
