@@ -10,7 +10,7 @@ import { cn } from "@/utils/index";
 import type { ReactNode } from "react";
 
 type SiteNavProps = {
-	current: "index" | "missing" | "admin";
+	current: "index" | "missing" | "users";
 	title: ReactNode;
 	isAdmin?: boolean;
 };
@@ -67,16 +67,16 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 					{isAdmin && (
 						<li>
 							<Link
-								to="/admin"
-								aria-current={current === "admin" ? "page" : undefined}
+								to="/users"
+								aria-current={current === "users" ? "page" : undefined}
 								className={cn(
 									"rounded px-1.5 py-0.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-									current === "admin"
+									current === "users"
 										? "bg-accent font-medium text-foreground underline decoration-foreground/60 underline-offset-4"
 										: "text-muted-foreground hover:text-foreground",
 								)}
 							>
-								Admin
+								Users
 							</Link>
 						</li>
 					)}

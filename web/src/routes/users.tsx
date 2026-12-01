@@ -68,17 +68,17 @@ import {
 import { SiteNav } from "@/components/site-nav";
 
 import {
-	adminUsersQueryOptions,
 	createEmailUser,
 	createEmailUserInput,
-	deleteAdminUser,
-	fetchAdminUsersInput,
+	deleteUser,
+	fetchUsersInput,
 	resetUserPassword,
 	resetUserPasswordInput,
 	revokeUserSessions,
-} from "@/queries/admin";
+	usersQueryOptions,
+} from "@/queries/users";
 
-import { type AdminUserItem, USER_PROVIDER_ITEMS, type UserProviderFilter } from "@/types/admin";
+import { type UserItem, USER_PROVIDER_ITEMS, type UserProviderFilter } from "@/types/users";
 
 const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
 	dateStyle: "medium",
@@ -96,11 +96,11 @@ function generateSecurePassword(length = 16): string {
 	return result;
 }
 
-export const Route = createFileRoute("/admin")({
+export const Route = createFileRoute("/users")({
 	head: () => ({
-		meta: [{ title: "Admin — Doujin Cafe Indexer" }],
+		meta: [{ title: "Users — Doujin Cafe Indexer" }],
 	}),
-	validateSearch: fetchAdminUsersInput,
+	validateSearch: fetchUsersInput,
 	loaderDeps: ({ search }) => ({
 		search: search.search,
 		provider: search.provider,
@@ -108,7 +108,7 @@ export const Route = createFileRoute("/admin")({
 	loader: async ({ context, deps }) => {
 		return context.queryClient
 			.query(
-				adminUsersQueryOptions({
+				usersQueryOptions({
 					search: deps.search,
 					provider: deps.provider,
 				}),
@@ -136,7 +136,7 @@ function RouteComponent() {
 			>
 				Skip to users
 			</a>
-			<SiteNav current="admin" isAdmin title="User management" />
+			<SiteNav current="users" isAdmin title="User management" />
 
 			<Toolbar onOpenCreate={() => setCreateOpen(true)} />
 
@@ -169,7 +169,7 @@ function FooterSummary() {
 	const { search, provider } = Route.useSearch({
 		select: ({ search, provider }) => ({ search, provider }),
 	});
-	const { data } = useSuspenseQuery(adminUsersQueryOptions({ search, provider }));
+	const { data } = useSuspenseQuery(usersQueryOptions({ search, provider }));
 
 	return (
 		<section className="flex flex-col">
@@ -211,13 +211,13 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 	const queueSearchPreload = useAsyncDebouncer(
 		(searchValue: string) =>
 			router.preloadRoute({
-				to: "/admin",
+				to: "/users",
 				search: {
 					search: searchValue || undefined,
 					provider,
 				},
 			}),
-		{ wait: 350, key: "HandleAdminSearchChange" },
+		{ wait: 350, key: "HandleUsersSearchChange" },
 	);
 
 	const handleValueChange = async (
@@ -226,7 +226,7 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 	) => {
 		await queueSearchPreload.flush();
 		router.navigate({
-			to: "/admin",
+			to: "/users",
 			search: {
 				search: searchValue || undefined,
 				provider: currentProvider,
@@ -269,12 +269,12 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 					</SelectContent>
 				</Select>
 
-				<label htmlFor="admin-search-input" className="sr-only">
+				<label htmlFor="users-search-input" className="sr-only">
 					Search users
 				</label>
 				<InputGroup className="order-3 col-span-full sm:order-2 sm:col-span-1">
 					<InputGroupInput
-						id="admin-search-input"
+						id="users-search-input"
 						ref={inputRef}
 						type="search"
 						name="search"
@@ -320,11 +320,11 @@ function UsersList() {
 	const { search, provider } = Route.useSearch({
 		select: ({ search, provider }) => ({ search, provider }),
 	});
-	const { data } = useSuspenseQuery(adminUsersQueryOptions({ search, provider }));
+	const { data } = useSuspenseQuery(usersQueryOptions({ search, provider }));
 
-	const [resetTarget, setResetTarget] = useState<AdminUserItem | null>(null);
-	const [revokeTarget, setRevokeTarget] = useState<AdminUserItem | null>(null);
-	const [deleteTarget, setDeleteTarget] = useState<AdminUserItem | null>(null);
+	const [resetTarget, setResetTarget] = useState<UserItem | null>(null);
+	const [revokeTarget, setRevokeTarget] = useState<UserItem | null>(null);
+	const [deleteTarget, setDeleteTarget] = useState<UserItem | null>(null);
 
 	return (
 		<section id="users" tabIndex={-1} className="mt-2 flex flex-col gap-2">
@@ -359,7 +359,7 @@ function UserCard({
 	onRevokeSessions,
 	onDelete,
 }: {
-	user: AdminUserItem;
+	user: UserItem;
 	onResetPassword: () => void;
 	onRevokeSessions: () => void;
 	onDelete: () => void;
@@ -450,7 +450,7 @@ function CreateUserDialog({ open, onClose }: { open: boolean; onClose: () => voi
 		mutationFn: async (input: z.infer<typeof createEmailUserInput>) =>
 			createEmailUser({ data: input }),
 		onSuccess: async (created, variables) => {
-			await queryClient.invalidateQueries({ queryKey: ["adminUsers"] });
+			await queryClient.invalidateQueries({ queryKey: ["users"] });
 			const credentials = `Email: ${created.email}\nPassword: ${variables.password}`;
 			toast.success(`Created user ${created.email}`, {
 				action: {
@@ -610,13 +610,7 @@ type ResetFieldErrors = Partial<
 	Record<keyof z.infer<typeof resetUserPasswordInput>, string[] | undefined>
 >;
 
-function ResetPasswordDialog({
-	user,
-	onClose,
-}: {
-	user: AdminUserItem | null;
-	onClose: () => void;
-}) {
+function ResetPasswordDialog({ user, onClose }: { user: UserItem | null; onClose: () => void }) {
 	const queryClient = useQueryClient();
 	const titleId = useId();
 	const [fieldErrors, setFieldErrors] = useState<ResetFieldErrors>({});
@@ -636,7 +630,7 @@ function ResetPasswordDialog({
 		mutationFn: async (input: z.infer<typeof resetUserPasswordInput>) =>
 			resetUserPassword({ data: input }),
 		onSuccess: async (_res, variables) => {
-			await queryClient.invalidateQueries({ queryKey: ["adminUsers"] });
+			await queryClient.invalidateQueries({ queryKey: ["users"] });
 			toast.success(`Updated password for ${user?.email ?? "user"}`, {
 				action: {
 					label: "Copy password",
@@ -777,19 +771,13 @@ function ResetPasswordDialog({
 	);
 }
 
-function RevokeSessionsDialog({
-	user,
-	onClose,
-}: {
-	user: AdminUserItem | null;
-	onClose: () => void;
-}) {
+function RevokeSessionsDialog({ user, onClose }: { user: UserItem | null; onClose: () => void }) {
 	const queryClient = useQueryClient();
 
 	const revokeMutation = useMutation({
 		mutationFn: async (userId: string) => revokeUserSessions({ data: { userId } }),
 		onSuccess: async () => {
-			await queryClient.invalidateQueries({ queryKey: ["adminUsers"] });
+			await queryClient.invalidateQueries({ queryKey: ["users"] });
 			toast.success(
 				user?.isCurrentUser
 					? "Revoked other active sessions"
@@ -848,13 +836,13 @@ function RevokeSessionsDialog({
 	);
 }
 
-function DeleteUserDialog({ user, onClose }: { user: AdminUserItem | null; onClose: () => void }) {
+function DeleteUserDialog({ user, onClose }: { user: UserItem | null; onClose: () => void }) {
 	const queryClient = useQueryClient();
 
 	const deleteMutation = useMutation({
-		mutationFn: async (userId: string) => deleteAdminUser({ data: { userId } }),
+		mutationFn: async (userId: string) => deleteUser({ data: { userId } }),
 		onSuccess: async () => {
-			await queryClient.invalidateQueries({ queryKey: ["adminUsers"] });
+			await queryClient.invalidateQueries({ queryKey: ["users"] });
 			toast.success(`Deleted user ${user?.email ?? ""}`);
 			onClose();
 		},

@@ -9,7 +9,7 @@ export const USER_PROVIDER_ITEMS: readonly {
 	{ value: "discord", label: "Discord" },
 ];
 
-export type AdminUserItem = {
+export type UserItem = {
 	id: string;
 	name: string;
 	email: string;

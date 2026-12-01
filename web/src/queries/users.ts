@@ -11,19 +11,19 @@ import { session } from "@/db/schema";
 import { adminAuthMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
-import type { AdminUserItem } from "@/types/admin";
+import type { UserItem } from "@/types/users";
 
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { env } from "@/env";
 
-export const fetchAdminUsersInput = z.object({
+export const fetchUsersInput = z.object({
 	search: z.optional(z.string().check(z.trim())),
 	provider: z._default(z.optional(z.enum(["all", "credential", "discord"])), "all"),
 });
 
-export const fetchAdminUsers = createServerFn({ method: "GET" })
-	.validator(fetchAdminUsersInput)
+export const fetchUsers = createServerFn({ method: "GET" })
+	.validator(fetchUsersInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ context, data: { search, provider } }) => {
 		const now = new Date();
@@ -52,7 +52,7 @@ export const fetchAdminUsers = createServerFn({ method: "GET" })
 		let discordCount = 0;
 		let activeSessions = 0;
 
-		const mapped: AdminUserItem[] = [];
+		const mapped: UserItem[] = [];
 
 		for (const row of rows) {
 			const providers = Array.from(new Set(row.accounts.map((a) => a.providerId)));
@@ -96,16 +96,13 @@ export const fetchAdminUsers = createServerFn({ method: "GET" })
 		};
 	});
 
-export type FetchAdminUsersShape = Awaited<ReturnType<typeof fetchAdminUsers>>;
+export type FetchUsersShape = Awaited<ReturnType<typeof fetchUsers>>;
 
-export const adminUsersQueryOptions = ({
-	search,
-	provider,
-}: z.input<typeof fetchAdminUsersInput>) =>
+export const usersQueryOptions = ({ search, provider }: z.input<typeof fetchUsersInput>) =>
 	queryOptions({
-		queryKey: ["adminUsers", search, provider],
+		queryKey: ["users", search, provider],
 		queryFn: () =>
-			fetchAdminUsers({
+			fetchUsers({
 				data: {
 					search,
 					provider,
@@ -233,12 +230,12 @@ export const revokeUserSessions = createServerFn({ method: "POST" })
 		return { ok: true };
 	});
 
-export const deleteAdminUserInput = z.object({
+export const deleteUserInput = z.object({
 	userId: z.string().check(z.minLength(1, "User ID is required")),
 });
 
-export const deleteAdminUser = createServerFn({ method: "POST" })
-	.validator(deleteAdminUserInput)
+export const deleteUser = createServerFn({ method: "POST" })
+	.validator(deleteUserInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ context, data }) => {
 		if (data.userId === context.auth.session.user.id) {
