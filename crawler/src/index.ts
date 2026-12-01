@@ -1,6 +1,8 @@
 import { fetchReleases } from "./fetch.ts";
 import { start } from "./start.ts";
+import { syncMissing } from "./sync-missing.ts";
 import { sync } from "./sync.ts";
+import { transformMissing } from "./transform-missing.ts";
 import { transform } from "./transform.ts";
 import { formatDuration } from "./utils/index.ts";
 
@@ -26,6 +28,12 @@ async function main(): Promise<void> {
 		case "sync":
 			await sync(inputArg);
 			break;
+		case "transform-missing":
+			await transformMissing(inputArg, outputArg);
+			break;
+		case "sync-missing":
+			await syncMissing(inputArg);
+			break;
 		case "help":
 		case "--help":
 		case "-h":
@@ -47,11 +55,15 @@ function printUsage(): void {
 	console.error("  node src/index.ts transform [inputPath] [outputPath]");
 	console.error("  node src/index.ts fetch [inputPath] [outputPath]");
 	console.error("  node src/index.ts sync [inputPath]");
+	console.error("  node src/index.ts transform-missing [inputPath] [outputPath]");
+	console.error("  node src/index.ts sync-missing [inputPath]");
 	console.error("");
 	console.error("Defaults:");
-	console.error("  transform: input=dist/input.json output=dist/transformed.json");
-	console.error("  fetch:     input=dist/transformed.json output=dist/releases.json");
-	console.error("  sync:      input=dist/releases.json");
+	console.error("  transform:         input=dist/input.json output=dist/transformed.json");
+	console.error("  fetch:             input=dist/transformed.json output=dist/releases.json");
+	console.error("  sync:              input=dist/releases.json");
+	console.error("  transform-missing: input=dist/missing-input.json output=dist/missing.json");
+	console.error("  sync-missing:      input=dist/missing.json");
 }
 
 try {

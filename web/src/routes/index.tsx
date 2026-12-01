@@ -1,18 +1,10 @@
 import { useAsyncDebouncer } from "@tanstack/react-pacer";
 import { noop, useSuspenseInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, redirect, useRouter } from "@tanstack/react-router";
-import {
-	LucideCircleHelp,
-	LucideCopy,
-	LucideGitBranch,
-	LucideLogOut,
-	LucideMusic2,
-	LucideSearch,
-} from "lucide-react";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { LucideCopy, LucideGitBranch, LucideMusic2, LucideSearch } from "lucide-react";
 import { type ChangeEvent, useEffect, useRef, type SubmitEvent, Suspense } from "react";
 import { toast } from "sonner";
 
-import { authClient } from "@/auth/client";
 import { getSession } from "@/auth/func";
 
 import { Button } from "@/components/button";
@@ -26,6 +18,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/select";
+import { SiteNav } from "@/components/site-nav";
 import { StatusIndicator } from "@/components/status-indicator";
 import { Toggle } from "@/components/toggle";
 
@@ -69,8 +62,6 @@ export const Route = createFileRoute("/")({
 });
 
 function RouteComponent() {
-	const router = useRouter();
-
 	return (
 		<main className="mx-auto max-w-4xl px-2">
 			<a
@@ -79,40 +70,15 @@ function RouteComponent() {
 			>
 				Skip to results
 			</a>
-			<nav
-				aria-label="Primary"
-				className="sticky top-0 z-50 flex h-10 items-center justify-between bg-background py-2 text-sm"
-			>
-				<div className="flex flex-1 items-center">
-					<Button
-						size="sm"
-						variant="ghost"
-						aria-label="Search guide"
-						title="Search guide"
-						render={<Link to="/help" />}
-						className="-ml-2 text-muted-foreground hover:text-foreground"
-					>
-						<LucideCircleHelp className="size-3.5" aria-hidden="true" />
-					</Button>
-				</div>
-				<h1 className="text-sm font-normal">
-					Doujin Cafe - <code className="rounded bg-accent p-0.5">#collection</code> index
-				</h1>
-				<div className="flex flex-1 justify-end">
-					<Button
-						type="button"
-						size="sm"
-						variant="ghost"
-						aria-label="Logout"
-						onClick={async () => {
-							await authClient.signOut();
-							router.navigate({ to: "/auth/login" });
-						}}
-					>
-						<LucideLogOut className="size-3.5" />
-					</Button>
-				</div>
-			</nav>
+			<SiteNav
+				current="index"
+				title={
+					<>
+						Doujin Cafe - <code className="rounded bg-accent p-0.5">#collection</code>{" "}
+						index
+					</>
+				}
+			/>
 
 			<Form />
 

@@ -6,6 +6,8 @@
 		"transform": "node --experimental-strip-types ./src/index.ts transform",
 		"fetch": "node --experimental-strip-types ./src/index.ts fetch",
 		"sync": "node --experimental-strip-types ./src/index.ts sync",
+		"transform:missing": "node --experimental-strip-types ./src/index.ts transform-missing",
+		"sync:missing": "node --experimental-strip-types ./src/index.ts sync-missing",
 		"format": "oxfmt",
 		"lint": "oxlint",
 		"check": "oxlint && oxfmt --check"

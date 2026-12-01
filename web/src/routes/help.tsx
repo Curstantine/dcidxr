@@ -125,6 +125,44 @@ function RouteComponent() {
 						</div>
 					</dl>
 				</section>
+
+				<section aria-labelledby="missing-discography" className="space-y-2">
+					<h2 id="missing-discography" className="font-medium">
+						Missing discography
+					</h2>
+					<p className="text-muted-foreground">
+						The{" "}
+						<Link to="/missing" className="underline underline-offset-4">
+							Missing
+						</Link>{" "}
+						page indexes missing releases from{" "}
+						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+							#missing-discogs
+						</code>
+						, grouped by the quality needed:
+					</p>
+					<dl className="divide-y divide-border rounded-md border border-border bg-card">
+						<div className="px-3 py-2">
+							<dt className="font-medium">Any Format</dt>
+							<dd className="text-muted-foreground">
+								No rip is currently archived at all.
+							</dd>
+						</div>
+						<div className="px-3 py-2">
+							<dt className="font-medium">Lossless</dt>
+							<dd className="text-muted-foreground">
+								Only a lossy rip is archived; a lossless copy is still needed.
+							</dd>
+						</div>
+						<div className="px-3 py-2">
+							<dt className="font-medium">100% Log</dt>
+							<dd className="text-muted-foreground">
+								A lossless copy exists, but a 100% log CD rip with cuesheet and
+								scans is still needed.
+							</dd>
+						</div>
+					</dl>
+				</section>
 			</div>
 		</main>
 	);

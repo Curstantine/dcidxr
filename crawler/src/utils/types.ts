@@ -45,3 +45,40 @@ export type FetchOutputPayload = {
 export type SyncInputPayload = FetchOutputPayload;
 
 export type DbCircleStatus = "missing" | "incomplete" | "complete";
+
+export type MissingFormat = "any" | "lossless" | "log100" | "other";
+
+export type MissingMessage = {
+	id?: unknown;
+	isPinned?: unknown;
+	content?: unknown;
+};
+
+export type MissingTransformInputPayload = {
+	guild?: { id?: unknown };
+	channel?: { id?: unknown };
+	messages?: unknown;
+};
+
+export type MissingReleaseEntry = {
+	format: MissingFormat;
+	formatLabel: string;
+	content: string;
+	position: number;
+};
+
+export type MissingDiscographyEntry = {
+	circleName: string;
+	messageId: string;
+	messageIndex: number;
+	messageIds: string[];
+	discordLink: string;
+	releases: MissingReleaseEntry[];
+	notes: string | null;
+};
+
+export type MissingTransformOutputPayload = {
+	guildId: string;
+	channelId: string;
+	discographies: MissingDiscographyEntry[];
+};
