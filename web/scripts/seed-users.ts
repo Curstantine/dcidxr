@@ -1,7 +1,7 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { config } from "dotenv";
-import { drizzle } from "drizzle-orm/neon-serverless";
+import { drizzle } from "drizzle-orm/node-postgres";
 
 import { relations } from "../src/db/relations.ts";
 import * as schema from "../src/db/schema.ts";
@@ -20,19 +20,26 @@ const auth = betterAuth({
 	},
 });
 
-const split = process.env.EMAIL_USERS?.split(";");
-if (split === undefined || split?.length === 0 || split?.length % 2 !== 0)
-	throw new Error("EMAIL_USERS is not set or invalid");
+const split = process.env.ADMIN_USERS?.split(";");
+if (split === undefined || split.length === 0 || split.length % 2 !== 0)
+	throw new Error("ADMIN_USERS is not set or invalid");
 
-const users = split?.reduce(
+const users = split.reduce(
 	(acc, val, i, arr) => {
-		if (i % 2 === 0) acc.push({ email: val, password: arr[i + 1] });
+		if (i % 2 === 0) {
+			const email = val.trim().toLowerCase();
+			const password = arr[i + 1];
+			if (!email || !password) {
+				throw new Error("ADMIN_USERS entries must have non-empty email and password");
+			}
+			acc.push({ email, password });
+		}
 		return acc;
 	},
 	[] as { email: string; password: string }[],
 );
 
-console.log(`Found ${users.length} user(s) to process.`);
+console.log(`Found ${users.length} admin user(s) to process.`);
 
 for (const { email, password } of users) {
 	const name = email.split("@")[0];

@@ -67,12 +67,14 @@ export const Route = createFileRoute("/missing")({
 		const session = await getSession();
 		if (!session) throw redirect({ to: "/auth/login" });
 
-		return { user: session.user };
+		return { user: session.user, isAdmin: session.isAdmin };
 	},
 	component: RouteComponent,
 });
 
 function RouteComponent() {
+	const { isAdmin } = Route.useRouteContext();
+
 	return (
 		<main className="mx-auto max-w-4xl px-2">
 			<a
@@ -81,7 +83,7 @@ function RouteComponent() {
 			>
 				Skip to results
 			</a>
-			<SiteNav current="missing" title="Missing discography" />
+			<SiteNav current="missing" isAdmin={isAdmin} title="Missing discography" />
 
 			<Form />
 			<MessageFilterBanner />
@@ -480,7 +482,19 @@ function MissingDiscographyCard({
 			}
 		>
 			<div className="flex flex-wrap items-center gap-1 pb-2">
-				<h2 className="font-medium">{item.circleName}</h2>
+				<h2 className="font-medium">
+					{item.circle ? (
+						<Link
+							to="/"
+							search={{ search: item.circle.name, searchType: "circle" }}
+							className="underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
+						>
+							{item.circleName}
+						</Link>
+					) : (
+						item.circleName
+					)}
+				</h2>
 				{sections.map((section) => (
 					<Badge
 						key={`${section.format}::${section.formatLabel}`}
@@ -493,22 +507,6 @@ function MissingDiscographyCard({
 
 				<div className="flex-1" />
 
-				{item.circle && (
-					<Button
-						type="button"
-						size="sm"
-						variant="link"
-						nativeButton={false}
-						render={
-							<Link
-								to="/"
-								search={{ search: item.circle.name, searchType: "circle" }}
-							/>
-						}
-					>
-						Collection
-					</Button>
-				)}
 				<Button
 					type="button"
 					size="sm"

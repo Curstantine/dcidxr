@@ -56,12 +56,14 @@ export const Route = createFileRoute("/")({
 		const session = await getSession();
 		if (!session) throw redirect({ to: "/auth/login" });
 
-		return { user: session.user };
+		return { user: session.user, isAdmin: session.isAdmin };
 	},
 	component: RouteComponent,
 });
 
 function RouteComponent() {
+	const { isAdmin } = Route.useRouteContext();
+
 	return (
 		<main className="mx-auto max-w-4xl px-2">
 			<a
@@ -72,6 +74,7 @@ function RouteComponent() {
 			</a>
 			<SiteNav
 				current="index"
+				isAdmin={isAdmin}
 				title={
 					<>
 						Doujin Cafe - <code className="rounded bg-accent p-0.5">#collection</code>{" "}

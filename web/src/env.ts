@@ -13,6 +13,36 @@ export const env = createEnv({
 			z.string(),
 			z.transform((x) => x.split(";")),
 		),
+		ADMIN_USERS: z._default(
+			z.optional(
+				z.pipe(
+					z.string(),
+					z.transform((raw) => {
+						const parts = raw.split(";");
+						if (parts.length % 2 !== 0) {
+							throw new Error(
+								"ADMIN_USERS must contain semicolon-separated email;password pairs",
+							);
+						}
+
+						const emails: string[] = [];
+						for (let i = 0; i < parts.length; i += 2) {
+							const email = parts[i].trim().toLowerCase();
+							const password = parts[i + 1];
+							if (!email || !password) {
+								throw new Error(
+									"ADMIN_USERS entries must have non-empty email and password",
+								);
+							}
+							emails.push(email);
+						}
+
+						return emails;
+					}),
+				),
+			),
+			[],
+		),
 	},
 
 	/**
