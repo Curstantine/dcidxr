@@ -127,6 +127,46 @@ const LINK_LABEL_KEYWORD_PREFIX_REGEX =
 const TRAILING_INLINE_LINK_LABELS_REGEX =
 	/(?:^|\s)(?:(?:info|nfo|site|xfd|xdf|preview|listen|buy|dl\d*|download|mirror\d*|mega|gdrive|link)\s*[:：]\s*)+$/i;
 
+const NOTES_PASSWORD_LINE_REGEX = /^\s*(?:archive\s+)?pass(?:word)?\s*[:：]/i;
+const NOTES_PURE_PING_LINE_REGEX =
+	/^\s*(?:pings?\s*[:：]\s*|tagging\.*\s+)?`?@(?!DS\b)(?:[^\s@'’]+(?:#\d{4})?|[^@\n]+#\d{4})`?\s*$/i;
+const NOTES_INLINE_PING_REGEX =
+	/(?<!\w)@(?!DS\b)(?:\d{15,22}|[A-Za-z0-9_.-]+#\d{4}|[A-Za-z0-9_.-]{2,})(?=$|\s|@|[,.;:!?)\]*`~"|])/gi;
+
+function cleanSharingNotesLines(notesLines: string[]): string[] {
+	const cleanedLines: string[] = [];
+
+	for (const line of notesLines) {
+		if (NOTES_PASSWORD_LINE_REGEX.test(line)) {
+			cleanedLines.push(line);
+			continue;
+		}
+		if (NOTES_PURE_PING_LINE_REGEX.test(line)) {
+			continue;
+		}
+
+		let cleaned = line;
+		let prev: string;
+		do {
+			prev = cleaned;
+			cleaned = cleaned.replace(NOTES_INLINE_PING_REGEX, "");
+		} while (cleaned !== prev);
+
+		cleaned = cleaned.replace(/\s{2,}/g, " ").trim();
+		if (
+			cleaned.length === 0 ||
+			/^[\s,;:-]+$/.test(cleaned) ||
+			/^(?:pings?|tagging)\s*[:：.]*$/i.test(cleaned)
+		) {
+			continue;
+		}
+
+		cleanedLines.push(cleaned);
+	}
+
+	return cleanedLines;
+}
+
 function stripLabelFormatting(line: string): string {
 	return line
 		.replace(/^(?:[>\-•]+\s*)+/, "")
@@ -566,6 +606,8 @@ export function parseSharingMessages(
 			downloadLinks,
 		);
 
+		const cleanedNotesLines = cleanSharingNotesLines(notesLines);
+
 		releases.push({
 			messageId,
 			discordLink: `https://discord.com/channels/${guildId}/${channelId}/${messageId}`,
@@ -581,7 +623,7 @@ export function parseSharingMessages(
 			genre,
 			downloadLinks,
 			infoLinks,
-			notes: notesLines.length > 0 ? notesLines.join("\n") : null,
+			notes: cleanedNotesLines.length > 0 ? cleanedNotesLines.join("\n") : null,
 		});
 	}
 

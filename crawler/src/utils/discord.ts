@@ -130,41 +130,44 @@ export function stripMentionsFromContent(
 	content: string,
 	mentions: DiscordMention[] | undefined,
 ): string {
-	const tokenSet = new Set<string>(["@Deleted User", "@unknown user"]);
+	const tokenSet = new Set<string>(["@Deleted User", "@unknown user", "@Unknown"]);
 
 	if (Array.isArray(mentions)) {
 		for (const mention of mentions) {
-			if (typeof mention.nickname === "string" && mention.nickname.trim().length >= 2) {
-				tokenSet.add(`@${mention.nickname.trim()}`);
+			if (typeof mention.nickname === "string" && mention.nickname.trim().length > 0) {
+				tokenSet.add(`@${mention.nickname.trim().replace(/\s+/g, " ")}`);
 			}
-			if (typeof mention.name === "string" && mention.name.trim().length >= 2) {
-				tokenSet.add(`@${mention.name.trim()}`);
+			if (typeof mention.name === "string" && mention.name.trim().length > 0) {
+				tokenSet.add(`@${mention.name.trim().replace(/\s+/g, " ")}`);
 			}
 		}
 	}
 
 	const sortedTokens = [...tokenSet].sort((a, b) => b.length - a.length);
-	const tokenPatterns = sortedTokens.map(
-		(token) => new RegExp(`(?<!\\w)${escapeRegex(token)}(?=$|\\s|@|[,.;:!?])`, "gi"),
+	const mentionPattern = new RegExp(
+		`(?<!\\w)(?:${sortedTokens.map(escapeRegex).join("|")})(?=$|\\s|@|[,.;:!?\\)\\]*\`~"\\|])`,
+		"gi",
 	);
 
 	const cleanedLines: string[] = [];
 
 	for (const rawLine of content.split(/\r?\n/)) {
-		let line = stripInvisible(rawLine);
+		let line = stripInvisible(rawLine).replace(/\s{2,}/g, " ");
 
 		if (line.trim().length === 0) {
 			cleanedLines.push("");
 			continue;
 		}
 
-		for (const pattern of tokenPatterns) {
-			line = line.replace(pattern, "");
-		}
+		let prev: string;
+		do {
+			prev = line;
+			line = line.replace(mentionPattern, "");
+		} while (line !== prev);
 
 		line = line.replace(/\s{2,}/g, " ").trim();
 
-		if (line.length === 0 || isPureMentionLine(line)) {
+		if (line.length === 0 || /^[\s,]+$/.test(line) || isPureMentionLine(line)) {
 			continue;
 		}
 

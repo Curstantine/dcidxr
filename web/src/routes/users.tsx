@@ -101,7 +101,7 @@ function generateSecurePassword(length = 16): string {
 
 export const Route = createFileRoute("/users")({
 	head: () => ({
-		meta: [{ title: "Users — Doujin Cafe Indexer" }],
+		meta: [{ title: "Users | Doujin Cafe Indexer" }],
 	}),
 	validateSearch: fetchUsersInput,
 	loaderDeps: ({ search }) => ({
@@ -139,7 +139,7 @@ function RouteComponent() {
 			>
 				Skip to users
 			</a>
-			<SiteNav current="users" isAdmin title="Doujin Cafe - User management" />
+			<SiteNav current="users" isAdmin title="Doujin Cafe - Users" />
 
 			<Toolbar onOpenCreate={() => setCreateOpen(true)} />
 
