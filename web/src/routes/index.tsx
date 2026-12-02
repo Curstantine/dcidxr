@@ -1,6 +1,6 @@
 import { useAsyncDebouncer } from "@tanstack/react-pacer";
 import { noop, useSuspenseInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useRouter } from "@tanstack/react-router";
 import { LucideCopy, LucideGitBranch, LucideMusic2, LucideSearch } from "lucide-react";
 import { type ChangeEvent, useEffect, useRef, type SubmitEvent, Suspense } from "react";
 import { toast } from "sonner";
@@ -30,6 +30,7 @@ import {
 import { serverMetaQueryOptions } from "@/queries/meta";
 
 import { getServerMetaLabel, SEARCH_TYPE_ITEMS } from "@/utils/grammar";
+import { parseDiscordMessageLink } from "@/utils/links";
 
 import type { SearchType } from "@/types/circle";
 
@@ -325,6 +326,8 @@ function CircleLine({
 	missingLink,
 	deferred,
 }: FetchCirclesShape["circles"][number] & { deferred?: boolean }) {
+	const parsedMissingLink = missingLink ? parseDiscordMessageLink(missingLink) : null;
+
 	const copyAllLinks = () => {
 		navigator.clipboard.writeText(megaLinks.join("\n"));
 		toast.success("Copied all links to clipboard");
@@ -352,7 +355,18 @@ function CircleLine({
 							variant="link"
 							nativeButton={false}
 							render={
-								<a href={missingLink} target="_blank" rel="noopener noreferrer" />
+								parsedMissingLink?.page === "/missing" ? (
+									<Link
+										to="/missing"
+										search={{ messageId: parsedMissingLink.messageId }}
+									/>
+								) : (
+									<a
+										href={missingLink}
+										target="_blank"
+										rel="noopener noreferrer"
+									/>
+								)
 							}
 						>
 							Missing
