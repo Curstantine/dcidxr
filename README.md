@@ -1,17 +1,18 @@
 # Doujin Cafe Indexer
 
-A monorepo for indexing and browsing doujin music collections from MEGA.
+A monorepo for indexing and browsing doujin music collections, missing releases, shared uploads, OSTs, and changelogs from Doujin Cafe.
 
 ## Projects
 
-- **[web](./web)** - Web slop for browsing the indexed collection
-- **[crawler](./crawler)** - Data crawler and transformer for MEGA links
-- **megajs** - Internal MEGA.nz client library
+- **[db](./db)** - Shared Drizzle ORM PostgreSQL schema and relations
+- **[web](./web)** - TanStack Start web app for browsing and searching the indexed data
+- **[crawler](./crawler)** - CLI data pipeline for transforming, fetching MEGA metadata, and syncing to PostgreSQL
+- **megajs** - Internal MEGA.nz client library (workspace package)
 
 ## Prerequisites
 
-- Node.js (see `.node-version` for required version)
-- pnpm (use corepack)
+- Node.js (see [`.node-version`](./.node-version) for required version)
+- pnpm `12.26.0+` (via Corepack)
 - PostgreSQL database
 
 ## Getting Started
@@ -22,18 +23,30 @@ A monorepo for indexing and browsing doujin music collections from MEGA.
 pnpm install
 ```
 
-2. Set up environment variables (see individual project READMEs)
+2. Set up environment variables (see [web/README.md](./web/README.md) and [crawler/README.md](./crawler/README.md)) and push the database schema:
 
-## Development Workflow
+```bash
+pnpm db:push
+```
 
-Each project has its own scripts and can be run independently. See the README in each project directory for specific instructions.
+## Root Scripts
+
+- `pnpm build:web` - Build the web application
+- `pnpm start:web` - Start the built web server
+- `pnpm start:crawler` - Run the crawler `collections start` pipeline
+- `pnpm db:push` - Push schema directly to the database
+- `pnpm db:pull` - Pull schema from the database
+- `pnpm db:studio` - Open Drizzle Studio
+- `pnpm format` - Format all workspace packages with `oxfmt`
+- `pnpm lint` - Lint all workspace packages with `oxlint`
+- `pnpm check` - Run `check` across all workspace packages
 
 ## Contributing
 
 1. Fork the repository
 2. Create a feature branch
 3. Make your changes
-4. Run `pnpm run check` to ensure code quality
+4. Run `pnpm run check` to ensure formatting, linting, and type-checking pass
 5. Submit a pull request
 
 ## License

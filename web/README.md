@@ -1,36 +1,47 @@
 # web
 
-Browsing and searching the Doujin Cafe indexed music collection.
+TanStack Start web application for browsing and searching the Doujin Cafe indexed collections, missing releases, shared uploads, OSTs, and changelogs.
 
 ## Prerequisites
 
-- Node.js (see `.node-version`)
-- pnpm 10.33.0+
+- Node.js (see [`.node-version`](../.node-version))
+- pnpm `12.26.0+`
 - PostgreSQL database
 
 ## Environment Variables
 
-Copy the `.env.example` to `.env.local` and update the necessary variables.
+Copy [`.env.example`](./.env.example) to `.env.local` and fill in the required values:
+
+- `DATABASE_URL` - PostgreSQL connection string
+- `BETTER_AUTH_URL` - Base URL of the web app (e.g. `http://localhost:3000`)
+- `BETTER_AUTH_SECRET` - Signing secret for Better Auth (`pnpx @better-auth/cli secret`)
+- `DISCORD_ID` / `DISCORD_SECRET` - Discord OAuth application credentials
+- `DISCORD_GUILD_ID` - Required Discord server ID for role verification
+- `DISCORD_ROLE_IDS` - Semicolon-separated list of allowed Discord role IDs
+- `VITE_SOURCE_URL` - Source repository URL shown in the UI
+- `ADMIN_USERS` - Optional semicolon-separated `email;password` pairs used by `pnpm seed:users`
 
 ## Getting Started
 
 1. Install dependencies (from workspace root):
 
-```
+```bash
 pnpm install
 ```
 
-2. Set up the database:
+2. Set up the database (schema lives in the [`db`](../db) workspace package):
 
 ```bash
-# Generate migration files from schema
-pnpm --filter web db:generate
-
-# Apply migrations to database
-pnpm --filter web db:migrate
+pnpm db:push
 ```
 
-3. Start the development server:
+3. Optionally seed admin users:
+
+```bash
+pnpm --filter web seed:users
+```
+
+4. Start the development server:
 
 ```bash
 pnpm --filter web dev
@@ -40,35 +51,38 @@ The application will be available at `http://localhost:3000`.
 
 ## Available Scripts
 
-- `pnpm dev` - Start development server on port 3000
-- `pnpm build` - Build for production
-- `pnpm start` - Start production server
+- `pnpm dev` - Start Vite development server on port 3000
+- `pnpm build` - Build for production (Nitro output in `.output/`)
+- `pnpm start` - Start production server (`node .output/server/index.mjs`)
 - `pnpm preview` - Preview production build
-- `pnpm format` - Format code with oxfmt
-- `pnpm lint` - Lint code with oxlint
-- `pnpm check` - Run format and lint checks
+- `pnpm seed:users` - Seed admin users from `ADMIN_USERS` (`tsx scripts/seed-users.ts`)
+- `pnpm format` - Format code with `oxfmt`
+- `pnpm lint` - Lint code with `oxlint`
+- `pnpm check` - Run `oxlint`, `oxfmt --check`, and `tsc --noEmit`
 
 ### Database Scripts
 
-**Migration workflow (recommended for production):**
+The `web` package proxies Drizzle commands to the [`db`](../db) package:
 
-- `pnpm db:generate` - Generate migration files from schema changes
-- `pnpm db:migrate` - Apply pending migrations to database
-
-**Database management:**
-
-- `pnpm db:studio` - Open Drizzle Studio (visual database browser)
+- `pnpm db:push` - Push schema directly to database
+- `pnpm db:pull` - Introspect database into Drizzle schema
+- `pnpm db:studio` - Open Drizzle Studio
 
 ## Project Structure
 
 ```
+scripts/
+└── seed-users.ts   # Admin user seeding script
+
 src/
-├── auth/           # Authentication configuration
+├── assets/         # Static assets (download host SVG icons)
+├── auth/           # Better Auth configuration, client, roles, and server helpers
 ├── components/     # Reusable UI components
-├── db/             # Database schema and configuration
-├── integrations/   # Third-party integrations
-├── queries/        # Data fetching queries
-├── routes/         # Application routes
+├── db/             # Drizzle client initialization (uses `db/relations`)
+├── hooks/          # Custom React hooks
+├── integrations/   # TanStack Query, Router, Pacer devtools, logging, auth
+├── queries/        # Server functions and data fetching queries
+├── routes/         # TanStack Router file-based routes (`/`, `/missing`, `/upload`, `/ost`, `/misc`, `/changelog`, `/users`, `/help`, `/auth/login`, `/api/auth/$`)
 ├── types/          # TypeScript types
 └── utils/          # Utility functions
 ```
@@ -82,4 +96,4 @@ src/
 
 ## Deployment
 
-This application is configured for deployment on Railway (see `railway.json`). Ensure all environment variables are set in your deployment environment.
+Built with Vite and Nitro (`vite build`), producing a standalone Node.js server at `.output/server/index.mjs` started via `pnpm start`. Ensure all environment variables from `.env.example` are configured in your deployment environment.

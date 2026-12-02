@@ -1,133 +1,116 @@
 # Crawler
 
-Data pipeline for transforming, fetching, and syncing doujin music collection metadata from MEGA.
+CLI data pipeline for transforming, fetching MEGA metadata, and syncing Doujin Cafe channel exports into PostgreSQL.
 
 ## What It Does
 
-The crawler processes data in three stages:
+The crawler supports multiple channel groups:
 
-1. **Transform** - Converts raw input data into normalized format
-2. **Fetch** - Retrieves release metadata from MEGA links
-3. **Sync** - Writes processed data to the PostgreSQL database
-
-It also supports a snapshot-based ingestion flow for deployed environments:
-
-1. **Setup** - Downloads the latest raw messages JSON from `MESSAGES_DL_URL`
-2. **Start** - Finds the latest saved message snapshot in the mounted data volume
-3. **Pipeline** - Runs transform, fetch, and sync using files derived from that snapshot
+- **collections** - Main circle discographies (`transform` → `fetch` MEGA release metadata → `sync`, plus `start` to download and run the full pipeline)
+- **missing** - Missing discographies and releases (`transform` → `sync`)
+- **misc**, **ost**, **upload** - Shared release channels (`transform` → `sync`)
+- **change-log** - Changelog entries (`transform` → `sync`)
 
 ## Prerequisites
 
-- Node.js (see `.node-version`)
-- pnpm 10.33.0+
-- PostgreSQL database (for sync command)
+- Node.js (see [`.node-version`](../.node-version))
+- pnpm `12.26.0+`
+- PostgreSQL database (for `sync` commands)
 
 ## Environment Variables
 
-Create a `.env` file in the `crawler` directory:
+Create `.env.local` or `.env` in the `crawler` directory (loaded via `dotenv` in `src/utils/prelude.ts`):
 
-```/dev/null/.env#L1-3
+```env
 DATABASE_URL=postgresql://user:password@localhost:5432/dcidxr
 MESSAGES_DL_URL=https://example.com/messages.json
-RAILWAY_VOLUME_MOUNT_PATH=./dist
 ```
 
 ### Variables
 
-- `DATABASE_URL` - PostgreSQL connection string used by the sync stage
-- `MESSAGES_DL_URL` - URL that returns the raw message JSON payload
-- `RAILWAY_VOLUME_MOUNT_PATH` - Optional mounted storage path. If not set, the crawler defaults to `/data`
+- `DATABASE_URL` - PostgreSQL connection string used by `sync` commands (via `@neondatabase/serverless`)
+- `MESSAGES_DL_URL` - URL returning raw collections messages JSON, used by `collections start`
 
 ## Getting Started
 
 1. Install dependencies (from workspace root):
 
-```/dev/null/commands.sh#L1-1
+```bash
 pnpm install
 ```
 
-2. Run the pipeline stages manually in order:
+2. Run the collections pipeline stages manually in order:
 
-```/dev/null/commands.sh#L1-7
-# Transform input data
+```bash
+# Transform raw collections messages
 pnpm --filter crawler transform
 
-# Fetch release data from MEGA
+# Fetch release metadata from MEGA
 pnpm --filter crawler fetch
 
 # Sync to database
 pnpm --filter crawler sync
 ```
 
+Or run the full `collections` pipeline from `MESSAGES_DL_URL`:
+
+```bash
+pnpm --filter crawler start
+```
+
 ## Available Commands
 
-- `pnpm start` - Run the pipeline using the newest snapshot in the mounted volume
-- `pnpm transform [inputPath] [outputPath]` - Transform raw data
-- `pnpm fetch [inputPath] [outputPath]` - Fetch release metadata
-- `pnpm sync [inputPath]` - Sync data to database
+### Package Scripts
+
+- `pnpm start` - Run `collections start` (download `MESSAGES_DL_URL` to `dist/collections/input.json`, then `transform`, `fetch`, `sync`)
+- `pnpm transform [inputPath] [outputPath]` - Run `collections transform`
+- `pnpm fetch [inputPath] [outputPath]` - Run `collections fetch`
+- `pnpm sync [inputPath]` - Run `collections sync`
+- `pnpm transform:missing [inputPath] [outputPath]` / `pnpm sync:missing [inputPath]`
+- `pnpm transform:misc [inputPath] [outputPath]` / `pnpm sync:misc [inputPath]`
+- `pnpm transform:ost [inputPath] [outputPath]` / `pnpm sync:ost [inputPath]`
+- `pnpm transform:upload [inputPath] [outputPath]` / `pnpm sync:upload [inputPath]`
+- `pnpm transform:change-log [inputPath] [outputPath]` / `pnpm sync:change-log [inputPath]`
+- `pnpm format` - Format code with `oxfmt`
+- `pnpm lint` - Lint code with `oxlint`
+- `pnpm check` - Run `oxlint`, `oxfmt --check`, and `tsc --noEmit`
+
+### Direct CLI Usage
+
+```bash
+node --experimental-strip-types ./src/index.ts <group> <action> [inputPath] [outputPath]
+```
 
 ## Default Paths
 
-### Manual stage commands
+- **collections transform**: `dist/collections/input.json` → `dist/collections/transformed.json`
+- **collections fetch**: `dist/collections/transformed.json` → `dist/collections/releases.json`
+- **collections sync**: `dist/collections/releases.json`
+- **missing transform**: `dist/missing/input.json` → `dist/missing/transformed.json`
+- **missing sync**: `dist/missing/transformed.json`
+- **`<misc|ost|upload>` transform**: `dist/<channel>/input.json` → `dist/<channel>/transformed.json`
+- **`<misc|ost|upload>` sync**: `dist/<channel>/transformed.json`
+- **change-log transform**: `dist/change-log/input.json` → `dist/change-log/transformed.json`
+- **change-log sync**: `dist/change-log/transformed.json`
 
-- **transform**: `dist/input.json` → `dist/transformed.json`
-- **fetch**: `dist/transformed.json` → `dist/releases.json`
-- **sync**: `dist/releases.json`
-
-You can override these by passing custom paths as arguments.
-
-### Start command
-
-The `start` command does not use `dist/` defaults. It uses the latest snapshot from the mounted volume and writes timestamped derived outputs back into that same volume.
-
-## Code Quality Scripts
-
-- `pnpm format` - Format code with oxfmt
-- `pnpm lint` - Lint code with oxlint
-- `pnpm check` - Run format and lint checks
+Pass `inputPath` (and `outputPath` for `transform`/`fetch`) to override defaults.
 
 ## Project Structure
 
-```/dev/null/tree.txt#L1-9
-script/
-└── setup.ts      # Downloads raw messages into the mounted volume
-
-src/
-├── index.ts      # CLI entry point
-├── start.ts      # Runs the pipeline from the latest saved snapshot
-├── transform.ts  # Data transformation logic
-├── fetch.ts      # MEGA data fetching
-├── sync.ts       # Database synchronization
-└── utils/        # Helper utilities
 ```
-
-## How It Works
-
-### Manual mode
-
-1. **Transform**: Takes raw collection data and normalizes it into a consistent format
-2. **Fetch**: Reads transformed data, connects to MEGA using the `megajs` package, and retrieves file/folder metadata
-3. **Sync**: Takes the fetched release data and writes it to the PostgreSQL database using Drizzle ORM
-
-### Snapshot mode
-
-1. **Setup** downloads and validates the raw JSON payload
-2. **Start** selects the latest timestamped message snapshot
-3. **Transform** writes normalized output for that snapshot
-4. **Fetch** resolves MEGA releases for that snapshot
-5. **Sync** persists the final result into PostgreSQL
-
-## Contributing
-
-1. Create a feature branch
-2. Make your changes
-3. Run `pnpm check` to ensure code quality
-4. Test the pipeline stages with sample data
-5. Submit a pull request
+src/
+├── index.ts              # CLI entry point and command router
+├── change-log/           # Changelog transform & sync
+├── collections/          # Collections start, transform, MEGA fetch & sync
+├── missing/              # Missing discographies/releases transform & sync
+├── sharing/              # Shared releases (misc, ost, upload) transform & sync
+├── types/                # Local ambient type declarations
+└── utils/                # DB pooling, romaji search vectors, Discord/string/file helpers
+```
 
 ## Notes
 
-- The crawler uses Node.js experimental TypeScript support (`--experimental-strip-types`)
+- Uses Node.js `--experimental-strip-types` to run TypeScript directly without a build step
 - MEGA operations are handled by the `megajs` workspace package
-- The database schema is defined in the `web` workspace
-- Processing large collections may take significant time
+- Database schema and relations are defined in the [`db`](../db) workspace package
+- Search vectors are generated using `kuroshiro-enhance` + `kuroshiro-analyzer-kuromoji` for romaji indexing
