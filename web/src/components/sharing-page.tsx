@@ -462,20 +462,16 @@ function SharedReleaseCard({
 				)}
 			</div>
 
-			<ul className="space-y-1 text-xs sm:text-sm">
+			<ul className="flex flex-wrap items-center gap-1.5">
 				{item.downloadLinks.map((link) => (
-					<li key={link.url} className="flex flex-wrap items-baseline gap-1.5">
-						<Badge variant="outline" className="cursor-default font-mono text-[11px]">
+					<li key={link.url}>
+						<Badge
+							variant="outline"
+							className="font-mono text-[11px]"
+							render={<a href={link.url} target="_blank" rel="noopener noreferrer" />}
+						>
 							{link.label ?? link.host}
 						</Badge>
-						<a
-							href={link.url}
-							target="_blank"
-							rel="noopener noreferrer"
-							className="break-all text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:text-foreground"
-						>
-							{link.url}
-						</a>
 					</li>
 				))}
 			</ul>
