@@ -547,9 +547,7 @@ function MissingDiscographyCard({
 							</h3>
 							<ul className="space-y-1 pl-2 text-xs text-muted-foreground sm:space-y-0.5 sm:text-sm">
 								{section.items.map((release) => (
-									<li key={release.id} className="font-mono">
-										{release.content}
-									</li>
+									<li key={release.id}>{release.content}</li>
 								))}
 							</ul>
 						</section>

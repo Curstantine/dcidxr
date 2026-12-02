@@ -436,17 +436,13 @@ function ChangeLogCard({
 			{item.releases.length > 0 && (
 				<ul className="space-y-1 pl-2 text-xs text-muted-foreground sm:space-y-0.5 sm:text-sm">
 					{item.releases.map((rel, idx) => (
-						<li key={`${item.id}-${idx}`} className="font-mono">
-							{rel}
-						</li>
+						<li key={`${item.id}-${idx}`}>{rel}</li>
 					))}
 				</ul>
 			)}
 
 			{item.previousFormat && (
-				<p className="mt-1.5 text-xs text-muted-foreground">
-					prev: <span className="font-mono">{item.previousFormat}</span>
-				</p>
+				<p className="mt-1.5 text-xs text-muted-foreground">prev: {item.previousFormat}</p>
 			)}
 
 			{item.notes && (

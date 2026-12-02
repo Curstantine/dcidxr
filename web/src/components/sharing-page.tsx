@@ -396,8 +396,11 @@ function SharedReleaseCard({
 					: "flex flex-col border p-2 not-last:border-b-0 first:rounded-t-md last:rounded-b-md"
 			}
 		>
-			<div className="flex items-start justify-between gap-2 pb-1.5">
+			<div className="flex items-start justify-between gap-2 pb-1">
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+					{item.catalog && (
+						<span className="text-muted-foreground">[{item.catalog}]</span>
+					)}
 					<h2 className="font-medium">{formatDisplayTitle(item)}</h2>
 					{item.event && (
 						<Badge variant="outline" className="cursor-default">
@@ -420,11 +423,6 @@ function SharedReleaseCard({
 							{getShareFormatLabel(item.formatKind)}
 						</Badge>
 					)}
-					{item.catalog && (
-						<span className="font-mono text-xs text-muted-foreground">
-							{item.catalog}
-						</span>
-					)}
 				</div>
 
 				<div className="flex shrink-0 items-center gap-1.5">
@@ -446,7 +444,7 @@ function SharedReleaseCard({
 				</div>
 			</div>
 
-			<div className="flex flex-wrap items-center gap-x-1 gap-y-1 pb-2 text-xs text-muted-foreground">
+			<div className="flex flex-wrap items-center gap-1 pb-2 text-xs text-muted-foreground">
 				{posted.label && <time dateTime={posted.iso}>{posted.label}</time>}
 				{item.authorName && (
 					<>
@@ -467,7 +465,7 @@ function SharedReleaseCard({
 					<li key={link.url}>
 						<Badge
 							variant="outline"
-							className="font-mono text-[11px]"
+							className="text-xs"
 							render={<a href={link.url} target="_blank" rel="noopener noreferrer" />}
 						>
 							{link.label ?? link.host}
@@ -477,7 +475,7 @@ function SharedReleaseCard({
 			</ul>
 
 			{item.infoLinks.length > 0 && (
-				<div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+				<div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
 					{item.infoLinks.map((link) => (
 						<a
 							key={link.url}
