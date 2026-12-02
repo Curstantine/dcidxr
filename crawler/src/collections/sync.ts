@@ -1,34 +1,38 @@
-import { eq, inArray, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/neon-serverless";
-import { Pool } from "@neondatabase/serverless";
-import { wait } from "@jabascript/core";
+import { circle, release, track } from "db/schema";
+import { eq, inArray } from "drizzle-orm";
 
 import "../utils/prelude.ts";
+import {
+	buildWeightedSearchVector,
+	deleteByIdsInChunks,
+	updateServerMeta,
+	withSyncDb,
+} from "../utils/db.ts";
+import { readJsonFile, resolvePath } from "../utils/files.ts";
 import { bToMB, chunkIter, dedupeByKey, mapWithConcurrency } from "../utils/index.ts";
-import { readJsonFile, resolveInputPath } from "../utils/files.ts";
-import { type FetchGroup, type SyncInputPayload } from "../utils/types.ts";
-import { clearRomajiCache, getRomaji, initRomaji } from "../utils/romaji.ts";
 import { buildStatusText, normalizeStatus, normalizeString } from "../utils/strings.ts";
-
-import { relations } from "../../../web/src/db/relations.ts";
-import { circle, release, serverMeta, track } from "../../../web/src/db/schema.ts";
+import type { FetchGroup, SyncInputPayload } from "../utils/types.ts";
 
 const SYNC_CONCURRENCY = 5;
 const CHUNK_SIZE = 1000;
 const CIRCLE_TX_CHUNK_SIZE = 10;
 
+type ExistingCircleRow = {
+	id: number;
+	name: string;
+	megaLinks: string[];
+	status: typeof circle.$inferSelect.status;
+	statusText: string;
+	missingLink: string | null;
+};
+
+function arraysEqual(a: string[], b: string[]): boolean {
+	return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
 export async function sync(inputArg?: string): Promise<void> {
-	if (!process.env.DATABASE_URL) {
-		throw new Error("[drizzle]: DATABASE_URL is not set");
-	}
-
-	const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
-	const db = drizzle({ client: pool, relations });
-
-	await wakeupDatabase(db);
-	await initRomaji();
-	const path = resolveInputPath(inputArg, "dist/collections/releases.json");
-	const input = await readJsonFile<SyncInputPayload>(path);
+	const inputPath = resolvePath(inputArg, "dist/collections/releases.json");
+	const input = await readJsonFile<SyncInputPayload>(inputPath);
 
 	if (!Array.isArray(input.groups)) {
 		throw new Error("Invalid input JSON: expected top-level 'groups' array.");
@@ -40,48 +44,53 @@ export async function sync(inputArg?: string): Promise<void> {
 		return;
 	}
 
-	try {
-		const circleIdByName = new Map<string, number>();
+	await withSyncDb(async (db) => {
+		const existingByName = new Map<string, ExistingCircleRow>();
 
-		try {
-			const names = circles.map((x) => x.circle);
-			for (const chunk of chunkIter(names, CHUNK_SIZE)) {
-				console.log("Collecting data for", chunk.length, "circles");
-				const existing = await db
-					.select({ id: circle.id, name: circle.name })
-					.from(circle)
-					.where(inArray(circle.name, chunk));
+		const names = circles.map((x) => x.circle);
+		for (const chunk of chunkIter(names, CHUNK_SIZE)) {
+			console.log("Collecting data for", chunk.length, "circles");
+			const existing = await db
+				.select({
+					id: circle.id,
+					name: circle.name,
+					megaLinks: circle.megaLinks,
+					status: circle.status,
+					statusText: circle.statusText,
+					missingLink: circle.missingLink,
+				})
+				.from(circle)
+				.where(inArray(circle.name, chunk));
 
-				existing.forEach((x) => circleIdByName.set(x.name, x.id));
+			for (const row of existing) {
+				existingByName.set(row.name, row);
 			}
-		} catch (e) {
-			console.error("Failed to fetch circles: ", e);
-			return;
 		}
 
-		try {
-			const missing = circles
-				.filter((x) => !circleIdByName.has(x.circle))
-				.map(fetchGroupToCircleInsert);
+		const missing = circles
+			.filter((x) => !existingByName.has(x.circle))
+			.map(fetchGroupToCircleInsert);
 
-			console.log("Inserting", missing.length, "missing circles...");
+		console.log("Inserting", missing.length, "missing circles...");
 
-			for (const chunk of chunkIter(missing, CHUNK_SIZE)) {
-				const insert = await db
-					.insert(circle)
-					.values(chunk)
-					.returning({ id: circle.id, name: circle.name });
+		for (const chunk of chunkIter(missing, CHUNK_SIZE)) {
+			const inserted = await db.insert(circle).values(chunk).returning({
+				id: circle.id,
+				name: circle.name,
+				megaLinks: circle.megaLinks,
+				status: circle.status,
+				statusText: circle.statusText,
+				missingLink: circle.missingLink,
+			});
 
-				insert.forEach((x) => circleIdByName.set(x.name, x.id));
+			for (const row of inserted) {
+				existingByName.set(row.name, row);
 			}
-		} catch (e) {
-			console.error("Failed to insert missing circles: ", e);
-			return;
 		}
 
-		let dCount = 0,
-			iCount = 0,
-			uCount = 0;
+		let dCount = 0;
+		let iCount = 0;
+		let uCount = 0;
 		let processedCount = 0;
 
 		const circleChunks = Array.from(chunkIter(circles, CIRCLE_TX_CHUNK_SIZE));
@@ -89,40 +98,26 @@ export async function sync(inputArg?: string): Promise<void> {
 		await mapWithConcurrency(circleChunks, SYNC_CONCURRENCY, 3, async (circleChunk) => {
 			await db.transaction(async (tx) => {
 				for (const group of circleChunk) {
-					const id = circleIdByName.get(group.circle);
-					if (id === undefined) throw new Error(`Couldn't find id for ${group.circle}`);
-
-					let existing;
-					try {
-						existing = await tx.select().from(release).where(eq(release.circleId, id));
-					} catch (e) {
-						console.error(
-							`[sync]: Failed to fetch existing releases for circle ${group.circle}:`,
-							e,
-						);
-						throw e;
+					const currentCircle = existingByName.get(group.circle);
+					if (currentCircle === undefined) {
+						throw new Error(`Couldn't find id for ${group.circle}`);
 					}
+
+					const id = currentCircle.id;
+					const existing = await tx
+						.select()
+						.from(release)
+						.where(eq(release.circleId, id));
 
 					const existingLinks = new Map(existing.map((x) => [x.megaLink, x]));
 					const incoming = new Set(group.releases.map((x) => x.link));
 
-					// 1. Bulk Delete Old Releases
 					const toDelete = existing
 						.filter((x) => !incoming.has(x.megaLink))
 						.map((r) => r.id);
 					if (toDelete.length > 0) {
 						dCount += toDelete.length;
-						for (const chunk of chunkIter(toDelete, CHUNK_SIZE)) {
-							try {
-								await tx.delete(release).where(inArray(release.id, chunk));
-							} catch (e) {
-								console.error(
-									`[sync]: Failed to delete old releases for circle ${group.circle}:`,
-									e,
-								);
-								throw e;
-							}
-						}
+						await deleteByIdsInChunks(tx, release, release.id, toDelete, CHUNK_SIZE);
 					}
 
 					const releasesToInsert = [];
@@ -130,70 +125,50 @@ export async function sync(inputArg?: string): Promise<void> {
 					const tracksToInsert = [];
 					const releaseIdsToClearTracks = [];
 
-					// 2. Categorize operations in memory
 					for (const item of group.releases) {
 						const current = existingLinks.get(item.link);
 						const sizeMb = bToMB(item.sizeBytes);
 
 						if (!current) {
 							releasesToInsert.push({ ...item, sizeMb });
-						} else {
-							const changed = current.name !== item.name || current.sizeMb !== sizeMb;
-							if (changed) {
-								uCount += 1;
-								releasesToUpdate.push({ id: current.id, name: item.name, sizeMb });
-
-								releaseIdsToClearTracks.push(current.id);
-								if (item.files.length > 0) {
-									iCount += item.files.length;
-									tracksToInsert.push(
-										...item.files.map((f) => ({
-											name: f.name,
-											circleId: id,
-											releaseId: current.id,
-										})),
-									);
-								}
-							}
-						}
-					}
-
-					// 3. Execute Updates in batches
-					for (const updateChunk of chunkIter(releasesToUpdate, CHUNK_SIZE)) {
-						try {
-							await Promise.all(
-								updateChunk.map((updateItem) =>
-									tx
-										.update(release)
-										.set({ name: updateItem.name, sizeMb: updateItem.sizeMb })
-										.where(eq(release.id, updateItem.id)),
-								),
-							);
-						} catch (e) {
-							console.error(
-								`[sync]: Failed to update releases for circle ${group.circle}:`,
-								e,
-							);
-							throw e;
-						}
-					}
-
-					// 4. Clear old tracks in bulk
-					if (releaseIdsToClearTracks.length > 0) {
-						for (const chunk of chunkIter(releaseIdsToClearTracks, CHUNK_SIZE)) {
-							try {
-								await tx.delete(track).where(inArray(track.releaseId, chunk));
-							} catch (e) {
-								console.error(
-									`[sync]: Failed to clear old tracks for circle ${group.circle}:`,
-									e,
+						} else if (current.name !== item.name || current.sizeMb !== sizeMb) {
+							uCount += 1;
+							releasesToUpdate.push({ id: current.id, name: item.name, sizeMb });
+							releaseIdsToClearTracks.push(current.id);
+							if (item.files.length > 0) {
+								iCount += item.files.length;
+								tracksToInsert.push(
+									...item.files.map((f) => ({
+										name: f.name,
+										circleId: id,
+										releaseId: current.id,
+									})),
 								);
-								throw e;
 							}
 						}
 					}
 
-					// 5. Bulk Insert New Releases & Map IDs to Tracks
+					for (const updateChunk of chunkIter(releasesToUpdate, CHUNK_SIZE)) {
+						await Promise.all(
+							updateChunk.map((updateItem) =>
+								tx
+									.update(release)
+									.set({ name: updateItem.name, sizeMb: updateItem.sizeMb })
+									.where(eq(release.id, updateItem.id)),
+							),
+						);
+					}
+
+					if (releaseIdsToClearTracks.length > 0) {
+						await deleteByIdsInChunks(
+							tx,
+							track,
+							track.releaseId,
+							releaseIdsToClearTracks,
+							CHUNK_SIZE,
+						);
+					}
+
 					if (releasesToInsert.length > 0) {
 						for (const chunk of chunkIter(releasesToInsert, CHUNK_SIZE)) {
 							const dbPayload = chunk.map((r) => ({
@@ -203,19 +178,10 @@ export async function sync(inputArg?: string): Promise<void> {
 								sizeMb: r.sizeMb,
 							}));
 
-							let inserted;
-							try {
-								inserted = await tx
-									.insert(release)
-									.values(dbPayload)
-									.returning({ id: release.id, megaLink: release.megaLink });
-							} catch (e) {
-								console.error(
-									`[sync]: Failed to insert new releases chunk for circle ${group.circle}:`,
-									e,
-								);
-								throw e;
-							}
+							const inserted = await tx
+								.insert(release)
+								.values(dbPayload)
+								.returning({ id: release.id, megaLink: release.megaLink });
 
 							iCount += inserted.length;
 							const idMap = new Map(inserted.map((i) => [i.megaLink, i.id]));
@@ -236,41 +202,39 @@ export async function sync(inputArg?: string): Promise<void> {
 						}
 					}
 
-					// 6. Bulk Insert All Tracks (For both New and Existing Releases)
 					if (tracksToInsert.length > 0) {
 						for (const chunk of chunkIter(tracksToInsert, CHUNK_SIZE)) {
-							try {
-								await tx.insert(track).values(chunk);
-							} catch (e) {
-								console.error(
-									`[sync]: Failed to insert tracks chunk for circle ${group.circle}:`,
-									e,
-								);
-								throw e;
-							}
+							await tx.insert(track).values(chunk);
 						}
 					}
 
-					// 7. Rebuild the search vector from the now-current releases/tracks,
-					// including romaji so romaji queries match kana/kanji names.
 					const releaseNames = group.releases.map((r) => r.name);
 					const trackNames = group.releases.flatMap((r) => r.files.map((f) => f.name));
+					const searchVector = await buildWeightedSearchVector({
+						a: group.circle,
+						b: releaseNames,
+						c: trackNames,
+					});
 
-					const [circleRomaji, releaseRomaji, trackRomaji] = await Promise.all([
-						getRomaji(group.circle),
-						Promise.all(releaseNames.map((n) => getRomaji(n))),
-						Promise.all(trackNames.map((n) => getRomaji(n))),
-					]);
+					const nextMeta = fetchGroupToCircleInsert(group);
+					const metaChanged =
+						currentCircle.status !== nextMeta.status ||
+						currentCircle.statusText !== nextMeta.statusText ||
+						currentCircle.missingLink !== nextMeta.missingLink ||
+						!arraysEqual(currentCircle.megaLinks, nextMeta.megaLinks ?? []);
+
+					if (metaChanged) {
+						uCount += 1;
+					}
 
 					await tx
 						.update(circle)
 						.set({
-							searchVector: sql`setweight(to_tsvector('simple', ${group.circle}), 'A')
-                            || setweight(to_tsvector('simple', ${circleRomaji}), 'A')
-                            || setweight(to_tsvector('simple', ${releaseNames.join(" ")}), 'B')
-                            || setweight(to_tsvector('simple', ${releaseRomaji.join(" ")}), 'B')
-                            || setweight(to_tsvector('simple', ${trackNames.join(" ")}), 'C')
-                            || setweight(to_tsvector('simple', ${trackRomaji.join(" ")}), 'C')`,
+							megaLinks: nextMeta.megaLinks,
+							status: nextMeta.status,
+							statusText: nextMeta.statusText,
+							missingLink: nextMeta.missingLink,
+							searchVector,
 						})
 						.where(eq(circle.id, id));
 
@@ -282,11 +246,7 @@ export async function sync(inputArg?: string): Promise<void> {
 			});
 		});
 
-		const rn = new Date().toISOString();
-		await db
-			.insert(serverMeta)
-			.values({ key: "last_indexed", value: rn })
-			.onConflictDoUpdate({ target: serverMeta.key, set: { value: rn } });
+		await updateServerMeta(db, "last_indexed");
 
 		const circleCount = circles.length;
 		const { errCount, releaseCount } = circles.reduce(
@@ -304,27 +264,7 @@ export async function sync(inputArg?: string): Promise<void> {
 			`  - updates: ${uCount}\n`,
 			`  - deletions: ${dCount}`,
 		);
-	} finally {
-		clearRomajiCache();
-		await pool.end();
-	}
-}
-
-async function wakeupDatabase(db: ReturnType<typeof drizzle>, retries = 3) {
-	for (let i = 0; i < retries; i++) {
-		try {
-			console.log("Checking database connection (waking up if asleep)...");
-			await db.execute(sql`SELECT 1`);
-			console.log("Database is awake and ready!");
-			return;
-		} catch {
-			console.warn(
-				`Connection failed (Attempt ${i + 1}/${retries}). Retrying in 2 seconds...`,
-			);
-			await wait(1000);
-		}
-	}
-	throw new Error("Failed to wake up the database after multiple attempts.");
+	});
 }
 
 const fetchGroupToCircleInsert = (x: FetchGroup): typeof circle.$inferInsert => {
@@ -333,14 +273,14 @@ const fetchGroupToCircleInsert = (x: FetchGroup): typeof circle.$inferInsert => 
 		name: x.circle,
 		megaLinks: x.links,
 		status,
-		missingLink: x.missingLink,
+		missingLink: x.missingLink ?? null,
 		statusText: buildStatusText(x, status),
 	};
 };
 
 const normalizeCircle = (c: FetchGroup): FetchGroup => {
-	const circle = normalizeString(c.circle);
-	if (!circle) throw new Error("Invalid group: expected non-empty 'circle' name.");
+	const circleName = normalizeString(c.circle);
+	if (!circleName) throw new Error("Invalid group: expected non-empty 'circle' name.");
 
 	const links = dedupeByKey(
 		c.links.map(normalizeString).filter((x) => x !== null),
@@ -350,7 +290,7 @@ const normalizeCircle = (c: FetchGroup): FetchGroup => {
 
 	return {
 		...c,
-		circle,
+		circle: circleName,
 		links,
 		missingLink: normalizeString(c.missingLink),
 		status: normalizeString(c.status),

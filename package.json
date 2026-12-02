@@ -6,8 +6,14 @@
 		"build:web": "pnpm run --filter web build",
 		"start:crawler": "pnpm run --filter crawler start",
 		"start:web": "pnpm run --filter web start",
-		"format": "pnpm oxfmt",
-		"lint": "pnpm oxlint"
+		"db:generate": "pnpm run --filter db db:generate",
+		"db:migrate": "pnpm run --filter db db:migrate",
+		"db:push": "pnpm run --filter db db:push",
+		"db:pull": "pnpm run --filter db db:pull",
+		"db:studio": "pnpm run --filter db db:studio",
+		"format": "pnpm -r run format",
+		"lint": "pnpm -r run lint",
+		"check": "pnpm -r run check"
 	},
 	"devDependencies": {
 		"@types/node": "^24.19.4",

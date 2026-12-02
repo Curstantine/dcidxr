@@ -1,42 +1,30 @@
-import { eq, inArray, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/neon-serverless";
-import { Pool } from "@neondatabase/serverless";
+import { sharedRelease } from "db/schema";
+import { eq, sql } from "drizzle-orm";
 
 import "../utils/prelude.ts";
-import { wakeupDatabase } from "../utils/db.ts";
-import { readJsonFile, resolveInputPath } from "../utils/files.ts";
+import {
+	buildWeightedSearchVector,
+	deleteByIdsInChunks,
+	type ServerMetaKey,
+	updateServerMeta,
+	withSyncDb,
+} from "../utils/db.ts";
+import { readJsonFile, resolvePath } from "../utils/files.ts";
 import { chunkIter, dedupeByKey, mapWithConcurrency } from "../utils/index.ts";
-import { clearRomajiCache, getRomaji, initRomaji } from "../utils/romaji.ts";
 import type { ShareChannel, SharingTransformOutputPayload } from "../utils/types.ts";
-
-import { relations } from "../../../web/src/db/relations.ts";
-import { serverMeta, sharedRelease } from "../../../web/src/db/schema.ts";
 
 const SYNC_CONCURRENCY = 4;
 const BATCH_SIZE = 200;
 const DELETE_CHUNK_SIZE = 1000;
 
-const META_KEY_BY_CHANNEL: Record<
-	ShareChannel,
-	"last_misc_indexed" | "last_ost_indexed" | "last_upload_indexed"
-> = {
+const META_KEY_BY_CHANNEL: Record<ShareChannel, ServerMetaKey> = {
 	misc: "last_misc_indexed",
 	ost: "last_ost_indexed",
 	upload: "last_upload_indexed",
 };
 
 export async function syncSharing(channel: ShareChannel, inputArg?: string): Promise<void> {
-	if (!process.env.DATABASE_URL) {
-		throw new Error("[drizzle]: DATABASE_URL is not set");
-	}
-
-	const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
-	const db = drizzle({ client: pool, relations });
-
-	await wakeupDatabase(db);
-	await initRomaji();
-
-	const inputPath = resolveInputPath(inputArg, `dist/${channel}/transformed.json`);
+	const inputPath = resolvePath(inputArg, `dist/${channel}/transformed.json`);
 	const input = await readJsonFile<SharingTransformOutputPayload>(inputPath);
 
 	if (!Array.isArray(input.releases)) {
@@ -46,12 +34,10 @@ export async function syncSharing(channel: ShareChannel, inputArg?: string): Pro
 	const entries = dedupeByKey(input.releases, (r) => r.messageId);
 	if (entries.length === 0) {
 		console.warn(`No ${channel} releases found. Nothing to sync.`);
-		clearRomajiCache();
-		await pool.end();
 		return;
 	}
 
-	try {
+	await withSyncDb(async (db) => {
 		const existingRows = await db
 			.select({
 				id: sharedRelease.id,
@@ -65,12 +51,15 @@ export async function syncSharing(channel: ShareChannel, inputArg?: string): Pro
 			.filter((row) => !incomingMessageIds.has(row.messageId))
 			.map((row) => row.id);
 
-		let deletedCount = 0;
-		if (staleIds.length > 0) {
-			deletedCount = staleIds.length;
-			for (const chunk of chunkIter(staleIds, DELETE_CHUNK_SIZE)) {
-				await db.delete(sharedRelease).where(inArray(sharedRelease.id, chunk));
-			}
+		const deletedCount = staleIds.length;
+		if (deletedCount > 0) {
+			await deleteByIdsInChunks(
+				db,
+				sharedRelease,
+				sharedRelease.id,
+				staleIds,
+				DELETE_CHUNK_SIZE,
+			);
 		}
 
 		const batches = Array.from(chunkIter(entries, BATCH_SIZE));
@@ -88,20 +77,12 @@ export async function syncSharing(channel: ShareChannel, inputArg?: string): Pro
 					]
 						.filter(Boolean)
 						.join(" ");
-					const notesText = entry.notes ?? "";
 
-					const [titleRomaji, metaRomaji, notesRomaji] = await Promise.all([
-						getRomaji(entry.title),
-						metaText ? getRomaji(metaText) : Promise.resolve(""),
-						notesText ? getRomaji(notesText) : Promise.resolve(""),
-					]);
-
-					const searchVectorExpr = sql`setweight(to_tsvector('simple', ${entry.title}), 'A')
-						|| setweight(to_tsvector('simple', ${titleRomaji}), 'A')
-						|| setweight(to_tsvector('simple', ${metaText}), 'B')
-						|| setweight(to_tsvector('simple', ${metaRomaji}), 'B')
-						|| setweight(to_tsvector('simple', ${notesText}), 'C')
-						|| setweight(to_tsvector('simple', ${notesRomaji}), 'C')`;
+					const searchVector = await buildWeightedSearchVector({
+						a: entry.title,
+						b: metaText,
+						c: entry.notes ?? "",
+					});
 
 					return {
 						channel,
@@ -120,7 +101,7 @@ export async function syncSharing(channel: ShareChannel, inputArg?: string): Pro
 						downloadLinks: entry.downloadLinks,
 						infoLinks: entry.infoLinks,
 						notes: entry.notes,
-						searchVector: searchVectorExpr,
+						searchVector,
 					};
 				}),
 			);
@@ -153,17 +134,10 @@ export async function syncSharing(channel: ShareChannel, inputArg?: string): Pro
 			console.log(`[${processedCount}/${entries.length}] Synchronized ${channel} releases`);
 		});
 
-		const rn = new Date().toISOString();
-		await db
-			.insert(serverMeta)
-			.values({ key: META_KEY_BY_CHANNEL[channel], value: rn })
-			.onConflictDoUpdate({ target: serverMeta.key, set: { value: rn } });
+		await updateServerMeta(db, META_KEY_BY_CHANNEL[channel]);
 
 		console.log(
 			`Synchronized ${entries.length} ${channel} releases (deleted ${deletedCount} stale rows).`,
 		);
-	} finally {
-		clearRomajiCache();
-		await pool.end();
-	}
+	});
 }

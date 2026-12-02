@@ -1,10 +1,16 @@
-export type Message = {
-	content?: unknown;
-};
+import type {
+	changeLogActionEnum,
+	circleStatusEnum,
+	missingFormatEnum,
+	shareChannelEnum,
+	shareFormatKindEnum,
+} from "db/schema";
 
-export type TransformInputPayload = {
-	messages?: unknown;
-};
+export type DbCircleStatus = (typeof circleStatusEnum.enumValues)[number];
+export type MissingFormat = (typeof missingFormatEnum.enumValues)[number];
+export type ShareChannel = (typeof shareChannelEnum.enumValues)[number];
+export type ShareFormatKind = (typeof shareFormatKindEnum.enumValues)[number];
+export type ChangeLogAction = (typeof changeLogActionEnum.enumValues)[number];
 
 export type GroupBase = {
 	circle: string;
@@ -44,22 +50,6 @@ export type FetchOutputPayload = {
 
 export type SyncInputPayload = FetchOutputPayload;
 
-export type DbCircleStatus = "missing" | "incomplete" | "complete";
-
-export type MissingFormat = "any" | "lossless" | "log100" | "other";
-
-export type MissingMessage = {
-	id?: unknown;
-	isPinned?: unknown;
-	content?: unknown;
-};
-
-export type MissingTransformInputPayload = {
-	guild?: { id?: unknown };
-	channel?: { id?: unknown };
-	messages?: unknown;
-};
-
 export type MissingReleaseEntry = {
 	format: MissingFormat;
 	formatLabel: string;
@@ -82,12 +72,6 @@ export type MissingTransformOutputPayload = {
 	channelId: string;
 	discographies: MissingDiscographyEntry[];
 };
-
-export type ShareChannel = "misc" | "ost" | "upload";
-
-export type ShareFormatKind = "lossless" | "lossy" | "other";
-
-export type ChangeLogAction = "added" | "retagged" | "removed" | "changed" | "updated" | "other";
 
 export type DiscordAuthor = {
 	id?: unknown;

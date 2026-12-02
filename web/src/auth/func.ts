@@ -1,17 +1,14 @@
+import { redirect } from "@tanstack/react-router";
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { getRequestHeaders, setResponseStatus } from "@tanstack/react-start/server";
 import { APIError } from "better-auth/api";
 
+import { isAdminRole } from "@/auth/roles";
+
 import { auth } from "@/auth";
 import { env } from "@/env";
 
-export function isAdminRole(role?: string | null): boolean {
-	if (!role) return false;
-	return role
-		.split(",")
-		.map((r) => r.trim())
-		.includes("admin");
-}
+export { isAdminRole };
 
 export const getSession = createServerFn({ method: "GET" }).handler(async () => {
 	const headers = getRequestHeaders();
@@ -20,6 +17,20 @@ export const getSession = createServerFn({ method: "GET" }).handler(async () => 
 
 	return { ...session, isAdmin: isAdminRole(session.user.role) };
 });
+
+export async function requireSession() {
+	const session = await getSession();
+	if (!session) throw redirect({ to: "/auth/login" });
+
+	return { user: session.user, isAdmin: session.isAdmin };
+}
+
+export async function requireAdmin() {
+	const { user, isAdmin } = await requireSession();
+	if (!isAdmin) throw redirect({ to: "/" });
+
+	return { user, isAdmin };
+}
 
 export const ensureSessionUtil = createServerOnlyFn(async () => {
 	const headers = getRequestHeaders();

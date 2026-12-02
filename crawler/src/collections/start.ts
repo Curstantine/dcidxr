@@ -8,13 +8,13 @@ import { transform } from "./transform.ts";
 import "../utils/prelude.ts";
 
 const DIST_DIR = path.resolve(process.cwd(), "dist");
-const INPUT_PATH = path.join(DIST_DIR, "input.json");
+const INPUT_PATH = path.join(DIST_DIR, "collections", "input.json");
 
 async function download(): Promise<void> {
 	const source = process.env.MESSAGES_DL_URL;
 	if (!source) throw new Error("MESSAGES_DL_URL is not set");
 
-	await mkdir(DIST_DIR, { recursive: true });
+	await mkdir(path.dirname(INPUT_PATH), { recursive: true });
 
 	const res = await fetch(source);
 	if (!res.ok) throw new Error(`Failed to download messages: ${res.status} ${res.statusText}`);

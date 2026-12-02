@@ -1,6 +1,30 @@
-import type { DiscordMention } from "./types.ts";
+import type { DiscordExportPayload, DiscordMention } from "./types.ts";
 
 export const DEFAULT_GUILD_ID = "505438028441845795";
+
+export function resolveDiscordIds(
+	payload: DiscordExportPayload,
+	defaultChannelId: string,
+): { guildId: string; channelId: string } {
+	const guildId =
+		typeof payload.guild?.id === "string" && payload.guild.id.trim().length > 0
+			? payload.guild.id.trim()
+			: DEFAULT_GUILD_ID;
+	const channelId =
+		typeof payload.channel?.id === "string" && payload.channel.id.trim().length > 0
+			? payload.channel.id.trim()
+			: defaultChannelId;
+
+	return { guildId, channelId };
+}
+
+export function buildDiscordMessageLink(
+	guildId: string,
+	channelId: string,
+	messageId: string,
+): string {
+	return `https://discord.com/channels/${guildId}/${channelId}/${messageId}`;
+}
 
 const INVISIBLE_CHARS_REGEX = /[\uFEFF\u2068\u2069\u200B]/g;
 const CLEARED_SLOT_REGEX = /^(?:\*\*\s*\*\*|\*{1,3}|▬+|-+|_+)$/;

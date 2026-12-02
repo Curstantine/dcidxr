@@ -5,9 +5,9 @@ import { APIError } from "better-auth/api";
 import { and, eq, ne } from "drizzle-orm";
 import * as z from "zod/mini";
 
-import { isAdminRole } from "@/auth/func";
+import { isAdminRole } from "@/auth/roles";
 
-import { session } from "@/db/schema";
+import { session } from "db/schema";
 
 import { adminAuthMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
@@ -16,6 +16,13 @@ import type { UserItem } from "@/types/users";
 
 import { auth } from "@/auth";
 import { db } from "@/db";
+
+const userIdSchema = z.string().check(z.minLength(1, "User ID is required"));
+
+const passwordSchema = z
+	.string()
+	.check(z.minLength(8, "Password must be at least 8 characters"))
+	.check(z.maxLength(128, "Password must be at most 128 characters"));
 
 function rethrowAuthApiError(error: unknown): never {
 	if (error instanceof APIError) {
@@ -27,6 +34,29 @@ function rethrowAuthApiError(error: unknown): never {
 		throw new Error(error.body?.message ?? error.message);
 	}
 	throw error;
+}
+
+async function revokeSessionsForTarget(
+	context: {
+		auth: { headers: Headers; session: { user: { id: string }; session: { id: string } } };
+	},
+	targetUserId: string,
+): Promise<void> {
+	if (targetUserId === context.auth.session.user.id) {
+		await db
+			.delete(session)
+			.where(
+				and(
+					eq(session.userId, targetUserId),
+					ne(session.id, context.auth.session.session.id),
+				),
+			);
+	} else {
+		await auth.api.revokeUserSessions({
+			headers: context.auth.headers,
+			body: { userId: targetUserId },
+		});
+	}
 }
 
 export const fetchUsersInput = z.object({
@@ -123,10 +153,7 @@ export const usersQueryOptions = ({ search, provider }: z.input<typeof fetchUser
 
 export const createEmailUserInput = z.object({
 	email: z.pipe(z.string().check(z.trim()), z.email("Enter a valid email address")),
-	password: z
-		.string()
-		.check(z.minLength(8, "Password must be at least 8 characters"))
-		.check(z.maxLength(128, "Password must be at most 128 characters")),
+	password: passwordSchema,
 	name: z.optional(
 		z.string().check(z.trim(), z.maxLength(100, "Name must be at most 100 characters")),
 	),
@@ -161,11 +188,8 @@ export const createEmailUser = createServerFn({ method: "POST" })
 	});
 
 export const resetUserPasswordInput = z.object({
-	userId: z.string().check(z.minLength(1, "User ID is required")),
-	newPassword: z
-		.string()
-		.check(z.minLength(8, "Password must be at least 8 characters"))
-		.check(z.maxLength(128, "Password must be at most 128 characters")),
+	userId: userIdSchema,
+	newPassword: passwordSchema,
 	revokeSessions: z._default(z.optional(z.boolean()), true),
 });
 
@@ -192,21 +216,7 @@ export const resetUserPassword = createServerFn({ method: "POST" })
 			});
 
 			if (data.revokeSessions) {
-				if (data.userId === context.auth.session.user.id) {
-					await db
-						.delete(session)
-						.where(
-							and(
-								eq(session.userId, data.userId),
-								ne(session.id, context.auth.session.session.id),
-							),
-						);
-				} else {
-					await auth.api.revokeUserSessions({
-						headers: context.auth.headers,
-						body: { userId: data.userId },
-					});
-				}
+				await revokeSessionsForTarget(context, data.userId);
 			}
 		} catch (error) {
 			rethrowAuthApiError(error);
@@ -216,38 +226,24 @@ export const resetUserPassword = createServerFn({ method: "POST" })
 	});
 
 export const revokeUserSessionsInput = z.object({
-	userId: z.string().check(z.minLength(1, "User ID is required")),
+	userId: userIdSchema,
 });
 
 export const revokeUserSessions = createServerFn({ method: "POST" })
 	.validator(revokeUserSessionsInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ context, data }) => {
-		if (data.userId === context.auth.session.user.id) {
-			await db
-				.delete(session)
-				.where(
-					and(
-						eq(session.userId, data.userId),
-						ne(session.id, context.auth.session.session.id),
-					),
-				);
-		} else {
-			try {
-				await auth.api.revokeUserSessions({
-					headers: context.auth.headers,
-					body: { userId: data.userId },
-				});
-			} catch (error) {
-				rethrowAuthApiError(error);
-			}
+		try {
+			await revokeSessionsForTarget(context, data.userId);
+		} catch (error) {
+			rethrowAuthApiError(error);
 		}
 
 		return { ok: true };
 	});
 
 export const setUserRoleInput = z.object({
-	userId: z.string().check(z.minLength(1, "User ID is required")),
+	userId: userIdSchema,
 	role: z.enum(["admin", "user"]),
 });
 
@@ -276,7 +272,7 @@ export const setUserRole = createServerFn({ method: "POST" })
 	});
 
 export const deleteUserInput = z.object({
-	userId: z.string().check(z.minLength(1, "User ID is required")),
+	userId: userIdSchema,
 });
 
 export const deleteUser = createServerFn({ method: "POST" })

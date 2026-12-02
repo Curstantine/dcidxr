@@ -1,33 +1,39 @@
-import { takeIf, takeMapped } from "@jabascript/core";
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
+import { shareChannelEnum, shareFormatKindEnum } from "db/schema";
+
 import { authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
+
+import {
+	buildFtsConfig,
+	buildPostedAtCursorSql,
+	getPostedAtRankNextPageParam,
+	normalizeSearch,
+	type PostedAtRankPageParam,
+} from "./search-helpers";
 
 import { db } from "@/db";
 
 const PAGE_SIZE = 50;
 
-export const sharingRouteSearchInput = z.object({
+const sharingSearchFields = {
 	search: z.optional(z.string().check(z.trim())),
 	cursor: z.optional(z.number()),
 	cursorPostedAt: z.optional(z.string()),
 	cursorRank: z.optional(z.number()),
 	searchType: z._default(z.optional(z.enum(["all", "artist", "title", "event"])), "all"),
-	format: z._default(z.optional(z.enum(["all", "lossless", "lossy", "other"])), "all"),
-});
+	format: z._default(z.optional(z.enum(["all", ...shareFormatKindEnum.enumValues])), "all"),
+};
+
+export const sharingRouteSearchInput = z.object(sharingSearchFields);
 
 export const fetchSharingInput = z.object({
-	channel: z.enum(["misc", "ost", "upload"]),
-	search: z.optional(z.string().check(z.trim())),
-	cursor: z.optional(z.number()),
-	cursorPostedAt: z.optional(z.string()),
-	cursorRank: z.optional(z.number()),
-	searchType: z._default(z.optional(z.enum(["all", "artist", "title", "event"])), "all"),
-	format: z._default(z.optional(z.enum(["all", "lossless", "lossy", "other"])), "all"),
+	channel: z.enum(shareChannelEnum.enumValues),
+	...sharingSearchFields,
 });
 
 export const fetchSharing = createServerFn({ method: "GET" })
@@ -37,8 +43,7 @@ export const fetchSharing = createServerFn({ method: "GET" })
 		async ({
 			data: { channel, search, cursor, cursorPostedAt, cursorRank, searchType, format },
 		}) => {
-			const sv = takeIf(search, (x) => x !== undefined && x !== "") ?? undefined;
-			const svs = takeMapped(sv, (x) => `%${x}%`) ?? undefined;
+			const { sv, svs } = normalizeSearch(search);
 
 			type SharingQueryArgs = NonNullable<
 				Parameters<typeof db.query.sharedRelease.findMany>["0"]
@@ -53,34 +58,15 @@ export const fetchSharing = createServerFn({ method: "GET" })
 			};
 
 			if (searchType === "all" && sv !== undefined) {
-				const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
-
-				clause.where = {
-					...clause.where,
-					RAW: (t) => {
-						const match = sql`${t.searchVector} @@ ${matchQuery}`;
-						const rank = sql`ts_rank(${t.searchVector}, ${matchQuery})`;
-						const afterCursor =
-							cursor !== undefined && cursorRank !== undefined
-								? sql`(${rank}, ${t.id}) < (${cursorRank}, ${cursor})`
-								: sql`true`;
-
-						return sql`${match} AND ${afterCursor}`;
-					},
-				};
-
-				clause.extras = {
-					rank: (t) => sql<number>`ts_rank(${t.searchVector}, ${matchQuery})`,
-				};
-
-				clause.orderBy = (t) =>
-					sql`ts_rank(${t.searchVector}, ${matchQuery}) desc, ${t.id} desc`;
+				const fts = buildFtsConfig(sv, cursor, cursorRank);
+				clause.where = { ...clause.where, RAW: fts.rawWhere };
+				clause.extras = fts.extras;
+				clause.orderBy = fts.orderBy;
 			} else {
 				if (cursor !== undefined && cursorPostedAt !== undefined) {
-					const cursorDate = new Date(cursorPostedAt);
 					clause.where = {
 						...clause.where,
-						RAW: (t) => sql`(${t.postedAt}, ${t.id}) < (${cursorDate}, ${cursor})`,
+						RAW: (t) => buildPostedAtCursorSql(t, cursor, cursorPostedAt),
 					};
 				}
 
@@ -127,10 +113,6 @@ export const fetchSharing = createServerFn({ method: "GET" })
 
 export type FetchSharingShape = Awaited<ReturnType<typeof fetchSharing>>;
 
-type SharingPageParam =
-	| { cursor?: number; cursorPostedAt?: string; cursorRank?: number }
-	| undefined;
-
 export const sharingInfiniteQueryOptions = ({
 	channel,
 	search,
@@ -139,7 +121,7 @@ export const sharingInfiniteQueryOptions = ({
 }: z.input<typeof fetchSharingInput>) =>
 	infiniteQueryOptions({
 		queryKey: ["sharedReleases", channel, search, searchType, format],
-		initialPageParam: undefined as SharingPageParam,
+		initialPageParam: undefined as PostedAtRankPageParam,
 		queryFn: ({ pageParam }) =>
 			fetchSharing({
 				data: {
@@ -152,14 +134,9 @@ export const sharingInfiniteQueryOptions = ({
 					cursorRank: pageParam?.cursorRank,
 				},
 			}),
-		getNextPageParam: (lastPage): SharingPageParam => {
-			if (lastPage.releases.length < PAGE_SIZE) return undefined;
-			const last = lastPage.releases.at(-1) as
-				| ((typeof lastPage.releases)[number] & { rank?: number })
-				| undefined;
-			if (!last) return undefined;
-			const postedAt =
-				last.postedAt instanceof Date ? last.postedAt.toISOString() : String(last.postedAt);
-			return { cursor: last.id, cursorPostedAt: postedAt, cursorRank: last.rank };
-		},
+		getNextPageParam: (lastPage) =>
+			getPostedAtRankNextPageParam(
+				lastPage.releases as Array<(typeof lastPage.releases)[number] & { rank?: number }>,
+				PAGE_SIZE,
+			),
 	});

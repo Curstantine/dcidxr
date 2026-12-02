@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 
-import { relations } from "@/db/relations";
+import { relations } from "db/relations";
 
 import { env } from "@/env";
 

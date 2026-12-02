@@ -18,11 +18,12 @@
 		"sync:change-log": "node --experimental-strip-types ./src/index.ts change-log sync",
 		"format": "oxfmt",
 		"lint": "oxlint",
-		"check": "oxlint && oxfmt --check"
+		"check": "oxlint && oxfmt --check && tsc --noEmit"
 	},
 	"dependencies": {
 		"@jabascript/core": "^0.6.0",
 		"@neondatabase/serverless": "^1.2.1",
+		"db": "workspace:*",
 		"dotenv": "^18.0.10",
 		"drizzle-orm": "1.0.0-rc.4",
 		"kuroshiro-analyzer-kuromoji": "^1.1.0",
@@ -32,6 +33,7 @@
 	"devDependencies": {
 		"@types/node": "^24.19.2",
 		"oxfmt": "^0.81.0",
-		"oxlint": "^1.96.0"
+		"oxlint": "^1.96.0",
+		"typescript": "^6.0.3"
 	}
 }

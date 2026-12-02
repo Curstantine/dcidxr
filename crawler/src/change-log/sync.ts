@@ -1,37 +1,24 @@
-import { inArray, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/neon-serverless";
-import { Pool } from "@neondatabase/serverless";
+import { changeLogEntry, circle } from "db/schema";
+import { sql } from "drizzle-orm";
 
 import "../utils/prelude.ts";
-import { wakeupDatabase } from "../utils/db.ts";
-import { readJsonFile, resolveInputPath } from "../utils/files.ts";
+import {
+	buildWeightedSearchVector,
+	deleteByIdsInChunks,
+	entryKey,
+	updateServerMeta,
+	withSyncDb,
+} from "../utils/db.ts";
+import { readJsonFile, resolvePath } from "../utils/files.ts";
 import { chunkIter, dedupeByKey, mapWithConcurrency } from "../utils/index.ts";
-import { clearRomajiCache, getRomaji, initRomaji } from "../utils/romaji.ts";
 import type { ChangeLogTransformOutputPayload } from "../utils/types.ts";
-
-import { relations } from "../../../web/src/db/relations.ts";
-import { changeLogEntry, circle, serverMeta } from "../../../web/src/db/schema.ts";
 
 const SYNC_CONCURRENCY = 4;
 const BATCH_SIZE = 200;
 const DELETE_CHUNK_SIZE = 1000;
 
-function entryKey(messageId: string, messageIndex: number): string {
-	return `${messageId}:${messageIndex}`;
-}
-
 export async function syncChangeLog(inputArg?: string): Promise<void> {
-	if (!process.env.DATABASE_URL) {
-		throw new Error("[drizzle]: DATABASE_URL is not set");
-	}
-
-	const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
-	const db = drizzle({ client: pool, relations });
-
-	await wakeupDatabase(db);
-	await initRomaji();
-
-	const inputPath = resolveInputPath(inputArg, "dist/change-log/transformed.json");
+	const inputPath = resolvePath(inputArg, "dist/change-log/transformed.json");
 	const input = await readJsonFile<ChangeLogTransformOutputPayload>(inputPath);
 
 	if (!Array.isArray(input.entries)) {
@@ -41,12 +28,10 @@ export async function syncChangeLog(inputArg?: string): Promise<void> {
 	const entries = dedupeByKey(input.entries, (e) => entryKey(e.messageId, e.messageIndex));
 	if (entries.length === 0) {
 		console.warn("No change-log entries found. Nothing to sync.");
-		clearRomajiCache();
-		await pool.end();
 		return;
 	}
 
-	try {
+	await withSyncDb(async (db) => {
 		const existingCircles = await db
 			.select({
 				id: circle.id,
@@ -88,12 +73,15 @@ export async function syncChangeLog(inputArg?: string): Promise<void> {
 			.filter((row) => !incomingKeys.has(entryKey(row.messageId, row.messageIndex)))
 			.map((row) => row.id);
 
-		let deletedCount = 0;
-		if (staleIds.length > 0) {
-			deletedCount = staleIds.length;
-			for (const chunk of chunkIter(staleIds, DELETE_CHUNK_SIZE)) {
-				await db.delete(changeLogEntry).where(inArray(changeLogEntry.id, chunk));
-			}
+		const deletedCount = staleIds.length;
+		if (deletedCount > 0) {
+			await deleteByIdsInChunks(
+				db,
+				changeLogEntry,
+				changeLogEntry.id,
+				staleIds,
+				DELETE_CHUNK_SIZE,
+			);
 		}
 
 		const batches = Array.from(chunkIter(entries, BATCH_SIZE));
@@ -102,22 +90,12 @@ export async function syncChangeLog(inputArg?: string): Promise<void> {
 		await mapWithConcurrency(batches, SYNC_CONCURRENCY, 3, async (batch) => {
 			const values = await Promise.all(
 				batch.map(async (entry) => {
-					const circleText = entry.circleName ?? "";
-					const releasesText = entry.releases.join(" ");
 					const extraText = [entry.previousFormat, entry.notes].filter(Boolean).join(" ");
-
-					const [circleRomaji, releasesRomaji, extraRomaji] = await Promise.all([
-						circleText ? getRomaji(circleText) : Promise.resolve(""),
-						releasesText ? getRomaji(releasesText) : Promise.resolve(""),
-						extraText ? getRomaji(extraText) : Promise.resolve(""),
-					]);
-
-					const searchVectorExpr = sql`setweight(to_tsvector('simple', ${circleText}), 'A')
-						|| setweight(to_tsvector('simple', ${circleRomaji}), 'A')
-						|| setweight(to_tsvector('simple', ${releasesText}), 'B')
-						|| setweight(to_tsvector('simple', ${releasesRomaji}), 'B')
-						|| setweight(to_tsvector('simple', ${extraText}), 'C')
-						|| setweight(to_tsvector('simple', ${extraRomaji}), 'C')`;
+					const searchVector = await buildWeightedSearchVector({
+						a: entry.circleName ?? "",
+						b: entry.releases,
+						c: extraText,
+					});
 
 					return {
 						messageId: entry.messageId,
@@ -131,7 +109,7 @@ export async function syncChangeLog(inputArg?: string): Promise<void> {
 						releases: entry.releases,
 						previousFormat: entry.previousFormat,
 						notes: entry.notes,
-						searchVector: searchVectorExpr,
+						searchVector,
 					};
 				}),
 			);
@@ -159,17 +137,10 @@ export async function syncChangeLog(inputArg?: string): Promise<void> {
 			console.log(`[${processedCount}/${entries.length}] Synchronized change-log entries`);
 		});
 
-		const rn = new Date().toISOString();
-		await db
-			.insert(serverMeta)
-			.values({ key: "last_change_log_indexed", value: rn })
-			.onConflictDoUpdate({ target: serverMeta.key, set: { value: rn } });
+		await updateServerMeta(db, "last_change_log_indexed");
 
 		console.log(
 			`Synchronized ${entries.length} change-log entries (deleted ${deletedCount} stale rows).`,
 		);
-	} finally {
-		clearRomajiCache();
-		await pool.end();
-	}
+	});
 }

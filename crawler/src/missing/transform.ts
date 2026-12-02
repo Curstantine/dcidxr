@@ -1,23 +1,21 @@
 import {
-	readJsonFile,
-	resolveInputPath,
-	resolveOutputPath,
-	writeJsonFile,
-} from "../utils/files.ts";
+	buildDiscordMessageLink,
+	isClearedSlot,
+	resolveDiscordIds,
+	stripInvisible,
+} from "../utils/discord.ts";
+import { readJsonFile, resolvePath, writeJsonFile } from "../utils/files.ts";
 import type {
+	DiscordExportPayload,
+	DiscordMessage,
 	MissingDiscographyEntry,
 	MissingFormat,
-	MissingMessage,
 	MissingReleaseEntry,
-	MissingTransformInputPayload,
 	MissingTransformOutputPayload,
 } from "../utils/types.ts";
 
-const DEFAULT_GUILD_ID = "505438028441845795";
 const DEFAULT_CHANNEL_ID = "790914061066829824";
 
-const INVISIBLE_CHARS_REGEX = /[\uFEFF\u2068\u2069\u200B]/g;
-const CLEARED_SLOT_REGEX = /^(?:\*\*\s*\*\*|\*{1,3}|▬+|-+|_+)$/;
 const RESERVATION_SLOT_REGEX = /^(?:\.+|\/+|\(\.+\))$/;
 const BOLD_LINE_REGEX = /^\*{2,3}\s*(.+?)\s*\*{2,3}(.*)$/;
 const SECTION_HEADER_REGEX = /__([^_\n]+)__/g;
@@ -44,10 +42,6 @@ type ParsedHeader = {
 	defaultFormat: FormatState;
 	remainderBody: string | null;
 };
-
-function stripInvisible(value: string): string {
-	return value.replace(INVISIBLE_CHARS_REGEX, "");
-}
 
 function cleanCircleName(raw: string): string {
 	return stripInvisible(raw)
@@ -98,7 +92,7 @@ function extractCircleFromBoldInner(inner: string, allowPlainBold: boolean): str
 
 function parseCircleHeader(line: string, allowPlainBold: boolean): ParsedHeader | null {
 	const cleaned = stripInvisible(line).trim();
-	if (!cleaned || CLEARED_SLOT_REGEX.test(cleaned)) return null;
+	if (!cleaned || isClearedSlot(cleaned)) return null;
 
 	const boldMatch = cleaned.match(BOLD_LINE_REGEX);
 	if (!boldMatch) return null;
@@ -179,7 +173,7 @@ function cleanNoteSegment(rawText: string): string | null {
 	const lines = withoutHeaders
 		.split(/\r?\n/)
 		.map((l) => l.trim())
-		.filter((l) => l.length > 0 && !CLEARED_SLOT_REGEX.test(l));
+		.filter((l) => l.length > 0 && !isClearedSlot(l));
 
 	if (lines.length === 0) return null;
 	return lines.join("\n");
@@ -254,7 +248,7 @@ function splitMessageSegments(
 
 		if (!wasInCodeBlock) {
 			const isFirstMeaningful =
-				!sawMeaningfulLine && trimmed.length > 0 && !CLEARED_SLOT_REGEX.test(trimmed);
+				!sawMeaningfulLine && trimmed.length > 0 && !isClearedSlot(trimmed);
 			const parsedHeader = parseCircleHeader(line, isFirstMeaningful && hasCodeBlock);
 
 			if (parsedHeader) {
@@ -268,7 +262,7 @@ function splitMessageSegments(
 			}
 		}
 
-		if (trimmed.length > 0 && !CLEARED_SLOT_REGEX.test(trimmed)) {
+		if (trimmed.length > 0 && !isClearedSlot(trimmed)) {
 			sawMeaningfulLine = true;
 		}
 		currentBodyLines.push(rawLine);
@@ -285,7 +279,7 @@ function splitMessageSegments(
 }
 
 function collectMissingDiscographies(
-	messages: MissingMessage[],
+	messages: DiscordMessage[],
 	guildId: string,
 	channelId: string,
 ): MissingDiscographyEntry[] {
@@ -303,7 +297,7 @@ function collectMissingDiscographies(
 			continue;
 		}
 
-		if (CLEARED_SLOT_REGEX.test(trimmed)) {
+		if (isClearedSlot(trimmed)) {
 			lastEntry = null;
 			continue;
 		}
@@ -334,7 +328,7 @@ function collectMissingDiscographies(
 					messageId,
 					messageIndex,
 					messageIds: [messageId],
-					discordLink: `https://discord.com/channels/${guildId}/${channelId}/${messageId}`,
+					discordLink: buildDiscordMessageLink(guildId, channelId, messageId),
 					releases: [],
 					notesParts: [],
 					currentFormat: segment.header.defaultFormat,
@@ -367,25 +361,18 @@ function collectMissingDiscographies(
 }
 
 export async function transformMissing(inputArg?: string, outputArg?: string): Promise<void> {
-	const inputPath = resolveInputPath(inputArg, "dist/missing/input.json");
-	const outputPath = resolveOutputPath(outputArg, "dist/missing/transformed.json");
-	const inputJson = await readJsonFile<MissingTransformInputPayload>(inputPath);
+	const inputPath = resolvePath(inputArg, "dist/missing/input.json");
+	const outputPath = resolvePath(outputArg, "dist/missing/transformed.json");
+	const inputJson = await readJsonFile<DiscordExportPayload>(inputPath);
 
 	if (!Array.isArray(inputJson.messages)) {
 		throw new Error("Invalid input JSON: expected top-level 'messages' array.");
 	}
 
-	const guildId =
-		typeof inputJson.guild?.id === "string" && inputJson.guild.id.trim().length > 0
-			? inputJson.guild.id.trim()
-			: DEFAULT_GUILD_ID;
-	const channelId =
-		typeof inputJson.channel?.id === "string" && inputJson.channel.id.trim().length > 0
-			? inputJson.channel.id.trim()
-			: DEFAULT_CHANNEL_ID;
+	const { guildId, channelId } = resolveDiscordIds(inputJson, DEFAULT_CHANNEL_ID);
 
 	const discographies = collectMissingDiscographies(
-		inputJson.messages as MissingMessage[],
+		inputJson.messages as DiscordMessage[],
 		guildId,
 		channelId,
 	);

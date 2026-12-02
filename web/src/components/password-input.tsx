@@ -1,0 +1,96 @@
+import { LucideCopy, LucideEye, LucideEyeOff, LucideRefreshCw } from "lucide-react";
+import { type ComponentProps, useState } from "react";
+
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@/components/input-group";
+
+import { copyToClipboard } from "@/utils/clipboard";
+
+const PASSWORD_CHARSET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*";
+
+export function generateSecurePassword(length = 16): string {
+	const bytes = new Uint8Array(length);
+	crypto.getRandomValues(bytes);
+	let result = "";
+	for (const byte of bytes) {
+		result += PASSWORD_CHARSET[byte % PASSWORD_CHARSET.length];
+	}
+	return result;
+}
+
+type PasswordInputProps = Omit<ComponentProps<typeof InputGroupInput>, "type" | "onChange"> & {
+	value?: string;
+	onValueChange?: (value: string) => void;
+	allowGenerate?: boolean;
+	allowCopy?: boolean;
+};
+
+export function PasswordInput({
+	value,
+	onValueChange,
+	allowGenerate = false,
+	allowCopy = false,
+	...props
+}: PasswordInputProps) {
+	const [showPassword, setShowPassword] = useState(false);
+
+	const handleGenerate = () => {
+		const generated = generateSecurePassword();
+		onValueChange?.(generated);
+		setShowPassword(true);
+	};
+
+	const handleCopy = () => {
+		if (!value) return;
+		void copyToClipboard(value, "Copied password to clipboard");
+	};
+
+	return (
+		<InputGroup>
+			<InputGroupInput
+				type={showPassword ? "text" : "password"}
+				value={value}
+				onChange={onValueChange ? (e) => onValueChange(e.target.value) : undefined}
+				{...props}
+			/>
+			<InputGroupAddon align="inline-end">
+				{allowGenerate && (
+					<InputGroupButton
+						type="button"
+						size="icon-xs"
+						aria-label="Generate password"
+						title="Generate password"
+						onClick={handleGenerate}
+					>
+						<LucideRefreshCw />
+					</InputGroupButton>
+				)}
+				{allowCopy && (
+					<InputGroupButton
+						type="button"
+						size="icon-xs"
+						aria-label="Copy password"
+						title="Copy password"
+						disabled={!value}
+						onClick={handleCopy}
+					>
+						<LucideCopy />
+					</InputGroupButton>
+				)}
+				<InputGroupButton
+					type="button"
+					size="icon-xs"
+					aria-pressed={showPassword}
+					aria-label={showPassword ? "Hide password" : "Show password"}
+					onClick={() => setShowPassword((prev) => !prev)}
+				>
+					{showPassword ? <LucideEyeOff /> : <LucideEye />}
+				</InputGroupButton>
+			</InputGroupAddon>
+		</InputGroup>
+	);
+}

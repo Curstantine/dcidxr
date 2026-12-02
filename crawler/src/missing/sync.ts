@@ -1,47 +1,22 @@
-import { eq, inArray, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/neon-serverless";
-import { Pool } from "@neondatabase/serverless";
-import { wait } from "@jabascript/core";
+import { circle, missingDiscography, missingRelease } from "db/schema";
+import { eq } from "drizzle-orm";
 
 import "../utils/prelude.ts";
-import { chunkIter, mapWithConcurrency } from "../utils/index.ts";
-import { readJsonFile, resolveInputPath } from "../utils/files.ts";
-import { clearRomajiCache, getRomaji, initRomaji } from "../utils/romaji.ts";
-import type { MissingDiscographyEntry, MissingTransformOutputPayload } from "../utils/types.ts";
-
-import { relations } from "../../../web/src/db/relations.ts";
 import {
-	circle,
-	missingDiscography,
-	missingRelease,
-	serverMeta,
-} from "../../../web/src/db/schema.ts";
+	buildWeightedSearchVector,
+	deleteByIdsInChunks,
+	entryKey,
+	updateServerMeta,
+	withSyncDb,
+} from "../utils/db.ts";
+import { readJsonFile, resolvePath } from "../utils/files.ts";
+import { chunkIter, mapWithConcurrency } from "../utils/index.ts";
+import type { MissingDiscographyEntry, MissingTransformOutputPayload } from "../utils/types.ts";
 
 const SYNC_CONCURRENCY = 5;
 const CHUNK_SIZE = 1000;
 const TX_CHUNK_SIZE = 25;
 const DISCORD_MESSAGE_ID_REGEX = /\/channels\/\d+\/\d+\/(\d+)/;
-
-function entryKey(messageId: string, messageIndex: number): string {
-	return `${messageId}:${messageIndex}`;
-}
-
-async function wakeupDatabase(db: ReturnType<typeof drizzle>, retries = 3): Promise<void> {
-	for (let i = 0; i < retries; i++) {
-		try {
-			console.log("Checking database connection (waking up if asleep)...");
-			await db.execute(sql`SELECT 1`);
-			console.log("Database is awake and ready!");
-			return;
-		} catch {
-			console.warn(
-				`Connection failed (Attempt ${i + 1}/${retries}). Retrying in 1 second...`,
-			);
-			await wait(1000);
-		}
-	}
-	throw new Error("Failed to wake up the database after multiple attempts.");
-}
 
 function buildReleasesSignature(
 	releases: Array<{ format: string; formatLabel: string; content: string; position: number }>,
@@ -52,17 +27,7 @@ function buildReleasesSignature(
 }
 
 export async function syncMissing(inputArg?: string): Promise<void> {
-	if (!process.env.DATABASE_URL) {
-		throw new Error("[drizzle]: DATABASE_URL is not set");
-	}
-
-	const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
-	const db = drizzle({ client: pool, relations });
-
-	await wakeupDatabase(db);
-	await initRomaji();
-
-	const inputPath = resolveInputPath(inputArg, "dist/missing/transformed.json");
+	const inputPath = resolvePath(inputArg, "dist/missing/transformed.json");
 	const input = await readJsonFile<MissingTransformOutputPayload>(inputPath);
 
 	if (!Array.isArray(input.discographies)) {
@@ -72,12 +37,10 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 	const entries = input.discographies;
 	if (entries.length === 0) {
 		console.warn("No missing discographies found. Nothing to sync.");
-		clearRomajiCache();
-		await pool.end();
 		return;
 	}
 
-	try {
+	await withSyncDb(async (db) => {
 		const existingCircles = await db
 			.select({
 				id: circle.id,
@@ -148,9 +111,13 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 		let dCount = 0;
 		if (staleIds.length > 0) {
 			dCount = staleIds.length;
-			for (const chunk of chunkIter(staleIds, CHUNK_SIZE)) {
-				await db.delete(missingDiscography).where(inArray(missingDiscography.id, chunk));
-			}
+			await deleteByIdsInChunks(
+				db,
+				missingDiscography,
+				missingDiscography.id,
+				staleIds,
+				CHUNK_SIZE,
+			);
 		}
 
 		let iCount = 0;
@@ -163,21 +130,11 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 			await db.transaction(async (tx) => {
 				for (const entry of entryChunk) {
 					const resolvedCircleId = resolveCircleId(entry);
-					const releaseTexts = entry.releases.map((r) => r.content);
-					const notesText = entry.notes ?? "";
-
-					const [circleRomaji, releaseRomaji, notesRomaji] = await Promise.all([
-						getRomaji(entry.circleName),
-						Promise.all(releaseTexts.map((t) => getRomaji(t))),
-						notesText ? getRomaji(notesText) : Promise.resolve(""),
-					]);
-
-					const searchVectorExpr = sql`setweight(to_tsvector('simple', ${entry.circleName}), 'A')
-						|| setweight(to_tsvector('simple', ${circleRomaji}), 'A')
-						|| setweight(to_tsvector('simple', ${releaseTexts.join(" ")}), 'B')
-						|| setweight(to_tsvector('simple', ${releaseRomaji.join(" ")}), 'B')
-						|| setweight(to_tsvector('simple', ${notesText}), 'C')
-						|| setweight(to_tsvector('simple', ${notesRomaji}), 'C')`;
+					const searchVectorExpr = await buildWeightedSearchVector({
+						a: entry.circleName,
+						b: entry.releases.map((r) => r.content),
+						c: entry.notes ?? "",
+					});
 
 					const key = entryKey(entry.messageId, entry.messageIndex);
 					const existing = existingByKey.get(key);
@@ -267,11 +224,7 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 			console.log(`[${processedCount}/${entries.length}] Synchronized missing discographies`);
 		});
 
-		const rn = new Date().toISOString();
-		await db
-			.insert(serverMeta)
-			.values({ key: "last_missing_indexed", value: rn })
-			.onConflictDoUpdate({ target: serverMeta.key, set: { value: rn } });
+		await updateServerMeta(db, "last_missing_indexed");
 
 		const totalReleases = entries.reduce((sum, e) => sum + e.releases.length, 0);
 		console.log(
@@ -280,8 +233,5 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 				`  - updates: ${uCount}\n` +
 				`  - deletions: ${dCount}`,
 		);
-	} finally {
-		clearRomajiCache();
-		await pool.end();
-	}
+	});
 }

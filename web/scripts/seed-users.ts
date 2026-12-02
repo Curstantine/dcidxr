@@ -5,8 +5,10 @@ import { config } from "dotenv";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 
-import { relations } from "../src/db/relations.ts";
-import * as schema from "../src/db/schema.ts";
+import { relations } from "db/relations";
+import * as schema from "db/schema";
+
+import { isAdminRole } from "../src/auth/roles.ts";
 
 config({ path: [".env.local", ".env"] });
 
@@ -21,14 +23,6 @@ const auth = betterAuth({
 	},
 	plugins: [admin()],
 });
-
-function isAdminRole(role?: string | null): boolean {
-	if (!role) return false;
-	return role
-		.split(",")
-		.map((r) => r.trim())
-		.includes("admin");
-}
 
 const split = process.env.ADMIN_USERS?.split(";");
 if (split === undefined || split.length === 0 || split.length % 2 !== 0)

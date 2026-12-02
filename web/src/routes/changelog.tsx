@@ -1,37 +1,29 @@
 import { useAsyncDebouncer } from "@tanstack/react-pacer";
-import { noop, useSuspenseInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, redirect, useRouter } from "@tanstack/react-router";
-import { LucideGitBranch, LucideSearch } from "lucide-react";
-import { type ChangeEvent, type SubmitEvent, Suspense, useEffect, useRef } from "react";
+import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { type SubmitEvent, Suspense, useRef } from "react";
 
-import { getSession } from "@/auth/func";
+import { requireSession } from "@/auth/func";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group";
-import { Kbd } from "@/components/kbd";
-import {
-	Select,
-	SelectContent,
-	SelectGroup,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/select";
-import { SiteNav } from "@/components/site-nav";
+import { FilterSelect } from "@/components/filter-select";
+import { PageShell, ServerMetaFooter } from "@/components/page-shell";
+import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
+import { SearchInput } from "@/components/search-input";
 
 import {
 	changeLogInfiniteQueryOptions,
 	fetchChangeLogInput,
 	type FetchChangeLogShape,
 } from "@/queries/change-log";
-import { channelMetaQueryOptions } from "@/queries/meta";
+import { CHANGELOG_META_KEYS, serverMetaQueryOptions } from "@/queries/meta";
 
+import { formatPostedDate } from "@/utils/date";
 import {
 	CHANGE_LOG_ACTION_ITEMS,
 	CHANGE_LOG_SEARCH_TYPE_ITEMS,
 	getChangeLogActionLabel,
-	getServerMetaLabel,
 } from "@/utils/grammar";
 import { renderTextWithLinks } from "@/utils/links";
 
@@ -41,25 +33,9 @@ import type {
 	ChangeLogSearchType,
 } from "@/types/change-log";
 
-const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
-	dateStyle: "medium",
-	timeZone: "UTC",
-});
-
-function formatPostedDate(value: Date | string): { iso: string; label: string } {
-	const date = value instanceof Date ? value : new Date(value);
-	if (Number.isNaN(date.getTime())) {
-		return { iso: "", label: "" };
-	}
-	return {
-		iso: date.toISOString(),
-		label: DATE_FORMATTER.format(date),
-	};
-}
-
 export const Route = createFileRoute("/changelog")({
 	head: () => ({
-		meta: [{ title: "Changelog — Doujin Cafe Indexer" }],
+		meta: [{ title: "#change-log | Doujin Cafe Indexer" }],
 	}),
 	validateSearch: fetchChangeLogInput,
 	loaderDeps: ({ search }) => ({
@@ -68,7 +44,7 @@ export const Route = createFileRoute("/changelog")({
 		action: search.action,
 	}),
 	loader: async ({ context, deps }) => {
-		context.queryClient.query(channelMetaQueryOptions("last_change_log_indexed")).catch(noop);
+		context.queryClient.query(serverMetaQueryOptions(CHANGELOG_META_KEYS)).catch(noop);
 		return context.queryClient
 			.infiniteQuery(
 				changeLogInfiniteQueryOptions({
@@ -79,12 +55,7 @@ export const Route = createFileRoute("/changelog")({
 			)
 			.catch(noop);
 	},
-	beforeLoad: async () => {
-		const session = await getSession();
-		if (!session) throw redirect({ to: "/auth/login" });
-
-		return { user: session.user, isAdmin: session.isAdmin };
-	},
+	beforeLoad: () => requireSession(),
 	component: RouteComponent,
 });
 
@@ -92,59 +63,22 @@ function RouteComponent() {
 	const { isAdmin } = Route.useRouteContext();
 
 	return (
-		<main className="mx-auto max-w-4xl px-2">
-			<a
-				href="#results"
-				className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-ring"
-			>
-				Skip to results
-			</a>
-			<SiteNav
-				current="changelog"
-				isAdmin={isAdmin}
-				title={
-					<>
-						Doujin Cafe - <code className="rounded bg-accent p-0.5">#change-log</code>{" "}
-						index
-					</>
-				}
-			/>
-
+		<PageShell
+			current="changelog"
+			isAdmin={isAdmin}
+			title={
+				<>
+					Doujin Cafe - <code className="rounded bg-accent p-0.5">#change-log</code> index
+				</>
+			}
+			footer={<ServerMetaFooter keys={CHANGELOG_META_KEYS} />}
+		>
 			<Form />
 
 			<Suspense fallback={<span>Loading...</span>}>
 				<Results />
 			</Suspense>
-
-			<footer className="mt-8 flex justify-end border-t border-border py-4 text-sm">
-				<FooterInfo />
-
-				<div className="flex-1" />
-				<a
-					href={import.meta.env.VITE_SOURCE_URL}
-					target="_blank"
-					rel="noopener noreferrer"
-					aria-label="Source"
-				>
-					<LucideGitBranch className="size-4" />
-				</a>
-			</footer>
-		</main>
-	);
-}
-
-function FooterInfo() {
-	const { data } = useSuspenseQuery(channelMetaQueryOptions("last_change_log_indexed"));
-
-	return (
-		<section className="flex flex-col">
-			<h2 className="text-foreground">Metadata</h2>
-			{data.map(({ key, value }) => (
-				<span key={key} className="text-xs text-muted-foreground">
-					{getServerMetaLabel(key)}: {value}
-				</span>
-			))}
-		</section>
+		</PageShell>
 	);
 }
 
@@ -159,18 +93,6 @@ function Form() {
 	});
 
 	const inputRef = useRef<HTMLInputElement>(null);
-
-	useEffect(() => {
-		const handler = (e: KeyboardEvent) => {
-			if (e.key === "k" && (e.ctrlKey || e.metaKey)) {
-				e.preventDefault();
-				inputRef.current?.focus();
-			}
-		};
-
-		document.addEventListener("keydown", handler);
-		return () => document.removeEventListener("keydown", handler);
-	}, []);
 
 	const queueSearchPreload = useAsyncDebouncer(
 		(searchValue: string) =>
@@ -213,82 +135,37 @@ function Form() {
 				onSubmit={handleSubmit}
 				className="grid h-18 grid-cols-[1fr_8.5rem] items-center gap-x-2 sm:h-10 sm:grid-cols-[7rem_1fr_8.5rem]"
 			>
-				<Select<ChangeLogSearchType>
+				<FilterSelect<ChangeLogSearchType>
 					name="searchType"
 					items={CHANGE_LOG_SEARCH_TYPE_ITEMS}
 					value={searchType}
-					onValueChange={(v) => {
-						const value = v ?? "all";
-						const currentSearch = inputRef.current?.value;
-						handleValueChange(currentSearch, value, action);
+					ariaLabel="Search type"
+					placeholder="Query"
+					onValueChange={(value) => {
+						handleValueChange(inputRef.current?.value, value, action);
 					}}
-				>
-					<SelectTrigger className="w-full" aria-label="Search type">
-						<SelectValue placeholder="Query" />
-					</SelectTrigger>
-					<SelectContent alignItemWithTrigger={false}>
-						<SelectGroup>
-							{CHANGE_LOG_SEARCH_TYPE_ITEMS.map((item) => (
-								<SelectItem key={item.value} value={item.value}>
-									{item.label}
-								</SelectItem>
-							))}
-						</SelectGroup>
-					</SelectContent>
-				</Select>
+				/>
 
-				<label htmlFor="changelog-search-input" className="sr-only">
-					Search changelog entries
-				</label>
-				<InputGroup className="order-3 col-span-full sm:order-2 sm:col-span-1">
-					<InputGroupInput
-						id="changelog-search-input"
-						ref={inputRef}
-						type="search"
-						name="search"
-						placeholder="Search changelog..."
-						defaultValue={search}
-						autoCorrect="off"
-						autoCapitalize="none"
-						spellCheck={false}
-						enterKeyHint="search"
-						onChange={(e: ChangeEvent<HTMLInputElement>) => {
-							queueSearchPreload.maybeExecute(e.target.value);
-						}}
-						className="appearance-none"
-					/>
-					<InputGroupAddon align="inline-start">
-						<LucideSearch aria-hidden="true" />
-					</InputGroupAddon>
-					<InputGroupAddon align="inline-end" className="hidden sm:flex">
-						<Kbd>ctrl</Kbd>
-						<Kbd>k</Kbd>
-					</InputGroupAddon>
-				</InputGroup>
+				<SearchInput
+					id="changelog-search-input"
+					label="Search changelog entries"
+					inputRef={inputRef}
+					placeholder="Search changelog..."
+					defaultValue={search}
+					onChange={(value) => queueSearchPreload.maybeExecute(value)}
+				/>
 
-				<Select<ChangeLogActionFilter>
+				<FilterSelect<ChangeLogActionFilter>
 					name="action"
 					items={CHANGE_LOG_ACTION_ITEMS}
 					value={action}
-					onValueChange={(v) => {
-						const value = v ?? "all";
-						const currentSearch = inputRef.current?.value;
-						handleValueChange(currentSearch, searchType, value);
+					ariaLabel="Action filter"
+					placeholder="Action"
+					triggerClassName="order-2 sm:order-3"
+					onValueChange={(value) => {
+						handleValueChange(inputRef.current?.value, searchType, value);
 					}}
-				>
-					<SelectTrigger className="order-2 w-full sm:order-3" aria-label="Action filter">
-						<SelectValue placeholder="Action" />
-					</SelectTrigger>
-					<SelectContent alignItemWithTrigger={false}>
-						<SelectGroup>
-							{CHANGE_LOG_ACTION_ITEMS.map((item) => (
-								<SelectItem key={item.value} value={item.value}>
-									{item.label}
-								</SelectItem>
-							))}
-						</SelectGroup>
-					</SelectContent>
-				</Select>
+				/>
 
 				<button type="submit" className="sr-only">
 					Search
@@ -314,33 +191,17 @@ function Results() {
 	const entries = data.pages.flatMap((p) => p.entries);
 
 	return (
-		<section id="results" tabIndex={-1} className="mt-2 flex flex-col gap-2">
-			{entries.length > 0 && (
-				<ul>
-					{entries.map((item, index) => (
-						<ChangeLogCard key={item.id} item={item} deferred={index >= 6} />
-					))}
-				</ul>
-			)}
-
-			<section className="mt-2 flex justify-center">
-				{hasNextPage ? (
-					<Button
-						type="button"
-						variant="outline"
-						size="lg"
-						onClick={() => fetchNextPage()}
-						disabled={isFetchingNextPage}
-					>
-						{isFetchingNextPage ? "Loading..." : "Show more"}
-					</Button>
-				) : (
-					<span className="text-sm text-muted-foreground">
-						{entries.length === 0 ? "No changelog entries found" : "No more results"}
-					</span>
-				)}
-			</section>
-		</section>
+		<InfiniteResultsSection
+			isEmpty={entries.length === 0}
+			emptyMessage="No changelog entries found"
+			hasNextPage={hasNextPage}
+			isFetchingNextPage={isFetchingNextPage}
+			onFetchNextPage={() => fetchNextPage()}
+		>
+			{entries.map((item, index) => (
+				<ChangeLogCard key={item.id} item={item} deferred={index >= 6} />
+			))}
+		</InfiniteResultsSection>
 	);
 }
 
@@ -365,13 +226,7 @@ function ChangeLogCard({
 	const posted = formatPostedDate(item.postedAt);
 
 	return (
-		<li
-			className={
-				deferred
-					? "circle-item-deferred flex flex-col border p-2 not-last:border-b-0 first:rounded-t-md last:rounded-b-md"
-					: "flex flex-col border p-2 not-last:border-b-0 first:rounded-t-md last:rounded-b-md"
-			}
-		>
+		<ResultListItem deferred={deferred}>
 			<div className="flex items-start justify-between gap-2 pb-1.5">
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
 					<Badge variant={getActionBadgeVariant(item.action)} className="cursor-default">
@@ -450,6 +305,6 @@ function ChangeLogCard({
 					{renderTextWithLinks(item.notes)}
 				</p>
 			)}
-		</li>
+		</ResultListItem>
 	);
 }

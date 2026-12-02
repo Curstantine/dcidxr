@@ -1,11 +1,21 @@
-import { takeIf, takeMapped } from "@jabascript/core";
+import { takeIf } from "@jabascript/core";
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
-import { sql } from "drizzle-orm";
 import * as z from "zod/mini";
+
+import { missingFormatEnum } from "db/schema";
 
 import { authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
+
+import type { MissingFormat } from "@/types/missing";
+
+import {
+	buildFtsConfig,
+	getIdRankNextPageParam,
+	type IdRankPageParam,
+	normalizeSearch,
+} from "./search-helpers";
 
 import { db } from "@/db";
 
@@ -16,7 +26,7 @@ export const fetchMissingInput = z.object({
 	cursor: z.optional(z.number()),
 	cursorRank: z.optional(z.number()),
 	searchType: z._default(z.optional(z.enum(["all", "circle", "release"])), "all"),
-	format: z._default(z.optional(z.enum(["all", "any", "lossless", "log100", "other"])), "all"),
+	format: z._default(z.optional(z.enum(["all", ...missingFormatEnum.enumValues])), "all"),
 	messageId: z.optional(z.string().check(z.trim())),
 });
 
@@ -24,8 +34,7 @@ export const fetchMissing = createServerFn({ method: "GET" })
 	.validator(fetchMissingInput)
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(async ({ data: { search, cursor, cursorRank, searchType, format, messageId } }) => {
-		const sv = takeIf(search, (x) => x !== undefined && x !== "") ?? undefined;
-		const svs = takeMapped(sv, (x) => `%${x}%`) ?? undefined;
+		const { sv, svs } = normalizeSearch(search);
 		const msgId = takeIf(messageId, (x) => x !== undefined && x !== "") ?? undefined;
 
 		type MissingQueryArgs = NonNullable<
@@ -42,7 +51,7 @@ export const fetchMissing = createServerFn({ method: "GET" })
 		};
 
 		const releaseFilter: {
-			format?: "any" | "lossless" | "log100" | "other";
+			format?: MissingFormat;
 			content?: { ilike: string };
 		} = {};
 
@@ -69,29 +78,10 @@ export const fetchMissing = createServerFn({ method: "GET" })
 				break;
 			case "all": {
 				if (sv !== undefined) {
-					const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
-
-					clause.where = {
-						...clause.where,
-						RAW: (t) => {
-							const match = sql`${t.searchVector} @@ ${matchQuery}`;
-							const rank = sql`ts_rank(${t.searchVector}, ${matchQuery})`;
-
-							const afterCursor =
-								cursor !== undefined && cursorRank !== undefined
-									? sql`(${rank}, ${t.id}) < (${cursorRank}, ${cursor})`
-									: sql`true`;
-
-							return sql`${match} AND ${afterCursor}`;
-						},
-					};
-
-					clause.extras = {
-						rank: (t) => sql<number>`ts_rank(${t.searchVector}, ${matchQuery})`,
-					};
-
-					clause.orderBy = (t) =>
-						sql`ts_rank(${t.searchVector}, ${matchQuery}) desc, ${t.id} desc`;
+					const fts = buildFtsConfig(sv, cursor, cursorRank);
+					clause.where = { ...clause.where, RAW: fts.rawWhere };
+					clause.extras = fts.extras;
+					clause.orderBy = fts.orderBy;
 				}
 				break;
 			}
@@ -128,14 +118,10 @@ export const fetchMissing = createServerFn({ method: "GET" })
 			orderBy: clause.orderBy,
 		});
 
-		return {
-			discographies,
-		};
+		return { discographies };
 	});
 
 export type FetchMissingShape = Awaited<ReturnType<typeof fetchMissing>>;
-
-type MissingPageParam = { cursor?: number; cursorRank?: number } | undefined;
 
 export const missingInfiniteQueryOptions = ({
 	search,
@@ -145,7 +131,7 @@ export const missingInfiniteQueryOptions = ({
 }: z.input<typeof fetchMissingInput>) =>
 	infiniteQueryOptions({
 		queryKey: ["missingDiscographies", search, searchType, format, messageId],
-		initialPageParam: undefined as MissingPageParam,
+		initialPageParam: undefined as IdRankPageParam,
 		queryFn: ({ pageParam }) =>
 			fetchMissing({
 				data: {
@@ -157,12 +143,11 @@ export const missingInfiniteQueryOptions = ({
 					cursorRank: pageParam?.cursorRank,
 				},
 			}),
-		getNextPageParam: (lastPage): MissingPageParam => {
-			if (lastPage.discographies.length < PAGE_SIZE) return undefined;
-			const last = lastPage.discographies.at(-1) as
-				| ((typeof lastPage.discographies)[number] & { rank?: number })
-				| undefined;
-			if (!last) return undefined;
-			return { cursor: last.id, cursorRank: last.rank };
-		},
+		getNextPageParam: (lastPage) =>
+			getIdRankNextPageParam(
+				lastPage.discographies as Array<
+					(typeof lastPage.discographies)[number] & { rank?: number }
+				>,
+				PAGE_SIZE,
+			),
 	});

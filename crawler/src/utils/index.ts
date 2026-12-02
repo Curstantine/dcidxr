@@ -1,5 +1,13 @@
 import { wait } from "@jabascript/core";
 
+export function formatError(error: unknown): string {
+	if (error instanceof Error && error.message.trim().length > 0) {
+		return error.message;
+	}
+
+	return String(error);
+}
+
 export function formatDuration(ms: number): string {
 	const units = [
 		{ name: "hr", ms: 3_600_000 },
@@ -48,7 +56,7 @@ export async function mapWithConcurrency<TInput, TOutput>(
 					results[currentIndex] = await mapper(values[currentIndex], currentIndex);
 					break;
 				} catch (error) {
-					const message = error instanceof Error ? error.message : String(error);
+					const message = formatError(error);
 
 					if (attempts < retryCount && !hasFailed) {
 						attempts += 1;

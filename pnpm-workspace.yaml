@@ -1,4 +1,5 @@
 packages:
+    - db
     - web
     - crawler
     - megajs

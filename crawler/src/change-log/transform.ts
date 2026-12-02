@@ -1,15 +1,11 @@
 import {
-	DEFAULT_GUILD_ID,
+	buildDiscordMessageLink,
 	isClearedSlot,
+	resolveDiscordIds,
 	stripInvisible,
 	stripMentionsFromContent,
 } from "../utils/discord.ts";
-import {
-	readJsonFile,
-	resolveInputPath,
-	resolveOutputPath,
-	writeJsonFile,
-} from "../utils/files.ts";
+import { readJsonFile, resolvePath, writeJsonFile } from "../utils/files.ts";
 import type {
 	ChangeLogAction,
 	ChangeLogEntryItem,
@@ -213,7 +209,7 @@ function parseChangeLogBlock(
 	return {
 		messageId,
 		messageIndex,
-		discordLink: `https://discord.com/channels/${guildId}/${channelId}/${messageId}`,
+		discordLink: buildDiscordMessageLink(guildId, channelId, messageId),
 		collectionLink,
 		postedAt,
 		action,
@@ -269,22 +265,15 @@ function collectChangeLogEntries(
 }
 
 export async function transformChangeLog(inputArg?: string, outputArg?: string): Promise<void> {
-	const inputPath = resolveInputPath(inputArg, "dist/change-log/input.json");
-	const outputPath = resolveOutputPath(outputArg, "dist/change-log/transformed.json");
+	const inputPath = resolvePath(inputArg, "dist/change-log/input.json");
+	const outputPath = resolvePath(outputArg, "dist/change-log/transformed.json");
 	const inputJson = await readJsonFile<DiscordExportPayload>(inputPath);
 
 	if (!Array.isArray(inputJson.messages)) {
 		throw new Error("Invalid input JSON: expected top-level 'messages' array.");
 	}
 
-	const guildId =
-		typeof inputJson.guild?.id === "string" && inputJson.guild.id.trim().length > 0
-			? inputJson.guild.id.trim()
-			: DEFAULT_GUILD_ID;
-	const channelId =
-		typeof inputJson.channel?.id === "string" && inputJson.channel.id.trim().length > 0
-			? inputJson.channel.id.trim()
-			: DEFAULT_CHANNEL_ID;
+	const { guildId, channelId } = resolveDiscordIds(inputJson, DEFAULT_CHANNEL_ID);
 
 	const entries = collectChangeLogEntries(
 		inputJson.messages as DiscordMessage[],

@@ -1,26 +1,17 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 
-export function resolveInputPath(
-	inputArg: string | undefined,
-	defaultRelativePath: string,
-): string {
-	return path.resolve(process.cwd(), inputArg ?? defaultRelativePath);
-}
+import { formatError } from "./index.ts";
 
-export function resolveOutputPath(
-	outputArg: string | undefined,
-	defaultRelativePath: string,
-): string {
-	return path.resolve(process.cwd(), outputArg ?? defaultRelativePath);
+export function resolvePath(arg: string | undefined, defaultRelativePath: string): string {
+	return path.resolve(process.cwd(), arg ?? defaultRelativePath);
 }
 
 export function parseJson<T>(raw: string, filePath: string): T {
 	try {
 		return JSON.parse(raw) as T;
 	} catch (error: unknown) {
-		const message = error instanceof Error ? error.message : String(error);
-		throw new Error(`Invalid JSON in ${filePath}: ${message}`);
+		throw new Error(`Invalid JSON in ${filePath}: ${formatError(error)}`);
 	}
 }
 

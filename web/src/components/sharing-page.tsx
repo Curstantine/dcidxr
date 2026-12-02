@@ -1,30 +1,23 @@
 import { useAsyncDebouncer } from "@tanstack/react-pacer";
-import { useSuspenseInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { noop, type QueryClient, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { LucideCopy, LucideGitBranch, LucideSearch } from "lucide-react";
-import { type ChangeEvent, type SubmitEvent, Suspense, useEffect, useRef } from "react";
-import { toast } from "sonner";
+import { LucideCopy } from "lucide-react";
+import { type SubmitEvent, Suspense, useRef } from "react";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { DownloadHostIcon } from "@/components/download-host-icon";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group";
-import { Kbd } from "@/components/kbd";
-import {
-	Select,
-	SelectContent,
-	SelectGroup,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/select";
-import { SiteNav } from "@/components/site-nav";
+import { FilterSelect } from "@/components/filter-select";
+import { PageShell, ServerMetaFooter } from "@/components/page-shell";
+import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
+import { SearchInput } from "@/components/search-input";
 
-import { type ChannelMetaKey, channelMetaQueryOptions } from "@/queries/meta";
+import { META_KEY_BY_CHANNEL, serverMetaQueryOptions } from "@/queries/meta";
 import { type FetchSharingShape, sharingInfiniteQueryOptions } from "@/queries/sharing";
 
+import { copyToClipboard } from "@/utils/clipboard";
+import { formatPostedDate } from "@/utils/date";
 import {
-	getServerMetaLabel,
 	getShareChannelHeading,
 	getShareChannelTag,
 	getShareFormatLabel,
@@ -35,20 +28,26 @@ import { renderTextWithLinks } from "@/utils/links";
 
 import type { ShareChannel, ShareFormatFilter, ShareSearchType } from "@/types/sharing";
 
-const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
-	dateStyle: "medium",
-	timeZone: "UTC",
-});
-
-function formatPostedDate(value: Date | string): { iso: string; label: string } {
-	const date = value instanceof Date ? value : new Date(value);
-	if (Number.isNaN(date.getTime())) {
-		return { iso: "", label: "" };
-	}
-	return {
-		iso: date.toISOString(),
-		label: DATE_FORMATTER.format(date),
-	};
+export function loadSharingRoute(
+	channel: ShareChannel,
+	context: { queryClient: QueryClient },
+	deps: {
+		search?: string;
+		searchType: ShareSearchType;
+		format: ShareFormatFilter;
+	},
+) {
+	context.queryClient.query(serverMetaQueryOptions(META_KEY_BY_CHANNEL[channel])).catch(noop);
+	return context.queryClient
+		.infiniteQuery(
+			sharingInfiniteQueryOptions({
+				channel,
+				search: deps.search,
+				searchType: deps.searchType,
+				format: deps.format,
+			}),
+		)
+		.catch(noop);
 }
 
 function escapeRegExp(value: string): string {
@@ -90,12 +89,6 @@ function formatDisplayTitle(item: FetchSharingShape["releases"][number]): string
 	return cleaned || item.title;
 }
 
-const META_KEY_BY_CHANNEL: Record<ShareChannel, ChannelMetaKey> = {
-	misc: "last_misc_indexed",
-	ost: "last_ost_indexed",
-	upload: "last_upload_indexed",
-};
-
 type SharingPageProps = {
 	channel: ShareChannel;
 	isAdmin: boolean;
@@ -108,24 +101,17 @@ export function SharingPage({ channel, isAdmin, search, searchType, format }: Sh
 	const channelTag = getShareChannelTag(channel);
 
 	return (
-		<main className="mx-auto max-w-4xl px-2">
-			<a
-				href="#results"
-				className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-ring"
-			>
-				Skip to results
-			</a>
-			<SiteNav
-				current={channel}
-				isAdmin={isAdmin}
-				title={
-					<>
-						Doujin Cafe - <code className="rounded bg-accent p-0.5">{channelTag}</code>{" "}
-						index
-					</>
-				}
-			/>
-
+		<PageShell
+			current={channel}
+			isAdmin={isAdmin}
+			title={
+				<>
+					Doujin Cafe - <code className="rounded bg-accent p-0.5">{channelTag}</code>{" "}
+					index
+				</>
+			}
+			footer={<ServerMetaFooter keys={META_KEY_BY_CHANNEL[channel]} />}
+		>
 			<SharingForm
 				channel={channel}
 				search={search}
@@ -141,36 +127,7 @@ export function SharingPage({ channel, isAdmin, search, searchType, format }: Sh
 					format={format}
 				/>
 			</Suspense>
-
-			<footer className="mt-8 flex justify-end border-t border-border py-4 text-sm">
-				<SharingFooterInfo channel={channel} />
-
-				<div className="flex-1" />
-				<a
-					href={import.meta.env.VITE_SOURCE_URL}
-					target="_blank"
-					rel="noopener noreferrer"
-					aria-label="Source"
-				>
-					<LucideGitBranch className="size-4" />
-				</a>
-			</footer>
-		</main>
-	);
-}
-
-function SharingFooterInfo({ channel }: { channel: ShareChannel }) {
-	const { data } = useSuspenseQuery(channelMetaQueryOptions(META_KEY_BY_CHANNEL[channel]));
-
-	return (
-		<section className="flex flex-col">
-			<h2 className="text-foreground">Metadata</h2>
-			{data.map(({ key, value }) => (
-				<span key={key} className="text-xs text-muted-foreground">
-					{getServerMetaLabel(key)}: {value}
-				</span>
-			))}
-		</section>
+		</PageShell>
 	);
 }
 
@@ -188,18 +145,6 @@ function SharingForm({
 	const router = useRouter();
 	const inputRef = useRef<HTMLInputElement>(null);
 	const routePath = `/${channel}` as const;
-
-	useEffect(() => {
-		const handler = (e: KeyboardEvent) => {
-			if (e.key === "k" && (e.ctrlKey || e.metaKey)) {
-				e.preventDefault();
-				inputRef.current?.focus();
-			}
-		};
-
-		document.addEventListener("keydown", handler);
-		return () => document.removeEventListener("keydown", handler);
-	}, []);
 
 	const queueSearchPreload = useAsyncDebouncer(
 		(searchValue: string) =>
@@ -242,82 +187,37 @@ function SharingForm({
 				onSubmit={handleSubmit}
 				className="grid h-18 grid-cols-[1fr_8.5rem] items-center gap-x-2 sm:h-10 sm:grid-cols-[7rem_1fr_8.5rem]"
 			>
-				<Select<ShareSearchType>
+				<FilterSelect<ShareSearchType>
 					name="searchType"
 					items={SHARE_SEARCH_TYPE_ITEMS}
 					value={searchType}
-					onValueChange={(v) => {
-						const value = v ?? "all";
-						const currentSearch = inputRef.current?.value;
-						handleValueChange(currentSearch, value, format);
+					ariaLabel="Search type"
+					placeholder="Query"
+					onValueChange={(value) => {
+						handleValueChange(inputRef.current?.value, value, format);
 					}}
-				>
-					<SelectTrigger className="w-full" aria-label="Search type">
-						<SelectValue placeholder="Query" />
-					</SelectTrigger>
-					<SelectContent alignItemWithTrigger={false}>
-						<SelectGroup>
-							{SHARE_SEARCH_TYPE_ITEMS.map((item) => (
-								<SelectItem key={item.value} value={item.value}>
-									{item.label}
-								</SelectItem>
-							))}
-						</SelectGroup>
-					</SelectContent>
-				</Select>
+				/>
 
-				<label htmlFor={`${channel}-search-input`} className="sr-only">
-					Search {getShareChannelHeading(channel)} releases
-				</label>
-				<InputGroup className="order-3 col-span-full sm:order-2 sm:col-span-1">
-					<InputGroupInput
-						id={`${channel}-search-input`}
-						ref={inputRef}
-						type="search"
-						name="search"
-						placeholder={`Search ${getShareChannelTag(channel)}...`}
-						defaultValue={search}
-						autoCorrect="off"
-						autoCapitalize="none"
-						spellCheck={false}
-						enterKeyHint="search"
-						onChange={(e: ChangeEvent<HTMLInputElement>) => {
-							queueSearchPreload.maybeExecute(e.target.value);
-						}}
-						className="appearance-none"
-					/>
-					<InputGroupAddon align="inline-start">
-						<LucideSearch aria-hidden="true" />
-					</InputGroupAddon>
-					<InputGroupAddon align="inline-end" className="hidden sm:flex">
-						<Kbd>ctrl</Kbd>
-						<Kbd>k</Kbd>
-					</InputGroupAddon>
-				</InputGroup>
+				<SearchInput
+					id={`${channel}-search-input`}
+					label={`Search ${getShareChannelHeading(channel)} releases`}
+					inputRef={inputRef}
+					placeholder={`Search ${getShareChannelTag(channel)}...`}
+					defaultValue={search}
+					onChange={(value) => queueSearchPreload.maybeExecute(value)}
+				/>
 
-				<Select<ShareFormatFilter>
+				<FilterSelect<ShareFormatFilter>
 					name="format"
 					items={SHARE_FORMAT_ITEMS}
 					value={format}
-					onValueChange={(v) => {
-						const value = v ?? "all";
-						const currentSearch = inputRef.current?.value;
-						handleValueChange(currentSearch, searchType, value);
+					ariaLabel="Audio format"
+					placeholder="Format"
+					triggerClassName="order-2 sm:order-3"
+					onValueChange={(value) => {
+						handleValueChange(inputRef.current?.value, searchType, value);
 					}}
-				>
-					<SelectTrigger className="order-2 w-full sm:order-3" aria-label="Audio format">
-						<SelectValue placeholder="Format" />
-					</SelectTrigger>
-					<SelectContent alignItemWithTrigger={false}>
-						<SelectGroup>
-							{SHARE_FORMAT_ITEMS.map((item) => (
-								<SelectItem key={item.value} value={item.value}>
-									{item.label}
-								</SelectItem>
-							))}
-						</SelectGroup>
-					</SelectContent>
-				</Select>
+				/>
 
 				<button type="submit" className="sr-only">
 					Search
@@ -345,33 +245,17 @@ function SharingResults({
 	const releases = data.pages.flatMap((p) => p.releases);
 
 	return (
-		<section id="results" tabIndex={-1} className="mt-2 flex flex-col gap-2">
-			{releases.length > 0 && (
-				<ul>
-					{releases.map((item, index) => (
-						<SharedReleaseCard key={item.id} item={item} deferred={index >= 6} />
-					))}
-				</ul>
-			)}
-
-			<section className="mt-2 flex justify-center">
-				{hasNextPage ? (
-					<Button
-						type="button"
-						variant="outline"
-						size="lg"
-						onClick={() => fetchNextPage()}
-						disabled={isFetchingNextPage}
-					>
-						{isFetchingNextPage ? "Loading..." : "Show more"}
-					</Button>
-				) : (
-					<span className="text-sm text-muted-foreground">
-						{releases.length === 0 ? "No releases found" : "No more results"}
-					</span>
-				)}
-			</section>
-		</section>
+		<InfiniteResultsSection
+			isEmpty={releases.length === 0}
+			emptyMessage="No releases found"
+			hasNextPage={hasNextPage}
+			isFetchingNextPage={isFetchingNextPage}
+			onFetchNextPage={() => fetchNextPage()}
+		>
+			{releases.map((item, index) => (
+				<SharedReleaseCard key={item.id} item={item} deferred={index >= 6} />
+			))}
+		</InfiniteResultsSection>
 	);
 }
 
@@ -384,19 +268,8 @@ function SharedReleaseCard({
 }) {
 	const posted = formatPostedDate(item.postedAt);
 
-	const copyAllLinks = () => {
-		navigator.clipboard.writeText(item.downloadLinks.map((l) => l.url).join("\n"));
-		toast.success("Copied download links to clipboard");
-	};
-
 	return (
-		<li
-			className={
-				deferred
-					? "circle-item-deferred flex flex-col border p-2 not-last:border-b-0 first:rounded-t-md last:rounded-b-md"
-					: "flex flex-col border p-2 not-last:border-b-0 first:rounded-t-md last:rounded-b-md"
-			}
-		>
+		<ResultListItem deferred={deferred}>
 			<div className="flex items-start justify-between gap-2 pb-1">
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
 					<h2 className="font-medium">
@@ -440,7 +313,17 @@ function SharedReleaseCard({
 					>
 						Discord
 					</Button>
-					<Button type="button" size="sm" variant="outline" onClick={copyAllLinks}>
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						onClick={() =>
+							void copyToClipboard(
+								item.downloadLinks.map((l) => l.url).join("\n"),
+								"Copied download links to clipboard",
+							)
+						}
+					>
 						<LucideCopy className="size-3" />
 						Copy Links
 					</Button>
@@ -499,6 +382,6 @@ function SharedReleaseCard({
 					))}
 				</div>
 			)}
-		</li>
+		</ResultListItem>
 	);
 }

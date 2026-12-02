@@ -1,19 +1,15 @@
 import {
-	DEFAULT_GUILD_ID,
+	buildDiscordMessageLink,
 	extractUrlsWithContext,
 	getHostname,
 	isClearedSlot,
 	isDownloadHost,
 	isInfoOnlyHost,
+	resolveDiscordIds,
 	stripInvisible,
 	stripMentionsFromContent,
 } from "../utils/discord.ts";
-import {
-	readJsonFile,
-	resolveInputPath,
-	resolveOutputPath,
-	writeJsonFile,
-} from "../utils/files.ts";
+import { readJsonFile, resolvePath, writeJsonFile } from "../utils/files.ts";
 import type {
 	DiscordExportPayload,
 	DiscordMessage,
@@ -379,7 +375,7 @@ function addInfoLink(
 
 export function parseSharingMessages(
 	messages: DiscordMessage[],
-	channel: ShareChannel,
+	_channel: ShareChannel,
 	guildId: string,
 	channelId: string,
 ): SharedReleaseEntry[] {
@@ -610,7 +606,7 @@ export function parseSharingMessages(
 
 		releases.push({
 			messageId,
-			discordLink: `https://discord.com/channels/${guildId}/${channelId}/${messageId}`,
+			discordLink: buildDiscordMessageLink(guildId, channelId, messageId),
 			postedAt,
 			authorName: resolveAuthorName(message.author),
 			title,
@@ -635,22 +631,15 @@ export async function transformSharing(
 	inputArg?: string,
 	outputArg?: string,
 ): Promise<void> {
-	const inputPath = resolveInputPath(inputArg, `dist/${channel}/input.json`);
-	const outputPath = resolveOutputPath(outputArg, `dist/${channel}/transformed.json`);
+	const inputPath = resolvePath(inputArg, `dist/${channel}/input.json`);
+	const outputPath = resolvePath(outputArg, `dist/${channel}/transformed.json`);
 	const inputJson = await readJsonFile<DiscordExportPayload>(inputPath);
 
 	if (!Array.isArray(inputJson.messages)) {
 		throw new Error("Invalid input JSON: expected top-level 'messages' array.");
 	}
 
-	const guildId =
-		typeof inputJson.guild?.id === "string" && inputJson.guild.id.trim().length > 0
-			? inputJson.guild.id.trim()
-			: DEFAULT_GUILD_ID;
-	const channelId =
-		typeof inputJson.channel?.id === "string" && inputJson.channel.id.trim().length > 0
-			? inputJson.channel.id.trim()
-			: DEFAULT_CHANNEL_IDS[channel];
+	const { guildId, channelId } = resolveDiscordIds(inputJson, DEFAULT_CHANNEL_IDS[channel]);
 
 	const releases = parseSharingMessages(
 		inputJson.messages as DiscordMessage[],

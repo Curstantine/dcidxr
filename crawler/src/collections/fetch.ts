@@ -1,14 +1,10 @@
 import path from "node:path";
 
+import { wait } from "@jabascript/core";
 import { File as MegaFile } from "megajs";
 
-import {
-	readJsonFile,
-	resolveInputPath,
-	resolveOutputPath,
-	writeJsonFile,
-} from "../utils/files.ts";
-import { dedupeByKey, mapWithConcurrency, normalizeNodeName } from "../utils/index.ts";
+import { readJsonFile, resolvePath, writeJsonFile } from "../utils/files.ts";
+import { dedupeByKey, formatError, mapWithConcurrency, normalizeNodeName } from "../utils/index.ts";
 import type {
 	FetchGroup,
 	FetchInputPayload,
@@ -74,20 +70,6 @@ const RETRYABLE_MEGA_ERROR_MESSAGES = [
 	"connection reset",
 	"invalid or expired user session",
 ];
-
-function sleep(ms: number): Promise<void> {
-	return new Promise((resolve) => {
-		setTimeout(resolve, ms);
-	});
-}
-
-function formatError(error: unknown): string {
-	if (error instanceof Error && error.message.trim().length > 0) {
-		return error.message;
-	}
-
-	return String(error);
-}
 
 function getErrorCode(error: unknown): string | null {
 	if (typeof error !== "object" || error === null) return null;
@@ -197,7 +179,7 @@ async function loadMegaFolder(link: string): Promise<MegaFile> {
 			console.warn(
 				`[retry ${nextAttempt}/${MEGA_LOAD_MAX_ATTEMPTS}] Retrying MEGA load in ${delayMs}ms: ${link} (${formatError(error)})`,
 			);
-			await sleep(delayMs);
+			await wait(delayMs);
 		}
 	}
 
@@ -229,8 +211,8 @@ function dedupeReleases(releases: Release[]): Release[] {
 }
 
 export async function fetchReleases(inputArg?: string, outputArg?: string): Promise<void> {
-	const inputPath = resolveInputPath(inputArg, "dist/collections/transformed.json");
-	const outputPath = resolveOutputPath(outputArg, "dist/collections/releases.json");
+	const inputPath = resolvePath(inputArg, "dist/collections/transformed.json");
+	const outputPath = resolvePath(outputArg, "dist/collections/releases.json");
 	const inputJson = await readJsonFile<FetchInputPayload>(inputPath);
 
 	if (!Array.isArray(inputJson.groups)) {

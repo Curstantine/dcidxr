@@ -8,7 +8,14 @@ import { Button } from "@/components/button";
 
 import { cn } from "@/utils/index";
 
-type SiteNavCurrent = "index" | "missing" | "upload" | "ost" | "misc" | "changelog" | "users";
+export type SiteNavCurrent =
+	| "index"
+	| "missing"
+	| "upload"
+	| "ost"
+	| "misc"
+	| "changelog"
+	| "users";
 
 type SiteNavProps = {
 	current: SiteNavCurrent;

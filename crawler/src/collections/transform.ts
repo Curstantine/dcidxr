@@ -1,13 +1,8 @@
-import {
-	readJsonFile,
-	resolveInputPath,
-	resolveOutputPath,
-	writeJsonFile,
-} from "../utils/files.ts";
+import { readJsonFile, resolvePath, writeJsonFile } from "../utils/files.ts";
 import type {
+	DiscordExportPayload,
+	DiscordMessage,
 	GroupBase,
-	Message,
-	TransformInputPayload,
 	TransformOutputPayload,
 } from "../utils/types.ts";
 
@@ -106,7 +101,7 @@ function getOrCreateGroup(groups: Map<string, MutableGroup>, circle: string): Mu
 	return created;
 }
 
-function collectGroups(messages: Message[]): GroupBase[] {
+function collectGroups(messages: DiscordMessage[]): GroupBase[] {
 	const groups = new Map<string, MutableGroup>();
 
 	for (const message of messages) {
@@ -168,15 +163,15 @@ function collectGroups(messages: Message[]): GroupBase[] {
 }
 
 export async function transform(inputArg?: string, outputArg?: string): Promise<void> {
-	const inputPath = resolveInputPath(inputArg, "dist/collections/input.json");
-	const outputPath = resolveOutputPath(outputArg, "dist/collections/transformed.json");
-	const inputJson = await readJsonFile<TransformInputPayload>(inputPath);
+	const inputPath = resolvePath(inputArg, "dist/collections/input.json");
+	const outputPath = resolvePath(outputArg, "dist/collections/transformed.json");
+	const inputJson = await readJsonFile<DiscordExportPayload>(inputPath);
 
 	if (!Array.isArray(inputJson.messages)) {
 		throw new Error("Invalid input JSON: expected top-level 'messages' array.");
 	}
 
-	const groups = collectGroups(inputJson.messages as Message[]);
+	const groups = collectGroups(inputJson.messages as DiscordMessage[]);
 	const outputJson: TransformOutputPayload = { groups };
 
 	await writeJsonFile(outputPath, outputJson);

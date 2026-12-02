@@ -12,163 +12,130 @@ import type {
 	ShareFormatKind,
 	ShareSearchType,
 } from "@/types/sharing";
+import type { UserProviderFilter } from "@/types/users";
 
-export const SEARCH_TYPE_ITEMS: readonly {
-	value: SearchType;
-	label: string;
-}[] = [
+export type SelectOption<T extends string> = {
+	readonly value: T;
+	readonly label: string;
+};
+
+function buildFilterItems<T extends string>(
+	allLabel: string,
+	labels: Record<T, string>,
+): readonly SelectOption<"all" | T>[] {
+	const entries = Object.entries(labels) as [T, string][];
+	return [
+		{ value: "all", label: allLabel },
+		...entries.map(([value, label]) => ({ value, label })),
+	];
+}
+
+export const SEARCH_TYPE_ITEMS: readonly SelectOption<SearchType>[] = [
 	{ value: "all", label: "All" },
 	{ value: "circle", label: "Circles" },
 	{ value: "release", label: "Releases" },
 ];
 
-export const MISSING_FORMAT_ITEMS: readonly {
-	value: MissingFormatFilter;
-	label: string;
-}[] = [
-	{ value: "all", label: "All formats" },
-	{ value: "any", label: "Any Format" },
-	{ value: "lossless", label: "Lossless" },
-	{ value: "log100", label: "100% Log" },
-	{ value: "other", label: "Other" },
-];
+const MISSING_FORMAT_LABELS: Record<MissingFormat, string> = {
+	any: "Any Format",
+	lossless: "Lossless",
+	log100: "100% Log",
+	other: "Other",
+};
+
+export const MISSING_FORMAT_ITEMS: readonly SelectOption<MissingFormatFilter>[] = buildFilterItems(
+	"All formats",
+	MISSING_FORMAT_LABELS,
+);
 
 export function getMissingFormatLabel(format: MissingFormat): string {
-	switch (format) {
-		case "any":
-			return "Any Format";
-		case "lossless":
-			return "Lossless";
-		case "log100":
-			return "100% Log";
-		case "other":
-			return "Other";
-		default:
-			return "";
-	}
+	return MISSING_FORMAT_LABELS[format] ?? "";
 }
+
+const CIRCLE_STATUS_LABELS: Record<CircleStatus, string> = {
+	complete: "Complete",
+	incomplete: "Incomplete",
+	missing: "Missing",
+};
 
 export function getCircleStatusLabel(status: CircleStatus): string {
-	switch (status) {
-		case "complete":
-			return "Complete";
-		case "incomplete":
-			return "Incomplete";
-		case "missing":
-			return "Missing";
-		default:
-			return "";
-	}
+	return CIRCLE_STATUS_LABELS[status] ?? "";
 }
 
-export const SHARE_SEARCH_TYPE_ITEMS: readonly {
-	value: ShareSearchType;
-	label: string;
-}[] = [
+export const SHARE_SEARCH_TYPE_ITEMS: readonly SelectOption<ShareSearchType>[] = [
 	{ value: "all", label: "All" },
 	{ value: "artist", label: "Artist" },
 	{ value: "title", label: "Title" },
 	{ value: "event", label: "Event" },
 ];
 
-export const SHARE_FORMAT_ITEMS: readonly {
-	value: ShareFormatFilter;
-	label: string;
-}[] = [
-	{ value: "all", label: "All formats" },
-	{ value: "lossless", label: "Lossless" },
-	{ value: "lossy", label: "Lossy" },
-	{ value: "other", label: "Other" },
-];
+const SHARE_FORMAT_LABELS: Record<ShareFormatKind, string> = {
+	lossless: "Lossless",
+	lossy: "Lossy",
+	other: "Other",
+};
 
-export const CHANGE_LOG_SEARCH_TYPE_ITEMS: readonly {
-	value: ChangeLogSearchType;
-	label: string;
-}[] = [
+export const SHARE_FORMAT_ITEMS: readonly SelectOption<ShareFormatFilter>[] = buildFilterItems(
+	"All formats",
+	SHARE_FORMAT_LABELS,
+);
+
+export function getShareFormatLabel(format: ShareFormatKind): string {
+	return SHARE_FORMAT_LABELS[format] ?? "";
+}
+
+export const CHANGE_LOG_SEARCH_TYPE_ITEMS: readonly SelectOption<ChangeLogSearchType>[] = [
 	{ value: "all", label: "All" },
 	{ value: "circle", label: "Circles" },
 	{ value: "release", label: "Releases" },
 ];
 
-export const CHANGE_LOG_ACTION_ITEMS: readonly {
-	value: ChangeLogActionFilter;
-	label: string;
-}[] = [
-	{ value: "all", label: "All actions" },
-	{ value: "added", label: "Added" },
-	{ value: "retagged", label: "Re-tagged" },
-	{ value: "updated", label: "Updated" },
-	{ value: "changed", label: "Changed" },
-	{ value: "removed", label: "Removed" },
-	{ value: "other", label: "Other" },
-];
+const CHANGE_LOG_ACTION_LABELS: Record<ChangeLogAction, string> = {
+	added: "Added",
+	retagged: "Re-tagged",
+	updated: "Updated",
+	changed: "Changed",
+	removed: "Removed",
+	other: "Other",
+};
 
-export function getShareFormatLabel(format: ShareFormatKind): string {
-	switch (format) {
-		case "lossless":
-			return "Lossless";
-		case "lossy":
-			return "Lossy";
-		case "other":
-			return "Other";
-		default:
-			return "";
-	}
-}
+export const CHANGE_LOG_ACTION_ITEMS: readonly SelectOption<ChangeLogActionFilter>[] =
+	buildFilterItems("All actions", CHANGE_LOG_ACTION_LABELS);
 
 export function getChangeLogActionLabel(action: ChangeLogAction): string {
-	switch (action) {
-		case "added":
-			return "Added";
-		case "retagged":
-			return "Re-tagged";
-		case "updated":
-			return "Updated";
-		case "changed":
-			return "Changed";
-		case "removed":
-			return "Removed";
-		case "other":
-			return "Other";
-		default:
-			return "";
-	}
+	return CHANGE_LOG_ACTION_LABELS[action] ?? "";
 }
 
+const SHARE_CHANNEL_INFO: Record<ShareChannel, { heading: string; tag: string }> = {
+	misc: { heading: "Misc", tag: "#misc-sharing" },
+	ost: { heading: "OST", tag: "#ost-sharing" },
+	upload: { heading: "Upload", tag: "#upload-sharing" },
+};
+
 export function getShareChannelHeading(channel: ShareChannel): string {
-	switch (channel) {
-		case "misc":
-			return "Misc";
-		case "ost":
-			return "OST";
-		case "upload":
-			return "Upload";
-	}
+	return SHARE_CHANNEL_INFO[channel].heading;
 }
 
 export function getShareChannelTag(channel: ShareChannel): string {
-	switch (channel) {
-		case "misc":
-			return "#misc-sharing";
-		case "ost":
-			return "#ost-sharing";
-		case "upload":
-			return "#upload-sharing";
-	}
+	return SHARE_CHANNEL_INFO[channel].tag;
 }
 
+const SERVER_META_LABELS: Record<ServerMetaKey, string> = {
+	last_crawled: "Last Crawled",
+	last_indexed: "Last Indexed",
+	last_missing_indexed: "Last Indexed",
+	last_misc_indexed: "Last Indexed",
+	last_ost_indexed: "Last Indexed",
+	last_upload_indexed: "Last Indexed",
+	last_change_log_indexed: "Last Indexed",
+};
+
 export function getServerMetaLabel(key: ServerMetaKey): string {
-	switch (key) {
-		case "last_indexed":
-		case "last_missing_indexed":
-		case "last_misc_indexed":
-		case "last_ost_indexed":
-		case "last_upload_indexed":
-		case "last_change_log_indexed":
-			return "Last Indexed";
-		case "last_crawled":
-			return "Last Crawled";
-		default:
-			return "";
-	}
+	return SERVER_META_LABELS[key] ?? "";
 }
+
+export const USER_PROVIDER_ITEMS: readonly SelectOption<UserProviderFilter>[] = [
+	{ value: "all", label: "All users" },
+	{ value: "credential", label: "Email" },
+	{ value: "discord", label: "Discord" },
+];

@@ -1,11 +1,16 @@
-import { takeIf, takeMapped } from "@jabascript/core";
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
-import { sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
 import { authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
+
+import {
+	buildFtsConfig,
+	getIdRankNextPageParam,
+	type IdRankPageParam,
+	normalizeSearch,
+} from "./search-helpers";
 
 import { db } from "@/db";
 
@@ -23,10 +28,10 @@ export const fetchCircles = createServerFn({ method: "GET" })
 	.validator(fetchCirclesInput)
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(async ({ data: { search, cursor, cursorRank, searchType, includeTracks } }) => {
-		const sv = takeIf(search, (x) => x !== undefined && x !== "") ?? undefined;
-		const svs = takeMapped(sv, (x) => `%${x}%`) ?? undefined;
+		const { sv, svs } = normalizeSearch(search);
 
-		const clause: Parameters<typeof db.query.circle.findMany>["0"] = {
+		type CircleQueryArgs = NonNullable<Parameters<typeof db.query.circle.findMany>["0"]>;
+		const clause: CircleQueryArgs = {
 			orderBy: { id: "asc" },
 			where: cursor !== undefined ? { id: { gt: cursor } } : undefined,
 			with: {},
@@ -42,33 +47,16 @@ export const fetchCircles = createServerFn({ method: "GET" })
 				break;
 			case "all": {
 				if (sv !== undefined) {
-					const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
-
-					clause.where = {
-						RAW: (t) => {
-							const match = sql`${t.searchVector} @@ ${matchQuery}`;
-							const rank = sql`ts_rank(${t.searchVector}, ${matchQuery})`;
-
-							const afterCursor =
-								cursor !== undefined && cursorRank !== undefined
-									? sql`(${rank}, ${t.id}) < (${cursorRank}, ${cursor})`
-									: sql`true`;
-
-							return sql`${match} AND ${afterCursor}`;
-						},
-					};
-
-					clause.extras = {
-						rank: (t) => sql<number>`ts_rank(${t.searchVector}, ${matchQuery})`,
-					};
-
-					clause.orderBy = (t) =>
-						sql`ts_rank(${t.searchVector}, ${matchQuery}) desc, ${t.id} desc`;
+					const fts = buildFtsConfig(sv, cursor, cursorRank);
+					clause.where = { RAW: fts.rawWhere };
+					clause.extras = fts.extras;
+					clause.orderBy = fts.orderBy;
 				}
+				break;
 			}
 		}
 
-		const query = await db.query.circle.findMany({
+		const circles = await db.query.circle.findMany({
 			limit: PAGE_SIZE,
 			columns: {
 				id: true,
@@ -94,14 +82,10 @@ export const fetchCircles = createServerFn({ method: "GET" })
 			orderBy: clause.orderBy,
 		});
 
-		return {
-			circles: query,
-		};
+		return { circles };
 	});
 
 export type FetchCirclesShape = Awaited<ReturnType<typeof fetchCircles>>;
-
-type CirclesPageParam = { cursor?: number; cursorRank?: number } | undefined;
 
 export const circlesInfiniteQueryOptions = ({
 	search,
@@ -110,7 +94,7 @@ export const circlesInfiniteQueryOptions = ({
 }: z.input<typeof fetchCirclesInput>) =>
 	infiniteQueryOptions({
 		queryKey: ["circles", search, searchType, includeTracks],
-		initialPageParam: undefined as CirclesPageParam,
+		initialPageParam: undefined as IdRankPageParam,
 		queryFn: ({ pageParam }) =>
 			fetchCircles({
 				data: {
@@ -121,12 +105,9 @@ export const circlesInfiniteQueryOptions = ({
 					cursorRank: pageParam?.cursorRank,
 				},
 			}),
-		getNextPageParam: (lastPage): CirclesPageParam => {
-			if (lastPage.circles.length < PAGE_SIZE) return undefined;
-			const last = lastPage.circles.at(-1) as
-				| ((typeof lastPage.circles)[number] & { rank?: number })
-				| undefined;
-			if (!last) return undefined;
-			return { cursor: last.id, cursorRank: last.rank };
-		},
+		getNextPageParam: (lastPage) =>
+			getIdRankNextPageParam(
+				lastPage.circles as Array<(typeof lastPage.circles)[number] & { rank?: number }>,
+				PAGE_SIZE,
+			),
 	});

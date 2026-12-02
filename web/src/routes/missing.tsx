@@ -1,41 +1,28 @@
 import { useAsyncDebouncer } from "@tanstack/react-pacer";
-import { noop, useSuspenseInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, redirect, useRouter } from "@tanstack/react-router";
-import { LucideCopy, LucideGitBranch, LucideSearch, LucideX } from "lucide-react";
-import {
-	type ChangeEvent,
-	type ReactNode,
-	Suspense,
-	type SubmitEvent,
-	useEffect,
-	useRef,
-} from "react";
-import { toast } from "sonner";
+import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { LucideCopy, LucideX } from "lucide-react";
+import { type SubmitEvent, Suspense, useRef } from "react";
 
-import { getSession } from "@/auth/func";
+import { requireSession } from "@/auth/func";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group";
-import { Kbd } from "@/components/kbd";
-import {
-	Select,
-	SelectContent,
-	SelectGroup,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/select";
-import { SiteNav } from "@/components/site-nav";
+import { FilterSelect } from "@/components/filter-select";
+import { PageShell, ServerMetaFooter } from "@/components/page-shell";
+import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
+import { SearchInput } from "@/components/search-input";
 
-import { missingMetaQueryOptions } from "@/queries/meta";
+import { MISSING_META_KEYS, serverMetaQueryOptions } from "@/queries/meta";
 import {
 	fetchMissingInput,
 	type FetchMissingShape,
 	missingInfiniteQueryOptions,
 } from "@/queries/missing";
 
-import { getServerMetaLabel, MISSING_FORMAT_ITEMS, SEARCH_TYPE_ITEMS } from "@/utils/grammar";
+import { copyToClipboard } from "@/utils/clipboard";
+import { MISSING_FORMAT_ITEMS, SEARCH_TYPE_ITEMS } from "@/utils/grammar";
+import { renderTextWithLinks } from "@/utils/links";
 
 import type { MissingFormat, MissingFormatFilter, MissingSearchType } from "@/types/missing";
 
@@ -51,7 +38,7 @@ export const Route = createFileRoute("/missing")({
 		messageId: search.messageId,
 	}),
 	loader: async ({ context, deps }) => {
-		context.queryClient.query(missingMetaQueryOptions).catch(noop);
+		context.queryClient.query(serverMetaQueryOptions(MISSING_META_KEYS)).catch(noop);
 		return context.queryClient
 			.infiniteQuery(
 				missingInfiniteQueryOptions({
@@ -63,12 +50,7 @@ export const Route = createFileRoute("/missing")({
 			)
 			.catch(noop);
 	},
-	beforeLoad: async () => {
-		const session = await getSession();
-		if (!session) throw redirect({ to: "/auth/login" });
-
-		return { user: session.user, isAdmin: session.isAdmin };
-	},
+	beforeLoad: () => requireSession(),
 	component: RouteComponent,
 });
 
@@ -76,60 +58,24 @@ function RouteComponent() {
 	const { isAdmin } = Route.useRouteContext();
 
 	return (
-		<main className="mx-auto max-w-4xl px-2">
-			<a
-				href="#results"
-				className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-ring"
-			>
-				Skip to results
-			</a>
-			<SiteNav
-				current="missing"
-				isAdmin={isAdmin}
-				title={
-					<>
-						Doujin Cafe -{" "}
-						<code className="rounded bg-accent p-0.5">#missing-discogs</code> index
-					</>
-				}
-			/>
-
+		<PageShell
+			current="missing"
+			isAdmin={isAdmin}
+			title={
+				<>
+					Doujin Cafe - <code className="rounded bg-accent p-0.5">#missing-discogs</code>{" "}
+					index
+				</>
+			}
+			footer={<ServerMetaFooter keys={MISSING_META_KEYS} />}
+		>
 			<Form />
 			<MessageFilterBanner />
 
 			<Suspense fallback={<span>Loading...</span>}>
 				<Results />
 			</Suspense>
-
-			<footer className="mt-8 flex justify-end border-t border-border py-4 text-sm">
-				<FooterInfo />
-
-				<div className="flex-1" />
-				<a
-					href={import.meta.env.VITE_SOURCE_URL}
-					target="_blank"
-					rel="noopener noreferrer"
-					aria-label="Source"
-				>
-					<LucideGitBranch className="size-4" />
-				</a>
-			</footer>
-		</main>
-	);
-}
-
-function FooterInfo() {
-	const { data } = useSuspenseQuery(missingMetaQueryOptions);
-
-	return (
-		<section className="flex flex-col">
-			<h2 className="text-foreground">Metadata</h2>
-			{data.map(({ key, value }) => (
-				<span key={key} className="text-xs text-muted-foreground">
-					{getServerMetaLabel(key)}: {value}
-				</span>
-			))}
-		</section>
+		</PageShell>
 	);
 }
 
@@ -145,18 +91,6 @@ function Form() {
 	});
 
 	const inputRef = useRef<HTMLInputElement>(null);
-
-	useEffect(() => {
-		const handler = (e: KeyboardEvent) => {
-			if (e.key === "k" && (e.ctrlKey || e.metaKey)) {
-				e.preventDefault();
-				inputRef.current?.focus();
-			}
-		};
-
-		document.addEventListener("keydown", handler);
-		return () => document.removeEventListener("keydown", handler);
-	}, []);
 
 	const queueSearchPreload = useAsyncDebouncer(
 		(searchValue: string) =>
@@ -201,85 +135,37 @@ function Form() {
 				onSubmit={handleSubmit}
 				className="grid h-18 grid-cols-[1fr_8.5rem] items-center gap-x-2 sm:h-10 sm:grid-cols-[7rem_1fr_8.5rem]"
 			>
-				<Select<MissingSearchType>
+				<FilterSelect<MissingSearchType>
 					name="searchType"
 					items={SEARCH_TYPE_ITEMS}
 					value={searchType}
-					onValueChange={(v) => {
-						const value = v ?? "all";
-						const currentSearch = inputRef.current?.value;
-						handleValueChange(currentSearch, value, format);
+					ariaLabel="Search type"
+					placeholder="Query"
+					onValueChange={(value) => {
+						handleValueChange(inputRef.current?.value, value, format);
 					}}
-				>
-					<SelectTrigger className="w-full" aria-label="Search type">
-						<SelectValue placeholder="Query" />
-					</SelectTrigger>
-					<SelectContent alignItemWithTrigger={false}>
-						<SelectGroup>
-							{SEARCH_TYPE_ITEMS.map((item) => (
-								<SelectItem key={item.value} value={item.value}>
-									{item.label}
-								</SelectItem>
-							))}
-						</SelectGroup>
-					</SelectContent>
-				</Select>
+				/>
 
-				<label htmlFor="missing-search-input" className="sr-only">
-					Search missing discographies
-				</label>
-				<InputGroup className="order-3 col-span-full sm:order-2 sm:col-span-1">
-					<InputGroupInput
-						id="missing-search-input"
-						ref={inputRef}
-						type="search"
-						name="search"
-						placeholder="Search missing releases..."
-						defaultValue={search}
-						autoCorrect="off"
-						autoCapitalize="none"
-						spellCheck={false}
-						enterKeyHint="search"
-						onChange={(e: ChangeEvent<HTMLInputElement>) => {
-							queueSearchPreload.maybeExecute(e.target.value);
-						}}
-						className="appearance-none"
-					/>
-					<InputGroupAddon align="inline-start">
-						<LucideSearch aria-hidden="true" />
-					</InputGroupAddon>
-					<InputGroupAddon align="inline-end" className="hidden sm:flex">
-						<Kbd>ctrl</Kbd>
-						<Kbd>k</Kbd>
-					</InputGroupAddon>
-				</InputGroup>
+				<SearchInput
+					id="missing-search-input"
+					label="Search missing discographies"
+					inputRef={inputRef}
+					placeholder="Search missing releases..."
+					defaultValue={search}
+					onChange={(value) => queueSearchPreload.maybeExecute(value)}
+				/>
 
-				<Select<MissingFormatFilter>
+				<FilterSelect<MissingFormatFilter>
 					name="format"
 					items={MISSING_FORMAT_ITEMS}
 					value={format}
-					onValueChange={(v) => {
-						const value = v ?? "all";
-						const currentSearch = inputRef.current?.value;
-						handleValueChange(currentSearch, searchType, value);
+					ariaLabel="Missing format"
+					placeholder="Format"
+					triggerClassName="order-2 sm:order-3"
+					onValueChange={(value) => {
+						handleValueChange(inputRef.current?.value, searchType, value);
 					}}
-				>
-					<SelectTrigger
-						className="order-2 w-full sm:order-3"
-						aria-label="Missing format"
-					>
-						<SelectValue placeholder="Format" />
-					</SelectTrigger>
-					<SelectContent alignItemWithTrigger={false}>
-						<SelectGroup>
-							{MISSING_FORMAT_ITEMS.map((item) => (
-								<SelectItem key={item.value} value={item.value}>
-									{item.label}
-								</SelectItem>
-							))}
-						</SelectGroup>
-					</SelectContent>
-				</Select>
+				/>
 
 				<button type="submit" className="sr-only">
 					Search
@@ -349,35 +235,17 @@ function Results() {
 	const discographies = data.pages.flatMap((p) => p.discographies);
 
 	return (
-		<section id="results" tabIndex={-1} className="mt-2 flex flex-col gap-2">
-			{discographies.length > 0 && (
-				<ul>
-					{discographies.map((item, index) => (
-						<MissingDiscographyCard key={item.id} item={item} deferred={index >= 6} />
-					))}
-				</ul>
-			)}
-
-			<section className="mt-2 flex justify-center">
-				{hasNextPage ? (
-					<Button
-						type="button"
-						variant="outline"
-						size="lg"
-						onClick={() => fetchNextPage()}
-						disabled={isFetchingNextPage}
-					>
-						{isFetchingNextPage ? "Loading..." : "Show more"}
-					</Button>
-				) : (
-					<span className="text-sm text-muted-foreground">
-						{discographies.length === 0
-							? "No missing discographies found"
-							: "No more results"}
-					</span>
-				)}
-			</section>
-		</section>
+		<InfiniteResultsSection
+			isEmpty={discographies.length === 0}
+			emptyMessage="No missing discographies found"
+			hasNextPage={hasNextPage}
+			isFetchingNextPage={isFetchingNextPage}
+			onFetchNextPage={() => fetchNextPage()}
+		>
+			{discographies.map((item, index) => (
+				<MissingDiscographyCard key={item.id} item={item} deferred={index >= 6} />
+			))}
+		</InfiniteResultsSection>
 	);
 }
 
@@ -422,42 +290,6 @@ function getFormatBadgeVariant(format: MissingFormat): "destructive" | "secondar
 	}
 }
 
-const URL_TOKEN_REGEX = /<?(https?:\/\/[^\s<>]+)>?/g;
-
-function renderNotesWithLinks(notes: string): ReactNode[] {
-	const nodes: ReactNode[] = [];
-	let lastIndex = 0;
-	let key = 0;
-
-	for (const match of notes.matchAll(URL_TOKEN_REGEX)) {
-		const matchIndex = match.index ?? 0;
-		if (matchIndex > lastIndex) {
-			nodes.push(notes.slice(lastIndex, matchIndex));
-		}
-
-		const url = match[1];
-		nodes.push(
-			<a
-				key={key}
-				href={url}
-				target="_blank"
-				rel="noopener noreferrer"
-				className="underline underline-offset-2 hover:text-foreground"
-			>
-				{url}
-			</a>,
-		);
-		key += 1;
-		lastIndex = matchIndex + match[0].length;
-	}
-
-	if (lastIndex < notes.length) {
-		nodes.push(notes.slice(lastIndex));
-	}
-
-	return nodes;
-}
-
 function MissingDiscographyCard({
 	item,
 	deferred,
@@ -478,18 +310,11 @@ function MissingDiscographyCard({
 		if (item.notes) {
 			lines.push("", item.notes);
 		}
-		navigator.clipboard.writeText(lines.join("\n"));
-		toast.success("Copied missing list to clipboard");
+		void copyToClipboard(lines.join("\n"), "Copied missing list to clipboard");
 	};
 
 	return (
-		<li
-			className={
-				deferred
-					? "circle-item-deferred flex flex-col border p-2 not-last:border-b-0 first:rounded-t-md last:rounded-b-md"
-					: "flex flex-col border p-2 not-last:border-b-0 first:rounded-t-md last:rounded-b-md"
-			}
-		>
+		<ResultListItem deferred={deferred}>
 			<div className="flex items-start justify-between gap-2 pb-2">
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
 					<h2 className="font-medium">
@@ -557,9 +382,9 @@ function MissingDiscographyCard({
 
 			{item.notes && (
 				<p className="mt-2 border-t border-border/60 pt-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
-					{renderNotesWithLinks(item.notes)}
+					{renderTextWithLinks(item.notes)}
 				</p>
 			)}
-		</li>
+		</ResultListItem>
 	);
 }

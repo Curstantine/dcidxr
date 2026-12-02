@@ -3,7 +3,7 @@ import { Analytics } from "@vercel/analytics/react";
 import React, { Suspense } from "react";
 
 import { NotFound } from "@/components/not-found";
-import { Toaster } from "@/components/sonner";
+import { Toaster } from "@/components/toast";
 
 import type { QueryClient } from "@tanstack/react-query";
 

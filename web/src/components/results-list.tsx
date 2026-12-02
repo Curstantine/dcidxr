@@ -1,0 +1,71 @@
+import { Button } from "@/components/button";
+
+import { cn } from "@/utils/index";
+
+import type { ReactNode } from "react";
+
+type InfiniteResultsSectionProps = {
+	id?: string;
+	isEmpty: boolean;
+	emptyMessage?: string;
+	hasNextPage: boolean;
+	isFetchingNextPage: boolean;
+	onFetchNextPage: () => void;
+	children: ReactNode;
+};
+
+export function InfiniteResultsSection({
+	id = "results",
+	isEmpty,
+	emptyMessage = "No more results",
+	hasNextPage,
+	isFetchingNextPage,
+	onFetchNextPage,
+	children,
+}: InfiniteResultsSectionProps) {
+	return (
+		<section id={id} tabIndex={-1} className="mt-2 flex flex-col gap-2">
+			{!isEmpty && <ul>{children}</ul>}
+
+			<section className="mt-2 flex justify-center">
+				{hasNextPage ? (
+					<Button
+						type="button"
+						variant="outline"
+						size="lg"
+						onClick={onFetchNextPage}
+						disabled={isFetchingNextPage}
+					>
+						{isFetchingNextPage ? "Loading..." : "Show more"}
+					</Button>
+				) : (
+					<span className="text-sm text-muted-foreground">
+						{isEmpty ? emptyMessage : "No more results"}
+					</span>
+				)}
+			</section>
+		</section>
+	);
+}
+
+export function ResultListItem({
+	deferred,
+	className,
+	children,
+}: {
+	deferred?: boolean;
+	className?: string;
+	children: ReactNode;
+}) {
+	return (
+		<li
+			className={cn(
+				"flex flex-col border p-2 not-last:border-b-0 first:rounded-t-md last:rounded-b-md",
+				deferred && "circle-item-deferred",
+				className,
+			)}
+		>
+			{children}
+		</li>
+	);
+}

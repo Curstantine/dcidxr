@@ -8,112 +8,76 @@ import { syncMissing } from "./missing/sync.ts";
 import { transformMissing } from "./missing/transform.ts";
 import { syncSharing } from "./sharing/sync.ts";
 import { transformSharing } from "./sharing/transform.ts";
-import { formatDuration } from "./utils/index.ts";
+import { formatDuration, formatError } from "./utils/index.ts";
 
 import "./utils/prelude.ts";
+
+type CommandHandler = (inputArg?: string, outputArg?: string) => Promise<void>;
+
+const COMMANDS: Record<string, Record<string, CommandHandler>> = {
+	collections: {
+		start: () => start(),
+		transform: (inputArg, outputArg) => transform(inputArg, outputArg),
+		fetch: (inputArg, outputArg) => fetchReleases(inputArg, outputArg),
+		sync: (inputArg) => sync(inputArg),
+	},
+	missing: {
+		transform: (inputArg, outputArg) => transformMissing(inputArg, outputArg),
+		sync: (inputArg) => syncMissing(inputArg),
+	},
+	misc: {
+		transform: (inputArg, outputArg) => transformSharing("misc", inputArg, outputArg),
+		sync: (inputArg) => syncSharing("misc", inputArg),
+	},
+	ost: {
+		transform: (inputArg, outputArg) => transformSharing("ost", inputArg, outputArg),
+		sync: (inputArg) => syncSharing("ost", inputArg),
+	},
+	upload: {
+		transform: (inputArg, outputArg) => transformSharing("upload", inputArg, outputArg),
+		sync: (inputArg) => syncSharing("upload", inputArg),
+	},
+	"change-log": {
+		transform: (inputArg, outputArg) => transformChangeLog(inputArg, outputArg),
+		sync: (inputArg) => syncChangeLog(inputArg),
+	},
+};
+
+function isHelpFlag(value: string | undefined): boolean {
+	return value === "help" || value === "--help" || value === "-h";
+}
 
 async function main(): Promise<void> {
 	const stamp = performance.now();
 
-	const args = process.argv.slice(2);
-	const normalizedArgs = args.filter((arg) => arg !== "--");
-	const [subcommand, action, inputArg, outputArg] = normalizedArgs;
+	const args = process.argv.slice(2).filter((arg) => arg !== "--");
+	const [subcommand, action, inputArg, outputArg] = args;
 
-	switch (subcommand) {
-		case "collections":
-			switch (action) {
-				case "start":
-					await start();
-					break;
-				case "transform":
-					await transform(inputArg, outputArg);
-					break;
-				case "fetch":
-					await fetchReleases(inputArg, outputArg);
-					break;
-				case "sync":
-					await sync(inputArg);
-					break;
-				case "help":
-				case "--help":
-				case "-h":
-					printUsage();
-					break;
-				default:
-					printUsage();
-					process.exitCode = 1;
-					return;
-			}
-			break;
-		case "missing":
-			switch (action) {
-				case "transform":
-					await transformMissing(inputArg, outputArg);
-					break;
-				case "sync":
-					await syncMissing(inputArg);
-					break;
-				case "help":
-				case "--help":
-				case "-h":
-					printUsage();
-					break;
-				default:
-					printUsage();
-					process.exitCode = 1;
-					return;
-			}
-			break;
-		case "misc":
-		case "ost":
-		case "upload":
-			switch (action) {
-				case "transform":
-					await transformSharing(subcommand, inputArg, outputArg);
-					break;
-				case "sync":
-					await syncSharing(subcommand, inputArg);
-					break;
-				case "help":
-				case "--help":
-				case "-h":
-					printUsage();
-					break;
-				default:
-					printUsage();
-					process.exitCode = 1;
-					return;
-			}
-			break;
-		case "change-log":
-			switch (action) {
-				case "transform":
-					await transformChangeLog(inputArg, outputArg);
-					break;
-				case "sync":
-					await syncChangeLog(inputArg);
-					break;
-				case "help":
-				case "--help":
-				case "-h":
-					printUsage();
-					break;
-				default:
-					printUsage();
-					process.exitCode = 1;
-					return;
-			}
-			break;
-		case "help":
-		case "--help":
-		case "-h":
-			printUsage();
-			break;
-		default:
-			printUsage();
-			process.exitCode = 1;
-			return;
+	if (isHelpFlag(subcommand)) {
+		printUsage();
+		return;
 	}
+
+	const group = subcommand ? COMMANDS[subcommand] : undefined;
+	if (!group) {
+		printUsage();
+		process.exitCode = 1;
+		return;
+	}
+
+	if (isHelpFlag(action)) {
+		printUsage();
+		return;
+	}
+
+	const handler = action ? group[action] : undefined;
+	if (!handler) {
+		printUsage();
+		process.exitCode = 1;
+		return;
+	}
+
+	await handler(inputArg, outputArg);
 
 	const elapsed = performance.now() - stamp;
 	console.log("Command completed in", formatDuration(elapsed));
@@ -157,7 +121,6 @@ function printUsage(): void {
 try {
 	await main();
 } catch (error: unknown) {
-	const message = error instanceof Error ? error.message : String(error);
-	console.error(`Error: ${message}`);
+	console.error(`Error: ${formatError(error)}`);
 	process.exitCode = 1;
 }
