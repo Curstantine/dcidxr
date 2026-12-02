@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" width="240" height="160">
+  <defs>
+
+    <linearGradient id="paper-trail" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e5e7eb" stop-opacity="0" />
+      <stop offset="100%" stop-color="#e5e7eb" stop-opacity="1" />
+    </linearGradient>
+
+
+    <linearGradient id="folder-trail" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e7ad27" stop-opacity="0" />
+      <stop offset="100%" stop-color="#e7ad27" stop-opacity="1" />
+    </linearGradient>
+  </defs>
+
+
+  <polygon points="58,15 122,12 122,19" fill="url(#paper-trail)" />
+  <polygon points="95,30 122,27 122,33" fill="url(#paper-trail)" />
+
+
+  <g id="document">
+
+    <path d="M 122,11 L 194,11 L 222,38 L 222,95 L 116,95 Z" fill="#e5e7eb" />
+
+    <path d="M 194,11 L 194,38 L 222,38 Z" fill="#b4b8be" />
+  </g>
+
+
+  <g id="folder-back">
+
+    <polygon points="32,63 114,60 114,67" fill="url(#folder-trail)" />
+
+    <path d="M 111,88 L 114,61 C 114,57 118,55 121,55 L 122,55 L 118,88 Z" fill="#e7ad27" />
+  </g>
+
+
+  <g id="folder-front">
+
+    <polygon points="62,93 96,90 96,97" fill="url(#folder-trail)" />
+
+    <polygon points="6,120 101,116 101,124" fill="url(#folder-trail)" />
+
+
+    <path d="M 94,85 L 138,85 L 151,71 L 233,71 L 225,149 L 103,149 Z" fill="#e7ad27" />
+  </g>
+</svg>

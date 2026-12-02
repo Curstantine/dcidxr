@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
+import { DownloadHostIcon } from "@/components/download-host-icon";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group";
 import { Kbd } from "@/components/kbd";
 import {
@@ -398,10 +399,12 @@ function SharedReleaseCard({
 		>
 			<div className="flex items-start justify-between gap-2 pb-1">
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-					{item.catalog && (
-						<span className="text-muted-foreground">[{item.catalog}]</span>
-					)}
-					<h2 className="font-medium">{formatDisplayTitle(item)}</h2>
+					<h2 className="font-medium">
+						{item.catalog && (
+							<span className="text-muted-foreground">[{item.catalog}] </span>
+						)}
+						{formatDisplayTitle(item)}
+					</h2>
 					{item.event && (
 						<Badge variant="outline" className="cursor-default">
 							{item.event}
@@ -460,7 +463,7 @@ function SharedReleaseCard({
 				)}
 			</div>
 
-			<ul className="flex flex-wrap items-center gap-1.5">
+			<ul className="mb-3 flex flex-wrap items-center gap-1.5">
 				{item.downloadLinks.map((link) => (
 					<li key={link.url}>
 						<Badge
@@ -468,14 +471,21 @@ function SharedReleaseCard({
 							className="text-xs"
 							render={<a href={link.url} target="_blank" rel="noopener noreferrer" />}
 						>
+							<DownloadHostIcon host={link.host} />
 							{link.label ?? link.host}
 						</Badge>
 					</li>
 				))}
 			</ul>
 
+			{item.notes && (
+				<p className="border-t border-border/60 py-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
+					{renderTextWithLinks(item.notes)}
+				</p>
+			)}
+
 			{item.infoLinks.length > 0 && (
-				<div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
 					{item.infoLinks.map((link) => (
 						<a
 							key={link.url}
@@ -488,12 +498,6 @@ function SharedReleaseCard({
 						</a>
 					))}
 				</div>
-			)}
-
-			{item.notes && (
-				<p className="mt-2 border-t border-border/60 pt-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
-					{renderTextWithLinks(item.notes)}
-				</p>
 			)}
 		</li>
 	);

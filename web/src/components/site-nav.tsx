@@ -134,7 +134,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 		<header
 			ref={headerRef}
 			className={cn(
-				"site-header sticky top-0 z-50 h-18 bg-background text-sm",
+				"group/header sticky top-0 z-50 h-18 bg-background text-sm [&.is-measuring_*]:transition-none!",
 				isWide && "is-wide",
 			)}
 		>
@@ -173,7 +173,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 
 			<nav
 				ref={navRef}
-				className="site-nav flex h-8 items-center border-b border-border/60"
+				className="flex h-8 items-center overflow-hidden border-b border-border/60"
 				aria-label="Primary"
 			>
 				<Button
@@ -182,7 +182,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 					variant="ghost"
 					aria-controls={menuId}
 					onClick={handleMenuToggleClick}
-					className="menu-button -ml-1.5 gap-1 px-1.5 text-xs text-muted-foreground hover:text-foreground"
+					className="-ml-1.5 gap-1 px-1.5 text-xs text-muted-foreground [anchor-name:--menu-button] group-[.is-wide]/header:hidden hover:text-foreground"
 					{...popoverAttrs}
 				>
 					<LucideMenu className="size-3.5" aria-hidden="true" />
@@ -191,16 +191,19 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 				<ul
 					id={menuId}
 					ref={menuRef}
-					className={cn("site-menu", !isWide && fallbackOpen && ":popover-open")}
+					className={cn(
+						"fixed inset-auto start-2 mt-1 [block-size:fit-content] [inline-size:min(80dvw,14rem)] [inset-block-start:4.5rem] [max-block-size:calc(100dvh-4rem)] [max-inline-size:calc(100dvw-1rem)] overflow-auto border border-border bg-popover p-1.5 text-popover-foreground shadow-[0_8px_24px_oklch(0_0_0/20%)] supports-[anchor-name:--a]:[inset-block-start:anchor(--menu-button_bottom)] group-[.is-wide]/header:static group-[.is-wide]/header:m-0 group-[.is-wide]/header:flex group-[.is-wide]/header:[block-size:auto] group-[.is-wide]/header:[inline-size:auto] group-[.is-wide]/header:[max-block-size:none] group-[.is-wide]/header:[max-inline-size:none] group-[.is-wide]/header:items-center group-[.is-wide]/header:gap-1 group-[.is-wide]/header:overflow-visible group-[.is-wide]/header:border-0 group-[.is-wide]/header:bg-transparent group-[.is-wide]/header:p-0 group-[.is-wide]/header:text-inherit group-[.is-wide]/header:shadow-none group-[.is-wide]/header:backdrop:hidden",
+						!isWide && fallbackOpen && ":popover-open",
+					)}
 				>
 					{items.map((item) => (
-						<li key={item.key}>
+						<li key={item.key} className="shrink-0 whitespace-nowrap">
 							<Link
 								to={item.to}
 								aria-current={current === item.key ? "page" : undefined}
 								onClick={closeMenu}
 								className={cn(
-									"block rounded px-1.5 py-1 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring sm:py-0.5",
+									"block px-1.5 py-1 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring sm:py-0.5 aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground forced-colors:aria-[current=page]:outline-2 forced-colors:aria-[current=page]:-outline-offset-2 forced-colors:aria-[current=page]:outline-[Highlight]",
 									current !== item.key &&
 										"text-muted-foreground hover:text-foreground",
 								)}
