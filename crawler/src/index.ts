@@ -1,9 +1,9 @@
-import { fetchReleases } from "./fetch.ts";
-import { start } from "./start.ts";
-import { syncMissing } from "./sync-missing.ts";
-import { sync } from "./sync.ts";
-import { transformMissing } from "./transform-missing.ts";
-import { transform } from "./transform.ts";
+import { fetchReleases } from "./collections/fetch.ts";
+import { start } from "./collections/start.ts";
+import { sync } from "./collections/sync.ts";
+import { transform } from "./collections/transform.ts";
+import { syncMissing } from "./missing/sync.ts";
+import { transformMissing } from "./missing/transform.ts";
 import { formatDuration } from "./utils/index.ts";
 
 import "./utils/prelude.ts";
@@ -12,27 +12,53 @@ async function main(): Promise<void> {
 	const stamp = performance.now();
 
 	const args = process.argv.slice(2);
-	const normalizedArgs = args[1] === "--" ? [args[0], ...args.slice(2)] : args;
-	const [command, inputArg, outputArg] = normalizedArgs;
+	const normalizedArgs = args.filter((arg) => arg !== "--");
+	const [subcommand, action, inputArg, outputArg] = normalizedArgs;
 
-	switch (command) {
-		case "start":
-			await start();
+	switch (subcommand) {
+		case "collections":
+			switch (action) {
+				case "start":
+					await start();
+					break;
+				case "transform":
+					await transform(inputArg, outputArg);
+					break;
+				case "fetch":
+					await fetchReleases(inputArg, outputArg);
+					break;
+				case "sync":
+					await sync(inputArg);
+					break;
+				case "help":
+				case "--help":
+				case "-h":
+					printUsage();
+					break;
+				default:
+					printUsage();
+					process.exitCode = 1;
+					return;
+			}
 			break;
-		case "transform":
-			await transform(inputArg, outputArg);
-			break;
-		case "fetch":
-			await fetchReleases(inputArg, outputArg);
-			break;
-		case "sync":
-			await sync(inputArg);
-			break;
-		case "transform-missing":
-			await transformMissing(inputArg, outputArg);
-			break;
-		case "sync-missing":
-			await syncMissing(inputArg);
+		case "missing":
+			switch (action) {
+				case "transform":
+					await transformMissing(inputArg, outputArg);
+					break;
+				case "sync":
+					await syncMissing(inputArg);
+					break;
+				case "help":
+				case "--help":
+				case "-h":
+					printUsage();
+					break;
+				default:
+					printUsage();
+					process.exitCode = 1;
+					return;
+			}
 			break;
 		case "help":
 		case "--help":
@@ -51,19 +77,19 @@ async function main(): Promise<void> {
 
 function printUsage(): void {
 	console.error("Usage:");
-	console.error("  node src/index.ts start");
-	console.error("  node src/index.ts transform [inputPath] [outputPath]");
-	console.error("  node src/index.ts fetch [inputPath] [outputPath]");
-	console.error("  node src/index.ts sync [inputPath]");
-	console.error("  node src/index.ts transform-missing [inputPath] [outputPath]");
-	console.error("  node src/index.ts sync-missing [inputPath]");
+	console.error("  node src/index.ts collections start");
+	console.error("  node src/index.ts collections transform [inputPath] [outputPath]");
+	console.error("  node src/index.ts collections fetch [inputPath] [outputPath]");
+	console.error("  node src/index.ts collections sync [inputPath]");
+	console.error("  node src/index.ts missing transform [inputPath] [outputPath]");
+	console.error("  node src/index.ts missing sync [inputPath]");
 	console.error("");
 	console.error("Defaults:");
-	console.error("  transform:         input=dist/input.json output=dist/transformed.json");
-	console.error("  fetch:             input=dist/transformed.json output=dist/releases.json");
-	console.error("  sync:              input=dist/releases.json");
-	console.error("  transform-missing: input=dist/missing-input.json output=dist/missing.json");
-	console.error("  sync-missing:      input=dist/missing.json");
+	console.error("  collections transform: input=dist/collections/input.json output=dist/collections/transformed.json");
+	console.error("  collections fetch:     input=dist/collections/transformed.json output=dist/collections/releases.json");
+	console.error("  collections sync:      input=dist/collections/releases.json");
+	console.error("  missing transform:     input=dist/missing/input.json output=dist/missing/transformed.json");
+	console.error("  missing sync:          input=dist/missing/transformed.json");
 }
 
 try {

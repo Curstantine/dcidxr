@@ -5,7 +5,7 @@ import { fetchReleases } from "./fetch.ts";
 import { sync } from "./sync.ts";
 import { transform } from "./transform.ts";
 
-import "./utils/prelude.ts";
+import "../utils/prelude.ts";
 
 const DIST_DIR = path.resolve(process.cwd(), "dist");
 const INPUT_PATH = path.join(DIST_DIR, "input.json");

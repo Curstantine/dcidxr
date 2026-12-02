@@ -2,15 +2,15 @@ import path from "node:path";
 
 import { File as MegaFile } from "megajs";
 
-import { readJsonFile, resolveInputPath, resolveOutputPath, writeJsonFile } from "./utils/files.ts";
-import { dedupeByKey, mapWithConcurrency, normalizeNodeName } from "./utils/index.ts";
+import { readJsonFile, resolveInputPath, resolveOutputPath, writeJsonFile } from "../utils/files.ts";
+import { dedupeByKey, mapWithConcurrency, normalizeNodeName } from "../utils/index.ts";
 import type {
 	FetchGroup,
 	FetchInputPayload,
 	FetchOutputPayload,
 	Release,
 	ReleaseFile,
-} from "./utils/types.ts";
+} from "../utils/types.ts";
 
 type MegaNode = {
 	name: string | null;
@@ -224,8 +224,8 @@ function dedupeReleases(releases: Release[]): Release[] {
 }
 
 export async function fetchReleases(inputArg?: string, outputArg?: string): Promise<void> {
-	const inputPath = resolveInputPath(inputArg, "dist/transformed.json");
-	const outputPath = resolveOutputPath(outputArg, "dist/releases.json");
+	const inputPath = resolveInputPath(inputArg, "dist/collections/transformed.json");
+	const outputPath = resolveOutputPath(outputArg, "dist/collections/releases.json");
 	const inputJson = await readJsonFile<FetchInputPayload>(inputPath);
 
 	if (!Array.isArray(inputJson.groups)) {

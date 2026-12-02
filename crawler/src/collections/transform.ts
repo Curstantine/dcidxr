@@ -1,10 +1,10 @@
-import { readJsonFile, resolveInputPath, resolveOutputPath, writeJsonFile } from "./utils/files.ts";
+import { readJsonFile, resolveInputPath, resolveOutputPath, writeJsonFile } from "../utils/files.ts";
 import type {
 	GroupBase,
 	Message,
 	TransformInputPayload,
 	TransformOutputPayload,
-} from "./utils/types.ts";
+} from "../utils/types.ts";
 
 const MEGA_LINK_REGEX = /https?:\/\/(?:www\.)?mega\.(?:nz|co\.nz)\/[^\s)>]+/gi;
 const URL_REGEX = /https?:\/\/[^\s)>]+/gi;
@@ -163,8 +163,8 @@ function collectGroups(messages: Message[]): GroupBase[] {
 }
 
 export async function transform(inputArg?: string, outputArg?: string): Promise<void> {
-	const inputPath = resolveInputPath(inputArg, "dist/input.json");
-	const outputPath = resolveOutputPath(outputArg, "dist/transformed.json");
+	const inputPath = resolveInputPath(inputArg, "dist/collections/input.json");
+	const outputPath = resolveOutputPath(outputArg, "dist/collections/transformed.json");
 	const inputJson = await readJsonFile<TransformInputPayload>(inputPath);
 
 	if (!Array.isArray(inputJson.messages)) {

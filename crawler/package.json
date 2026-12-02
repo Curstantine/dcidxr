@@ -2,12 +2,12 @@
 	"name": "crawler",
 	"type": "module",
 	"scripts": {
-		"start": "node --experimental-strip-types ./src/index.ts start",
-		"transform": "node --experimental-strip-types ./src/index.ts transform",
-		"fetch": "node --experimental-strip-types ./src/index.ts fetch",
-		"sync": "node --experimental-strip-types ./src/index.ts sync",
-		"transform:missing": "node --experimental-strip-types ./src/index.ts transform-missing",
-		"sync:missing": "node --experimental-strip-types ./src/index.ts sync-missing",
+		"start": "node --experimental-strip-types ./src/index.ts collections start",
+		"transform": "node --experimental-strip-types ./src/index.ts collections transform",
+		"fetch": "node --experimental-strip-types ./src/index.ts collections fetch",
+		"sync": "node --experimental-strip-types ./src/index.ts collections sync",
+		"transform:missing": "node --experimental-strip-types ./src/index.ts missing transform",
+		"sync:missing": "node --experimental-strip-types ./src/index.ts missing sync",
 		"format": "oxfmt",
 		"lint": "oxlint",
 		"check": "oxlint && oxfmt --check"
@@ -23,7 +23,7 @@
 	},
 	"devDependencies": {
 		"@types/node": "^24.19.2",
-		"oxfmt": "^0.79.0",
-		"oxlint": "^1.94.0"
+		"oxfmt": "^0.81.0",
+		"oxlint": "^1.96.0"
 	}
 }

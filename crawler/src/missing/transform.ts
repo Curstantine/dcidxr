@@ -1,4 +1,4 @@
-import { readJsonFile, resolveInputPath, resolveOutputPath, writeJsonFile } from "./utils/files.ts";
+import { readJsonFile, resolveInputPath, resolveOutputPath, writeJsonFile } from "../utils/files.ts";
 import type {
 	MissingDiscographyEntry,
 	MissingFormat,
@@ -6,7 +6,7 @@ import type {
 	MissingReleaseEntry,
 	MissingTransformInputPayload,
 	MissingTransformOutputPayload,
-} from "./utils/types.ts";
+} from "../utils/types.ts";
 
 const DEFAULT_GUILD_ID = "505438028441845795";
 const DEFAULT_CHANNEL_ID = "790914061066829824";
@@ -362,8 +362,8 @@ function collectMissingDiscographies(
 }
 
 export async function transformMissing(inputArg?: string, outputArg?: string): Promise<void> {
-	const inputPath = resolveInputPath(inputArg, "dist/missing-input.json");
-	const outputPath = resolveOutputPath(outputArg, "dist/missing.json");
+	const inputPath = resolveInputPath(inputArg, "dist/missing/input.json");
+	const outputPath = resolveOutputPath(outputArg, "dist/missing/transformed.json");
 	const inputJson = await readJsonFile<MissingTransformInputPayload>(inputPath);
 
 	if (!Array.isArray(inputJson.messages)) {

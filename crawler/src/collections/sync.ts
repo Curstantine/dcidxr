@@ -3,15 +3,15 @@ import { drizzle } from "drizzle-orm/neon-serverless";
 import { Pool } from "@neondatabase/serverless";
 import { wait } from "@jabascript/core";
 
-import "./utils/prelude.ts";
-import { bToMB, chunkIter, dedupeByKey, mapWithConcurrency } from "./utils/index.ts";
-import { readJsonFile, resolveInputPath } from "./utils/files.ts";
-import { type FetchGroup, type SyncInputPayload } from "./utils/types.ts";
-import { clearRomajiCache, getRomaji, initRomaji } from "./utils/romaji.ts";
-import { buildStatusText, normalizeStatus, normalizeString } from "./utils/strings.ts";
+import "../utils/prelude.ts";
+import { bToMB, chunkIter, dedupeByKey, mapWithConcurrency } from "../utils/index.ts";
+import { readJsonFile, resolveInputPath } from "../utils/files.ts";
+import { type FetchGroup, type SyncInputPayload } from "../utils/types.ts";
+import { clearRomajiCache, getRomaji, initRomaji } from "../utils/romaji.ts";
+import { buildStatusText, normalizeStatus, normalizeString } from "../utils/strings.ts";
 
-import { relations } from "../../web/src/db/relations.ts";
-import { circle, release, serverMeta, track } from "../../web/src/db/schema.ts";
+import { relations } from "../../../web/src/db/relations.ts";
+import { circle, release, serverMeta, track } from "../../../web/src/db/schema.ts";
 
 const SYNC_CONCURRENCY = 5;
 const CHUNK_SIZE = 1000;
@@ -27,7 +27,7 @@ export async function sync(inputArg?: string): Promise<void> {
 
 	await wakeupDatabase(db);
 	await initRomaji();
-	const path = resolveInputPath(inputArg, "dist/releases.json");
+	const path = resolveInputPath(inputArg, "dist/collections/releases.json");
 	const input = await readJsonFile<SyncInputPayload>(path);
 
 	if (!Array.isArray(input.groups)) {

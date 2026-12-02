@@ -3,14 +3,14 @@ import { drizzle } from "drizzle-orm/neon-serverless";
 import { Pool } from "@neondatabase/serverless";
 import { wait } from "@jabascript/core";
 
-import "./utils/prelude.ts";
-import { chunkIter, mapWithConcurrency } from "./utils/index.ts";
-import { readJsonFile, resolveInputPath } from "./utils/files.ts";
-import { clearRomajiCache, getRomaji, initRomaji } from "./utils/romaji.ts";
-import type { MissingDiscographyEntry, MissingTransformOutputPayload } from "./utils/types.ts";
+import "../utils/prelude.ts";
+import { chunkIter, mapWithConcurrency } from "../utils/index.ts";
+import { readJsonFile, resolveInputPath } from "../utils/files.ts";
+import { clearRomajiCache, getRomaji, initRomaji } from "../utils/romaji.ts";
+import type { MissingDiscographyEntry, MissingTransformOutputPayload } from "../utils/types.ts";
 
-import { relations } from "../../web/src/db/relations.ts";
-import { circle, missingDiscography, missingRelease, serverMeta } from "../../web/src/db/schema.ts";
+import { relations } from "../../../web/src/db/relations.ts";
+import { circle, missingDiscography, missingRelease, serverMeta } from "../../../web/src/db/schema.ts";
 
 const SYNC_CONCURRENCY = 5;
 const CHUNK_SIZE = 1000;
@@ -57,7 +57,7 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 	await wakeupDatabase(db);
 	await initRomaji();
 
-	const inputPath = resolveInputPath(inputArg, "dist/missing.json");
+	const inputPath = resolveInputPath(inputArg, "dist/missing/transformed.json");
 	const input = await readJsonFile<MissingTransformOutputPayload>(inputPath);
 
 	if (!Array.isArray(input.discographies)) {
