@@ -31,14 +31,16 @@ const DEFAULT_CHANNEL_IDS: Record<ShareChannel, string> = {
 	upload: "509386004944388097",
 };
 
-const COLON_LABEL_REGEX = /^\s*([A-Za-z0-9\s/()\-+]{1,35}?)\s*[:：]\s*(.*)$/;
-const SPACE_LABEL_REGEX = /^\s*(dl\d*|xfd|site|buy|info)\s+(https?:\/\/.+)$/i;
+const COLON_LABEL_REGEX =
+	/^\s*([A-Za-z0-9\s/()[\].+&'†-]{1,50}?)\s*[:：](?!\/\/)(?![A-Za-z0-9_]+[:：](?:\s|$))\s*(.*)$/;
+const SPACE_LABEL_REGEX =
+	/^\s*([A-Za-z0-9/.+\-[\]() ]{1,30}?)(?<!-)\s+(?:[-–—|]\s+)?((?:<)?https?:\/\/.+|\[[^\]]+\]\(https?:\/\/.+)$/i;
 
 const DOWNLOAD_LABEL_REGEX =
-	/^(?:dl\d*|download(?:\s+link)?|mirror\d*|back-?up(?:\s+link)?|re-?upload|mega|gdrive|google\s*drive|pixeldrain|mediafire|gofile|link)(?:\s*\([^)]*\))?$/i;
+	/^(?:(?:[A-Za-z0-9/.+\-[\]\s()]{1,30}\s+)?(?:dl\d*|download(?:\s+link)?)|(?:dl\d*|download(?:\s+link)?)\s+(?:flac|mp3|wav|ogg|aac|alac|\d+k?|\[[^\]]+\]|\([^)]+\))|mirror\d*|back-?up(?:\s+link)?|re-?upload|mega|gdrive|google\s*drive|pixeldrain|mediafire|gofile|link)(?:\s*[[(][^\])]*[\])])?$/i;
 
 const INFO_LABEL_REGEX =
-	/^(?:xfd|xdf|preview|listen|mv|pv|trailer|site|official\s*site|website|info|nfo|buy(?:\s*\/\s*(?:listen|xfd))?|buy\s*\([^)]*\)|purchase(?:\s+it\s+here)?|store|bandcamp|bc|booth|vgmdb|vocadb|discogs|itunes|apple\s*music|amazon|mora|igdb|soundcloud|youtube|yt|spotify|steam|melonbooks|dlsite|thwiki|ototoy|listen\s*\/\s*buy|xfd\s*\/\s*listen|site\s*\/\s*buy)$/i;
+	/^(?:(?:\(not\)\s*)?xfd|xdf|listen\s+xfd|crossfade|preview(?:\s*\([^)]*\))?|listen|stream|sample(?:\s*\([^)]*\))?|mv|pv|trailer|site(?:\s*\([^)]*\))?|official\s*site|website|info|nfo|buy(?:\s*\/\s*(?:listen|xfd|info))?|buy\s*\([^)]*\)|purchase(?:\s+it\s+here)?(?:\s*\([^)]*\))?|store|shop|bandcamp|bc|booth|vgmdb|vocadb|discogs|itunes|apple\s*music|amazon|mora|igdb|soundcloud|sc|youtube|yt|spotify|steam|melonbooks|dlsite|thwiki|ototoy|twitter|blog|wiki|playlist|cover\s*art|art|game\s*link|listen\s*\/\s*(?:buy|free\s*dl)|xfd\s*\/\s*(?:listen|buy)|site\s*\/\s*buy|info\s*\/\s*buy)$/i;
 
 const GENRE_LABEL_REGEX = /^\s*genres?\s*[:：]\s*(.+)$/i;
 const LEGACY_FIELD_REGEX = /^\s*(name|artist|format)\s*[:：]\s*(.+)$/i;
@@ -60,8 +62,14 @@ type PendingSection = {
 const INFO_LABEL_MAP: Record<string, string> = {
 	xfd: "XFD",
 	xdf: "XFD",
+	"(not)xfd": "XFD",
+	"(not) xfd": "XFD",
+	"listen xfd": "XFD",
+	crossfade: "XFD",
 	preview: "Preview",
+	sample: "Preview",
 	listen: "Listen",
+	stream: "Listen",
 	mv: "MV",
 	pv: "PV",
 	trailer: "Trailer",
@@ -74,6 +82,7 @@ const INFO_LABEL_MAP: Record<string, string> = {
 	"purchase it here": "Buy",
 	purchase: "Buy",
 	store: "Buy",
+	shop: "Buy",
 	bandcamp: "Bandcamp",
 	bc: "Bandcamp",
 	booth: "Booth",
@@ -86,6 +95,7 @@ const INFO_LABEL_MAP: Record<string, string> = {
 	mora: "Mora",
 	igdb: "IGDB",
 	soundcloud: "SoundCloud",
+	sc: "SoundCloud",
 	youtube: "YouTube",
 	yt: "YouTube",
 	spotify: "Spotify",
@@ -94,12 +104,56 @@ const INFO_LABEL_MAP: Record<string, string> = {
 	dlsite: "DLsite",
 	thwiki: "THWiki",
 	ototoy: "OTOTOY",
+	twitter: "Twitter",
+	blog: "Blog",
+	wiki: "Wiki",
+	playlist: "Playlist",
+	"cover art": "Cover Art",
+	art: "Art",
+	"game link": "Game Link",
 	"buy/listen": "Buy / Listen",
 	"listen/buy": "Buy / Listen",
 	"buy/xfd": "Buy / XFD",
+	"xfd/buy": "XFD / Buy",
 	"xfd/listen": "XFD / Listen",
 	"site/buy": "Site / Buy",
+	"buy/info": "Buy / Info",
+	"info/buy": "Info / Buy",
 };
+
+const LINK_LABEL_KEYWORD_PREFIX_REGEX =
+	/^(?:dl\d*|download|xfd|xdf|preview|listen|buy|purchase|site|info|nfo|mirror|back-?up|re-?upload|shop|store|sample|sc|youtube|yt|bandcamp|bc|booth|vgmdb|vocadb|discogs|spotify|soundcloud|twitter|blog|wiki|playlist|art|cover\s*art|game\s*link|mega|gdrive|google\s*drive|pixeldrain|mediafire|gofile|stream|crossfade)\b/i;
+
+const TRAILING_INLINE_LINK_LABELS_REGEX =
+	/(?:^|\s)(?:(?:info|nfo|site|xfd|xdf|preview|listen|buy|dl\d*|download|mirror\d*|mega|gdrive|link)\s*[:：]\s*)+$/i;
+
+function stripLabelFormatting(line: string): string {
+	return line
+		.replace(/^(?:[>\-•]+\s*)+/, "")
+		.replace(/^[*_`]+\s*([^:*_`]+?)\s*([:：]?)\s*[*_`]+\s*([:：]?)/, "$1$2$3")
+		.trim();
+}
+
+function isLinkLabelRemainder(text: string): boolean {
+	const cleaned = text
+		.replace(/^(?:[>\-•]+\s*)+/, "")
+		.replace(/^[*_`~]+|[*_`~]+$/g, "")
+		.trim();
+	if (!cleaned) return true;
+	if (DOWNLOAD_LABEL_REGEX.test(cleaned) || INFO_LABEL_REGEX.test(cleaned)) return true;
+	if (!/[:：]$/.test(cleaned)) return false;
+	if (/:[A-Za-z0-9_]+:$/.test(cleaned)) return false;
+	if (/^(?:extra\s+|additional\s+)?notes?\s*[:：]/i.test(cleaned)) return false;
+
+	const beforeColon = cleaned.slice(0, -1).trim();
+	if (!beforeColon) return true;
+	if (LINK_LABEL_KEYWORD_PREFIX_REGEX.test(beforeColon)) return true;
+	return beforeColon.length <= 50 && !/[.!?]\s/.test(beforeColon);
+}
+
+function stripTrailingLinkLabels(text: string): string {
+	return text.replace(TRAILING_INLINE_LINK_LABELS_REGEX, "").trim();
+}
 
 function normalizeDownloadLabel(rawLabel: string): string | null {
 	const cleaned = rawLabel.replace(/\s+/g, " ").trim();
@@ -283,7 +337,7 @@ function addInfoLink(
 	});
 }
 
-function parseSharingMessages(
+export function parseSharingMessages(
 	messages: DiscordMessage[],
 	channel: ShareChannel,
 	guildId: string,
@@ -351,10 +405,14 @@ function parseSharingMessages(
 				continue;
 			}
 
-			const colonMatch = line.match(COLON_LABEL_REGEX);
-			const spaceMatch = !colonMatch ? line.match(SPACE_LABEL_REGEX) : null;
-			const labelCandidate = colonMatch?.[1]?.trim() ?? spaceMatch?.[1]?.trim() ?? null;
-			const valueCandidate = colonMatch?.[2]?.trim() ?? spaceMatch?.[2]?.trim() ?? null;
+			const labelLine = stripLabelFormatting(line);
+			const colonMatch = labelLine.match(COLON_LABEL_REGEX);
+			const spaceMatch = !colonMatch ? labelLine.match(SPACE_LABEL_REGEX) : null;
+			const labelCandidate =
+				colonMatch?.[1]?.trim() ??
+				spaceMatch?.[1]?.trim() ??
+				(!/https?:\/\//i.test(labelLine) ? labelLine : null);
+			const valueCandidate = colonMatch?.[2]?.trim() ?? spaceMatch?.[2]?.trim() ?? "";
 
 			if (labelCandidate && !/^https?$/i.test(labelCandidate)) {
 				const isDlLabel = DOWNLOAD_LABEL_REGEX.test(labelCandidate);
@@ -460,8 +518,15 @@ function parseSharingMessages(
 					}
 				}
 
-				if (remainderText.length > 0 && shortLabel === null) {
-					textLines.push(remainderText);
+				if (
+					remainderText.length > 0 &&
+					shortLabel === null &&
+					!isLinkLabelRemainder(remainderText)
+				) {
+					const cleanedRemainder = stripTrailingLinkLabels(remainderText);
+					if (cleanedRemainder.length > 0) {
+						textLines.push(cleanedRemainder);
+					}
 				}
 				continue;
 			}
