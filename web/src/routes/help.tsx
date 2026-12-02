@@ -163,6 +163,65 @@ function RouteComponent() {
 						</div>
 					</dl>
 				</section>
+
+				<section aria-labelledby="sharing-channels" className="space-y-2">
+					<h2 id="sharing-channels" className="font-medium">
+						Sharing channels
+					</h2>
+					<p className="text-muted-foreground">
+						Individual release uploads are indexed from{" "}
+						<Link to="/upload" className="underline underline-offset-4">
+							Upload
+						</Link>{" "}
+						(
+						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+							#upload-sharing
+						</code>
+						),{" "}
+						<Link to="/ost" className="underline underline-offset-4">
+							OST
+						</Link>{" "}
+						(
+						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+							#ost-sharing
+						</code>
+						), and{" "}
+						<Link to="/misc" className="underline underline-offset-4">
+							Misc
+						</Link>{" "}
+						(
+						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+							#misc-sharing
+						</code>
+						). Results are sorted newest-first by default and can be filtered by{" "}
+						<strong>Lossless</strong>, <strong>Lossy</strong>, or <strong>Other</strong>{" "}
+						formats, or searched by <strong>Artist</strong>, <strong>Title</strong>, or{" "}
+						<strong>Event</strong>.
+					</p>
+				</section>
+
+				<section aria-labelledby="change-log-guide" className="space-y-2">
+					<h2 id="change-log-guide" className="font-medium">
+						Change-log
+					</h2>
+					<p className="text-muted-foreground">
+						The{" "}
+						<Link to="/change-log" className="underline underline-offset-4">
+							Change-log
+						</Link>{" "}
+						page indexes updates made to{" "}
+						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+							#collections
+						</code>{" "}
+						from{" "}
+						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+							#change-log
+						</code>
+						, filterable by action (<strong>Added</strong>, <strong>Re-tagged</strong>,{" "}
+						<strong>Updated</strong>, <strong>Changed</strong>, <strong>Removed</strong>
+						) and searchable by circle or release name.
+					</p>
+				</section>
 			</div>
 		</main>
 	);

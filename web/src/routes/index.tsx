@@ -181,7 +181,7 @@ function Form() {
 	};
 
 	return (
-		<search className="sticky top-10 z-50 bg-background">
+		<search className="sticky top-18 z-50 bg-background">
 			<form
 				onSubmit={handleSubmit}
 				className="grid h-18 grid-cols-[1fr_8rem] items-center gap-x-2 sm:h-10 sm:grid-cols-[7rem_1fr_8rem]"

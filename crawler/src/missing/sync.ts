@@ -10,7 +10,12 @@ import { clearRomajiCache, getRomaji, initRomaji } from "../utils/romaji.ts";
 import type { MissingDiscographyEntry, MissingTransformOutputPayload } from "../utils/types.ts";
 
 import { relations } from "../../../web/src/db/relations.ts";
-import { circle, missingDiscography, missingRelease, serverMeta } from "../../../web/src/db/schema.ts";
+import {
+	circle,
+	missingDiscography,
+	missingRelease,
+	serverMeta,
+} from "../../../web/src/db/schema.ts";
 
 const SYNC_CONCURRENCY = 5;
 const CHUNK_SIZE = 1000;

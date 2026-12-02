@@ -25,6 +25,7 @@ export const relations = defineRelations(schema, (r) => ({
 		releases: r.many.release(),
 		tracks: r.many.track(),
 		missingDiscographies: r.many.missingDiscography(),
+		changeLogEntries: r.many.changeLogEntry(),
 	},
 	missingDiscography: {
 		circle: r.one.circle({ from: r.missingDiscography.circleId, to: r.circle.id }),
@@ -35,5 +36,8 @@ export const relations = defineRelations(schema, (r) => ({
 			from: r.missingRelease.discographyId,
 			to: r.missingDiscography.id,
 		}),
+	},
+	changeLogEntry: {
+		circle: r.one.circle({ from: r.changeLogEntry.circleId, to: r.circle.id }),
 	},
 }));

@@ -139,7 +139,7 @@ function RouteComponent() {
 			>
 				Skip to users
 			</a>
-			<SiteNav current="users" isAdmin title="User management" />
+			<SiteNav current="users" isAdmin title="Doujin Cafe - User management" />
 
 			<Toolbar onOpenCreate={() => setCreateOpen(true)} />
 
@@ -243,7 +243,7 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 	};
 
 	return (
-		<search className="sticky top-10 z-40 bg-background">
+		<search className="sticky top-18 z-40 bg-background">
 			<form
 				onSubmit={handleSubmit}
 				className="grid h-18 grid-cols-[7rem_1fr_auto] items-center gap-x-2 sm:h-10"

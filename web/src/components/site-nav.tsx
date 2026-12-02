@@ -1,5 +1,6 @@
 import { Link, useRouter } from "@tanstack/react-router";
-import { LucideCircleHelp, LucideLogOut } from "lucide-react";
+import { LucideCircleHelp, LucideLogOut, LucideMenu } from "lucide-react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { authClient } from "@/auth/client";
 
@@ -7,98 +8,209 @@ import { Button } from "@/components/button";
 
 import { cn } from "@/utils/index";
 
-import type { ReactNode } from "react";
+type SiteNavCurrent = "index" | "missing" | "upload" | "ost" | "misc" | "change-log" | "users";
 
 type SiteNavProps = {
-	current: "index" | "missing" | "users";
+	current: SiteNavCurrent;
 	title: ReactNode;
 	isAdmin?: boolean;
 };
 
+type NavItem = {
+	key: SiteNavCurrent;
+	to: "/" | "/missing" | "/upload" | "/ost" | "/misc" | "/change-log" | "/users";
+	label: string;
+};
+
+const BASE_NAV_ITEMS: readonly NavItem[] = [
+	{ key: "index", to: "/", label: "Collections" },
+	{ key: "missing", to: "/missing", label: "Missing" },
+	{ key: "upload", to: "/upload", label: "Upload" },
+	{ key: "ost", to: "/ost", label: "OST" },
+	{ key: "misc", to: "/misc", label: "Misc" },
+	{ key: "change-log", to: "/change-log", label: "Change-log" },
+];
+
 export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 	const router = useRouter();
+	const menuId = useId();
+	const headerRef = useRef<HTMLElement>(null);
+	const navRef = useRef<HTMLElement>(null);
+	const menuRef = useRef<HTMLUListElement>(null);
+	const [isWide, setIsWide] = useState(true);
+	const [fallbackOpen, setFallbackOpen] = useState(false);
+
+	useEffect(() => {
+		const header = headerRef.current;
+		const nav = navRef.current;
+		const menu = menuRef.current;
+		if (!header || !nav || !menu) return;
+
+		const supportsPopover = Object.hasOwn(HTMLElement.prototype, "popover");
+		let lastCollapsedWidth = 0;
+		let currentlyWide = true;
+		let rafId = 0;
+
+		const syncLayout = (forceMeasure: boolean) => {
+			const navWidth = nav.clientWidth;
+			if (!forceMeasure && !currentlyWide && navWidth <= lastCollapsedWidth) {
+				return;
+			}
+
+			const wasOpen = supportsPopover && menu.matches(":popover-open");
+			header.classList.add("is-measuring");
+			menu.removeAttribute("popover");
+			header.classList.add("is-wide");
+
+			const fits = nav.scrollWidth <= nav.clientWidth;
+
+			if (fits) {
+				currentlyWide = true;
+				setIsWide(true);
+				setFallbackOpen(false);
+			} else {
+				currentlyWide = false;
+				lastCollapsedWidth = navWidth;
+				header.classList.remove("is-wide");
+				menu.setAttribute("popover", "auto");
+				setIsWide(false);
+				if (wasOpen) {
+					try {
+						menu.showPopover();
+					} catch {
+						// ignore if already open or unsupported
+					}
+				}
+			}
+
+			cancelAnimationFrame(rafId);
+			rafId = requestAnimationFrame(() => {
+				header.classList.remove("is-measuring");
+			});
+		};
+
+		syncLayout(true);
+
+		const observer = new ResizeObserver(() => {
+			syncLayout(currentlyWide);
+		});
+		observer.observe(nav);
+		observer.observe(menu);
+
+		return () => {
+			cancelAnimationFrame(rafId);
+			observer.disconnect();
+		};
+	}, [isAdmin]);
+
+	const items = isAdmin
+		? [...BASE_NAV_ITEMS, { key: "users" as const, to: "/users" as const, label: "Users" }]
+		: BASE_NAV_ITEMS;
+
+	const closeMenu = () => {
+		setFallbackOpen(false);
+		const menu = menuRef.current;
+		if (menu && typeof menu.hidePopover === "function" && menu.matches(":popover-open")) {
+			try {
+				menu.hidePopover();
+			} catch {
+				// ignore
+			}
+		}
+	};
+
+	const handleMenuToggleClick = () => {
+		if (!Object.hasOwn(HTMLElement.prototype, "popover")) {
+			setFallbackOpen((prev) => !prev);
+		}
+	};
+
+	const popoverAttrs = {
+		popovertarget: menuId,
+		popovertargetaction: "toggle",
+	} as Record<string, string>;
 
 	return (
-		<nav
-			aria-label="Primary"
-			className="sticky top-0 z-50 flex h-10 items-center justify-between gap-2 bg-background py-2 text-sm"
+		<header
+			ref={headerRef}
+			className={cn(
+				"site-header sticky top-0 z-50 h-18 bg-background text-sm",
+				isWide && "is-wide",
+			)}
 		>
-			<div className="flex flex-1 items-center gap-1">
-				<Button
-					size="sm"
-					variant="ghost"
-					nativeButton={false}
-					aria-label="Search guide"
-					title="Search guide"
-					render={<Link to="/help" />}
-					className="-ml-2 text-muted-foreground hover:text-foreground"
-				>
-					<LucideCircleHelp className="size-3.5" aria-hidden="true" />
-				</Button>
-				<ul className="flex items-center gap-1">
-					<li>
-						<Link
-							to="/"
-							aria-current={current === "index" ? "page" : undefined}
-							className={cn(
-								"rounded px-1.5 py-0.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-								current === "index"
-									? "bg-accent font-medium text-foreground underline decoration-foreground/60 underline-offset-4"
-									: "text-muted-foreground hover:text-foreground",
-							)}
-						>
-							Index
-						</Link>
-					</li>
-					<li>
-						<Link
-							to="/missing"
-							aria-current={current === "missing" ? "page" : undefined}
-							className={cn(
-								"rounded px-1.5 py-0.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-								current === "missing"
-									? "bg-accent font-medium text-foreground underline decoration-foreground/60 underline-offset-4"
-									: "text-muted-foreground hover:text-foreground",
-							)}
-						>
-							Missing
-						</Link>
-					</li>
-					{isAdmin && (
-						<li>
-							<Link
-								to="/users"
-								aria-current={current === "users" ? "page" : undefined}
-								className={cn(
-									"rounded px-1.5 py-0.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-									current === "users"
-										? "bg-accent font-medium text-foreground underline decoration-foreground/60 underline-offset-4"
-										: "text-muted-foreground hover:text-foreground",
-								)}
-							>
-								Users
-							</Link>
-						</li>
-					)}
-				</ul>
+			<div className="flex h-10 items-center justify-between gap-2 py-2">
+				<div className="flex flex-1 items-center">
+					<Button
+						size="sm"
+						variant="ghost"
+						nativeButton={false}
+						aria-label="Search guide"
+						title="Search guide"
+						render={<Link to="/help" />}
+						className="-ml-2 text-muted-foreground hover:text-foreground"
+					>
+						<LucideCircleHelp className="size-3.5" aria-hidden="true" />
+					</Button>
+				</div>
+
+				<h1 className="truncate text-sm font-normal">{title}</h1>
+
+				<div className="flex flex-1 justify-end">
+					<Button
+						type="button"
+						size="sm"
+						variant="ghost"
+						aria-label="Logout"
+						onClick={async () => {
+							await authClient.signOut();
+							router.navigate({ to: "/auth/login" });
+						}}
+					>
+						<LucideLogOut className="size-3.5" />
+					</Button>
+				</div>
 			</div>
 
-			<h1 className="truncate text-sm font-normal">{title}</h1>
-
-			<div className="flex flex-1 justify-end">
+			<nav
+				ref={navRef}
+				className="site-nav flex h-8 items-center border-b border-border/60"
+				aria-label="Primary"
+			>
 				<Button
 					type="button"
 					size="sm"
 					variant="ghost"
-					aria-label="Logout"
-					onClick={async () => {
-						await authClient.signOut();
-						router.navigate({ to: "/auth/login" });
-					}}
+					aria-controls={menuId}
+					onClick={handleMenuToggleClick}
+					className="menu-button -ml-1.5 gap-1 px-1.5 text-xs text-muted-foreground hover:text-foreground"
+					{...popoverAttrs}
 				>
-					<LucideLogOut className="size-3.5" />
+					<LucideMenu className="size-3.5" aria-hidden="true" />
+					<span>Menu</span>
 				</Button>
-			</div>
-		</nav>
+				<ul
+					id={menuId}
+					ref={menuRef}
+					className={cn("site-menu", !isWide && fallbackOpen && ":popover-open")}
+				>
+					{items.map((item) => (
+						<li key={item.key}>
+							<Link
+								to={item.to}
+								aria-current={current === item.key ? "page" : undefined}
+								onClick={closeMenu}
+								className={cn(
+									"block rounded px-1.5 py-1 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring sm:py-0.5",
+									current !== item.key &&
+										"text-muted-foreground hover:text-foreground",
+								)}
+							>
+								{item.label}
+							</Link>
+						</li>
+					))}
+				</ul>
+			</nav>
+		</header>
 	);
 }

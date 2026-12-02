@@ -3,20 +3,47 @@ import {
 	customType,
 	index,
 	integer,
+	jsonb,
 	pgEnum,
 	pgTable,
 	serial,
 	text,
+	timestamp,
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 export const circleStatusEnum = pgEnum("circle_status", ["missing", "incomplete", "complete"]);
 export const missingFormatEnum = pgEnum("missing_format", ["any", "lossless", "log100", "other"]);
+export const shareChannelEnum = pgEnum("share_channel", ["misc", "ost", "upload"]);
+export const shareFormatKindEnum = pgEnum("share_format_kind", ["lossless", "lossy", "other"]);
+export const changeLogActionEnum = pgEnum("change_log_action", [
+	"added",
+	"retagged",
+	"removed",
+	"changed",
+	"updated",
+	"other",
+]);
 export const serverMetaKeyEnum = pgEnum("server_meta_key", [
 	"last_crawled",
 	"last_indexed",
 	"last_missing_indexed",
+	"last_misc_indexed",
+	"last_ost_indexed",
+	"last_upload_indexed",
+	"last_change_log_indexed",
 ]);
+
+export type SharedDownloadLink = {
+	label: string | null;
+	url: string;
+	host: string;
+};
+
+export type SharedInfoLink = {
+	label: string;
+	url: string;
+};
 
 const tsvector = customType<{ data: string }>({
 	dataType() {
@@ -120,6 +147,79 @@ export const missingRelease = pgTable(
 		index("missing_releases_discography_id_idx").on(table.discographyId),
 		index("missing_releases_format_idx").on(table.format),
 		index("missing_releases_content_idx").on(table.content),
+	],
+);
+
+export const sharedRelease = pgTable(
+	"shared_release",
+	{
+		id: serial("id").primaryKey(),
+		channel: shareChannelEnum("channel").notNull(),
+		messageId: text("message_id").notNull(),
+		discordLink: text("discord_link").notNull(),
+		postedAt: timestamp("posted_at", { withTimezone: true }).notNull(),
+		authorName: text("author_name"),
+		title: text("title").notNull(),
+		event: text("event"),
+		artist: text("artist"),
+		album: text("album"),
+		catalog: text("catalog"),
+		format: text("format"),
+		formatKind: shareFormatKindEnum("format_kind").notNull().default("other"),
+		genre: text("genre"),
+		downloadLinks: jsonb("download_links")
+			.$type<SharedDownloadLink[]>()
+			.notNull()
+			.default(sql`'[]'::jsonb`),
+		infoLinks: jsonb("info_links")
+			.$type<SharedInfoLink[]>()
+			.notNull()
+			.default(sql`'[]'::jsonb`),
+		notes: text("notes"),
+		searchVector: tsvector("search_vector")
+			.notNull()
+			.default(sql`''::tsvector`),
+	},
+	(table) => [
+		uniqueIndex("shared_releases_channel_message_idx").on(table.channel, table.messageId),
+		index("shared_releases_channel_posted_at_idx").on(table.channel, table.postedAt, table.id),
+		index("shared_releases_channel_format_kind_idx").on(table.channel, table.formatKind),
+		index("shared_releases_title_idx").on(table.title),
+		index("shared_releases_artist_idx").on(table.artist),
+		index("shared_releases_event_idx").on(table.event),
+		index("shared_releases_search_vector_idx").using("gin", table.searchVector),
+	],
+);
+
+export const changeLogEntry = pgTable(
+	"change_log_entry",
+	{
+		id: serial("id").primaryKey(),
+		messageId: text("message_id").notNull(),
+		messageIndex: integer("message_index").notNull().default(0),
+		discordLink: text("discord_link").notNull(),
+		collectionLink: text("collection_link"),
+		postedAt: timestamp("posted_at", { withTimezone: true }).notNull(),
+		action: changeLogActionEnum("action").notNull().default("other"),
+		circleName: text("circle_name"),
+		circleId: integer("circle_id").references(() => circle.id, { onDelete: "set null" }),
+		releases: text("releases")
+			.array()
+			.notNull()
+			.default(sql`ARRAY[]::text[]`),
+		previousFormat: text("previous_format"),
+		notes: text("notes"),
+		searchVector: tsvector("search_vector")
+			.notNull()
+			.default(sql`''::tsvector`),
+	},
+	(table) => [
+		uniqueIndex("change_log_entries_message_idx").on(table.messageId, table.messageIndex),
+		index("change_log_entries_posted_at_idx").on(table.postedAt, table.id),
+		index("change_log_entries_action_idx").on(table.action),
+		index("change_log_entries_circle_name_idx").on(table.circleName),
+		index("change_log_entries_circle_id_idx").on(table.circleId),
+		index("change_log_entries_search_vector_idx").using("gin", table.searchVector),
 	],
 );
 

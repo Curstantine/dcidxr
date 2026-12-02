@@ -1,4 +1,9 @@
-import { readJsonFile, resolveInputPath, resolveOutputPath, writeJsonFile } from "../utils/files.ts";
+import {
+	readJsonFile,
+	resolveInputPath,
+	resolveOutputPath,
+	writeJsonFile,
+} from "../utils/files.ts";
 import type {
 	MissingDiscographyEntry,
 	MissingFormat,

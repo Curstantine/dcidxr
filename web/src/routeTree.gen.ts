@@ -10,8 +10,12 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ChangeLogRouteImport } from './routes/change-log'
 import { Route as HelpRouteImport } from './routes/help'
+import { Route as MiscRouteImport } from './routes/misc'
 import { Route as MissingRouteImport } from './routes/missing'
+import { Route as OstRouteImport } from './routes/ost'
+import { Route as UploadRouteImport } from './routes/upload'
 import { Route as UsersRouteImport } from './routes/users'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -21,14 +25,34 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ChangeLogRoute = ChangeLogRouteImport.update({
+  id: '/change-log',
+  path: '/change-log',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const HelpRoute = HelpRouteImport.update({
   id: '/help',
   path: '/help',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MiscRoute = MiscRouteImport.update({
+  id: '/misc',
+  path: '/misc',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MissingRoute = MissingRouteImport.update({
   id: '/missing',
   path: '/missing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OstRoute = OstRouteImport.update({
+  id: '/ost',
+  path: '/ost',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UploadRoute = UploadRouteImport.update({
+  id: '/upload',
+  path: '/upload',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UsersRoute = UsersRouteImport.update({
@@ -49,16 +73,24 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/change-log': typeof ChangeLogRoute
   '/help': typeof HelpRoute
+  '/misc': typeof MiscRoute
   '/missing': typeof MissingRoute
+  '/ost': typeof OstRoute
+  '/upload': typeof UploadRoute
   '/users': typeof UsersRoute
   '/auth/login': typeof AuthLoginRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/change-log': typeof ChangeLogRoute
   '/help': typeof HelpRoute
+  '/misc': typeof MiscRoute
   '/missing': typeof MissingRoute
+  '/ost': typeof OstRoute
+  '/upload': typeof UploadRoute
   '/users': typeof UsersRoute
   '/auth/login': typeof AuthLoginRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -66,8 +98,12 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/change-log': typeof ChangeLogRoute
   '/help': typeof HelpRoute
+  '/misc': typeof MiscRoute
   '/missing': typeof MissingRoute
+  '/ost': typeof OstRoute
+  '/upload': typeof UploadRoute
   '/users': typeof UsersRoute
   '/auth/login': typeof AuthLoginRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -75,14 +111,37 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/help' | '/missing' | '/users' | '/auth/login' | '/api/auth/$'
+    | '/'
+    | '/change-log'
+    | '/help'
+    | '/misc'
+    | '/missing'
+    | '/ost'
+    | '/upload'
+    | '/users'
+    | '/auth/login'
+    | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/help' | '/missing' | '/users' | '/auth/login' | '/api/auth/$'
+  to:
+    | '/'
+    | '/change-log'
+    | '/help'
+    | '/misc'
+    | '/missing'
+    | '/ost'
+    | '/upload'
+    | '/users'
+    | '/auth/login'
+    | '/api/auth/$'
   id:
     | '__root__'
     | '/'
+    | '/change-log'
     | '/help'
+    | '/misc'
     | '/missing'
+    | '/ost'
+    | '/upload'
     | '/users'
     | '/auth/login'
     | '/api/auth/$'
@@ -90,8 +149,12 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ChangeLogRoute: typeof ChangeLogRoute
   HelpRoute: typeof HelpRoute
+  MiscRoute: typeof MiscRoute
   MissingRoute: typeof MissingRoute
+  OstRoute: typeof OstRoute
+  UploadRoute: typeof UploadRoute
   UsersRoute: typeof UsersRoute
   AuthLoginRoute: typeof AuthLoginRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -106,6 +169,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/change-log': {
+      id: '/change-log'
+      path: '/change-log'
+      fullPath: '/change-log'
+      preLoaderRoute: typeof ChangeLogRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/help': {
       id: '/help'
       path: '/help'
@@ -113,11 +183,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HelpRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/misc': {
+      id: '/misc'
+      path: '/misc'
+      fullPath: '/misc'
+      preLoaderRoute: typeof MiscRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/missing': {
       id: '/missing'
       path: '/missing'
       fullPath: '/missing'
       preLoaderRoute: typeof MissingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ost': {
+      id: '/ost'
+      path: '/ost'
+      fullPath: '/ost'
+      preLoaderRoute: typeof OstRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/upload': {
+      id: '/upload'
+      path: '/upload'
+      fullPath: '/upload'
+      preLoaderRoute: typeof UploadRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/users': {
@@ -146,8 +237,12 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ChangeLogRoute: ChangeLogRoute,
   HelpRoute: HelpRoute,
+  MiscRoute: MiscRoute,
   MissingRoute: MissingRoute,
+  OstRoute: OstRoute,
+  UploadRoute: UploadRoute,
   UsersRoute: UsersRoute,
   AuthLoginRoute: AuthLoginRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,

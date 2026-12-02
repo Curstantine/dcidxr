@@ -30,5 +30,6 @@ export async function readJsonFile<T>(filePath: string): Promise<T> {
 }
 
 export async function writeJsonFile(filePath: string, value: unknown): Promise<void> {
+	await fs.mkdir(path.dirname(filePath), { recursive: true });
 	await fs.writeFile(filePath, `${JSON.stringify(value)}\n`);
 }

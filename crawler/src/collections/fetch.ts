@@ -2,7 +2,12 @@ import path from "node:path";
 
 import { File as MegaFile } from "megajs";
 
-import { readJsonFile, resolveInputPath, resolveOutputPath, writeJsonFile } from "../utils/files.ts";
+import {
+	readJsonFile,
+	resolveInputPath,
+	resolveOutputPath,
+	writeJsonFile,
+} from "../utils/files.ts";
 import { dedupeByKey, mapWithConcurrency, normalizeNodeName } from "../utils/index.ts";
 import type {
 	FetchGroup,
