@@ -10,7 +10,7 @@ import { sharingInfiniteQueryOptions, sharingRouteSearchInput } from "@/queries/
 
 export const Route = createFileRoute("/upload")({
 	head: () => ({
-		meta: [{ title: "Upload — Doujin Cafe Indexer" }],
+		meta: [{ title: "#upload-sharing | Doujin Cafe Indexer" }],
 	}),
 	validateSearch: sharingRouteSearchInput,
 	loaderDeps: ({ search }) => ({

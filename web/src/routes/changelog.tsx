@@ -57,9 +57,9 @@ function formatPostedDate(value: Date | string): { iso: string; label: string } 
 	};
 }
 
-export const Route = createFileRoute("/change-log")({
+export const Route = createFileRoute("/changelog")({
 	head: () => ({
-		meta: [{ title: "Change-log — Doujin Cafe Indexer" }],
+		meta: [{ title: "Changelog — Doujin Cafe Indexer" }],
 	}),
 	validateSearch: fetchChangeLogInput,
 	loaderDeps: ({ search }) => ({
@@ -100,7 +100,7 @@ function RouteComponent() {
 				Skip to results
 			</a>
 			<SiteNav
-				current="change-log"
+				current="changelog"
 				isAdmin={isAdmin}
 				title={
 					<>
@@ -175,7 +175,7 @@ function Form() {
 	const queueSearchPreload = useAsyncDebouncer(
 		(searchValue: string) =>
 			router.preloadRoute({
-				to: "/change-log",
+				to: "/changelog",
 				search: {
 					search: searchValue || undefined,
 					searchType,
@@ -192,7 +192,7 @@ function Form() {
 	) => {
 		await queueSearchPreload.flush();
 		router.navigate({
-			to: "/change-log",
+			to: "/changelog",
 			search: {
 				search: searchValue || undefined,
 				searchType: currentType,
@@ -237,16 +237,16 @@ function Form() {
 					</SelectContent>
 				</Select>
 
-				<label htmlFor="change-log-search-input" className="sr-only">
-					Search change-log entries
+				<label htmlFor="changelog-search-input" className="sr-only">
+					Search changelog entries
 				</label>
 				<InputGroup className="order-3 col-span-full sm:order-2 sm:col-span-1">
 					<InputGroupInput
-						id="change-log-search-input"
+						id="changelog-search-input"
 						ref={inputRef}
 						type="search"
 						name="search"
-						placeholder="Search change-log..."
+						placeholder="Search changelog..."
 						defaultValue={search}
 						autoCorrect="off"
 						autoCapitalize="none"
@@ -336,7 +336,7 @@ function Results() {
 					</Button>
 				) : (
 					<span className="text-sm text-muted-foreground">
-						{entries.length === 0 ? "No change-log entries found" : "No more results"}
+						{entries.length === 0 ? "No changelog entries found" : "No more results"}
 					</span>
 				)}
 			</section>
@@ -372,61 +372,65 @@ function ChangeLogCard({
 					: "flex flex-col border p-2 not-last:border-b-0 first:rounded-t-md last:rounded-b-md"
 			}
 		>
-			<div className="flex flex-wrap items-center gap-1.5 pb-1.5">
-				<Badge variant={getActionBadgeVariant(item.action)} className="cursor-default">
-					{getChangeLogActionLabel(item.action)}
-				</Badge>
+			<div className="flex items-start justify-between gap-2 pb-1.5">
+				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+					<Badge variant={getActionBadgeVariant(item.action)} className="cursor-default">
+						{getChangeLogActionLabel(item.action)}
+					</Badge>
 
-				{item.circleName && (
-					<h2 className="font-medium">
-						{item.circle ? (
-							<Link
-								to="/"
-								search={{ search: item.circle.name, searchType: "circle" }}
-								className="underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
-							>
-								{item.circleName}
-							</Link>
-						) : (
-							item.circleName
-						)}
-					</h2>
-				)}
+					{item.circleName && (
+						<h2 className="font-medium">
+							{item.circle ? (
+								<Link
+									to="/"
+									search={{ search: item.circle.name, searchType: "circle" }}
+									className="underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
+								>
+									{item.circleName}
+								</Link>
+							) : (
+								item.circleName
+							)}
+						</h2>
+					)}
 
-				{posted.label && (
-					<time dateTime={posted.iso} className="text-xs text-muted-foreground">
-						{posted.label}
-					</time>
-				)}
+					{posted.label && (
+						<time dateTime={posted.iso} className="text-xs text-muted-foreground">
+							{posted.label}
+						</time>
+					)}
+				</div>
 
-				<div className="flex-1" />
-
-				{item.collectionLink && (
+				<div className="flex shrink-0 items-center gap-1.5">
+					{item.collectionLink && (
+						<Button
+							type="button"
+							size="sm"
+							variant="link"
+							nativeButton={false}
+							render={
+								<a
+									href={item.collectionLink}
+									target="_blank"
+									rel="noopener noreferrer"
+								/>
+							}
+						>
+							#collections
+						</Button>
+					)}
 					<Button
 						type="button"
 						size="sm"
 						variant="link"
 						nativeButton={false}
 						render={
-							<a
-								href={item.collectionLink}
-								target="_blank"
-								rel="noopener noreferrer"
-							/>
+							<a href={item.discordLink} target="_blank" rel="noopener noreferrer" />
 						}
 					>
-						#collections
+						Discord
 					</Button>
-				)}
-				<Button
-					type="button"
-					size="sm"
-					variant="link"
-					nativeButton={false}
-					render={<a href={item.discordLink} target="_blank" rel="noopener noreferrer" />}
-				>
-					Discord
-				</Button>
+				</div>
 			</div>
 
 			{item.releases.length > 0 && (

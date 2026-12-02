@@ -35,6 +35,9 @@ import type { SearchType } from "@/types/circle";
 
 export const Route = createFileRoute("/")({
 	validateSearch: fetchCirclesInput,
+	head: () => ({
+		meta: [{ title: "#collections | Doujin Cafe Indexer" }],
+	}),
 	loaderDeps: ({ search }) => ({
 		search: search.search,
 		searchType: search.searchType,
@@ -335,26 +338,31 @@ function CircleLine({
 					: "flex flex-col border p-2 not-last:border-b-0 first:rounded-t-md last:rounded-b-md"
 			}
 		>
-			<div className="flex flex-wrap items-center gap-1 pb-2">
-				<h2 className="font-medium">{name}</h2>
-				<StatusIndicator status={status} statusText={statusText} />
+			<div className="flex items-start justify-between gap-2 pb-2">
+				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+					<h2 className="font-medium">{name}</h2>
+					<StatusIndicator status={status} statusText={statusText} />
+				</div>
 
-				<div className="flex-1" />
-				{missingLink && (
-					<Button
-						type="button"
-						size="sm"
-						variant="link"
-						nativeButton={false}
-						render={<a href={missingLink} target="_blank" rel="noopener noreferrer" />}
-					>
-						Missing
+				<div className="flex shrink-0 items-center gap-1">
+					{missingLink && (
+						<Button
+							type="button"
+							size="sm"
+							variant="link"
+							nativeButton={false}
+							render={
+								<a href={missingLink} target="_blank" rel="noopener noreferrer" />
+							}
+						>
+							Missing
+						</Button>
+					)}
+					<Button type="button" size="sm" variant="outline" onClick={copyAllLinks}>
+						<LucideCopy className="size-3" />
+						Copy Links
 					</Button>
-				)}
-				<Button type="button" size="sm" variant="outline" onClick={copyAllLinks}>
-					<LucideCopy className="size-3" />
-					Copy Links
-				</Button>
+				</div>
 			</div>
 			<ul className="space-y-3 text-xs text-muted-foreground sm:space-y-0 sm:text-sm">
 				{releases.map((release) => (

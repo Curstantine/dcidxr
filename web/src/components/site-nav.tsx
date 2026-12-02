@@ -8,7 +8,7 @@ import { Button } from "@/components/button";
 
 import { cn } from "@/utils/index";
 
-type SiteNavCurrent = "index" | "missing" | "upload" | "ost" | "misc" | "change-log" | "users";
+type SiteNavCurrent = "index" | "missing" | "upload" | "ost" | "misc" | "changelog" | "users";
 
 type SiteNavProps = {
 	current: SiteNavCurrent;
@@ -18,7 +18,7 @@ type SiteNavProps = {
 
 type NavItem = {
 	key: SiteNavCurrent;
-	to: "/" | "/missing" | "/upload" | "/ost" | "/misc" | "/change-log" | "/users";
+	to: "/" | "/missing" | "/upload" | "/ost" | "/misc" | "/changelog" | "/users";
 	label: string;
 };
 
@@ -28,7 +28,7 @@ const BASE_NAV_ITEMS: readonly NavItem[] = [
 	{ key: "upload", to: "/upload", label: "Upload" },
 	{ key: "ost", to: "/ost", label: "OST" },
 	{ key: "misc", to: "/misc", label: "Misc" },
-	{ key: "change-log", to: "/change-log", label: "Change-log" },
+	{ key: "changelog", to: "/changelog", label: "Changelog" },
 ];
 
 export function SiteNav({ current, title, isAdmin }: SiteNavProps) {

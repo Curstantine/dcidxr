@@ -41,7 +41,7 @@ import type { MissingFormat, MissingFormatFilter, MissingSearchType } from "@/ty
 
 export const Route = createFileRoute("/missing")({
 	head: () => ({
-		meta: [{ title: "Missing discography — Doujin Cafe Indexer" }],
+		meta: [{ title: "#missing-discog | Doujin Cafe Indexer" }],
 	}),
 	validateSearch: fetchMissingInput,
 	loaderDeps: ({ search }) => ({
@@ -490,45 +490,49 @@ function MissingDiscographyCard({
 					: "flex flex-col border p-2 not-last:border-b-0 first:rounded-t-md last:rounded-b-md"
 			}
 		>
-			<div className="flex flex-wrap items-center gap-1 pb-2">
-				<h2 className="font-medium">
-					{item.circle ? (
-						<Link
-							to="/"
-							search={{ search: item.circle.name, searchType: "circle" }}
-							className="underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
+			<div className="flex items-start justify-between gap-2 pb-2">
+				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+					<h2 className="font-medium">
+						{item.circle ? (
+							<Link
+								to="/"
+								search={{ search: item.circle.name, searchType: "circle" }}
+								className="underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
+							>
+								{item.circleName}
+							</Link>
+						) : (
+							item.circleName
+						)}
+					</h2>
+					{sections.map((section) => (
+						<Badge
+							key={`${section.format}::${section.formatLabel}`}
+							variant={getFormatBadgeVariant(section.format)}
+							className="ml-1 cursor-default"
 						>
-							{item.circleName}
-						</Link>
-					) : (
-						item.circleName
-					)}
-				</h2>
-				{sections.map((section) => (
-					<Badge
-						key={`${section.format}::${section.formatLabel}`}
-						variant={getFormatBadgeVariant(section.format)}
-						className="ml-1 cursor-default"
+							{section.formatLabel} ({section.items.length})
+						</Badge>
+					))}
+				</div>
+
+				<div className="flex shrink-0 items-center gap-1">
+					<Button
+						type="button"
+						size="sm"
+						variant="link"
+						nativeButton={false}
+						render={
+							<a href={item.discordLink} target="_blank" rel="noopener noreferrer" />
+						}
 					>
-						{section.formatLabel} ({section.items.length})
-					</Badge>
-				))}
-
-				<div className="flex-1" />
-
-				<Button
-					type="button"
-					size="sm"
-					variant="link"
-					nativeButton={false}
-					render={<a href={item.discordLink} target="_blank" rel="noopener noreferrer" />}
-				>
-					Discord
-				</Button>
-				<Button type="button" size="sm" variant="outline" onClick={copyMissingList}>
-					<LucideCopy className="size-3" />
-					Copy
-				</Button>
+						Discord
+					</Button>
+					<Button type="button" size="sm" variant="outline" onClick={copyMissingList}>
+						<LucideCopy className="size-3" />
+						Copy
+					</Button>
+				</div>
 			</div>
 
 			{sections.length > 0 && (

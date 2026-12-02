@@ -200,14 +200,14 @@ function RouteComponent() {
 					</p>
 				</section>
 
-				<section aria-labelledby="change-log-guide" className="space-y-2">
-					<h2 id="change-log-guide" className="font-medium">
-						Change-log
+				<section aria-labelledby="changelog-guide" className="space-y-2">
+					<h2 id="changelog-guide" className="font-medium">
+						Changelog
 					</h2>
 					<p className="text-muted-foreground">
 						The{" "}
-						<Link to="/change-log" className="underline underline-offset-4">
-							Change-log
+						<Link to="/changelog" className="underline underline-offset-4">
+							Changelog
 						</Link>{" "}
 						page indexes updates made to{" "}
 						<code className="rounded bg-accent px-1 py-0.5 text-foreground">

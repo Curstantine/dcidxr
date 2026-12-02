@@ -50,6 +50,45 @@ function formatPostedDate(value: Date | string): { iso: string; label: string } 
 	};
 }
 
+function escapeRegExp(value: string): string {
+	return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function stripBracketedToken(text: string, token: string): string {
+	const escaped = escapeRegExp(token.trim());
+	if (!escaped) return text;
+	return text.replace(
+		new RegExp(
+			`(?:\\[\\s*${escaped}\\s*\\]|\\(\\s*${escaped}\\s*\\)|\\{\\s*${escaped}\\s*\\})`,
+			"gi",
+		),
+		" ",
+	);
+}
+
+function formatDisplayTitle(item: FetchSharingShape["releases"][number]): string {
+	let result = item.title;
+
+	if (item.event) {
+		result = stripBracketedToken(result, item.event);
+	}
+	if (item.catalog) {
+		result = stripBracketedToken(result, item.catalog);
+	}
+	if (item.format) {
+		result = stripBracketedToken(result, item.format);
+	}
+	if (item.formatKind !== "other") {
+		const kindLabel = getShareFormatLabel(item.formatKind);
+		if (kindLabel) {
+			result = stripBracketedToken(result, kindLabel);
+		}
+	}
+
+	const cleaned = result.replace(/\s+/g, " ").trim();
+	return cleaned || item.title;
+}
+
 const META_KEY_BY_CHANNEL: Record<ShareChannel, ChannelMetaKey> = {
 	misc: "last_misc_indexed",
 	ost: "last_ost_indexed",
@@ -357,54 +396,70 @@ function SharedReleaseCard({
 					: "flex flex-col border p-2 not-last:border-b-0 first:rounded-t-md last:rounded-b-md"
 			}
 		>
-			<div className="flex flex-wrap items-center gap-1.5 pb-1.5">
-				<h2 className="font-medium">{item.title}</h2>
-				{item.event && (
-					<Badge variant="outline" className="cursor-default">
-						{item.event}
-					</Badge>
-				)}
-				{item.format && (
-					<Badge
-						variant={item.formatKind === "lossless" ? "secondary" : "outline"}
-						className="cursor-default"
-					>
-						{item.format}
-					</Badge>
-				)}
-				{!item.format && item.formatKind !== "other" && (
-					<Badge
-						variant={item.formatKind === "lossless" ? "secondary" : "outline"}
-						className="cursor-default"
-					>
-						{getShareFormatLabel(item.formatKind)}
-					</Badge>
-				)}
-				{item.catalog && (
-					<span className="font-mono text-xs text-muted-foreground">{item.catalog}</span>
-				)}
+			<div className="flex items-start justify-between gap-2 pb-1.5">
+				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+					<h2 className="font-medium">{formatDisplayTitle(item)}</h2>
+					{item.event && (
+						<Badge variant="outline" className="cursor-default">
+							{item.event}
+						</Badge>
+					)}
+					{item.format && (
+						<Badge
+							variant={item.formatKind === "lossless" ? "secondary" : "outline"}
+							className="cursor-default"
+						>
+							{item.format}
+						</Badge>
+					)}
+					{!item.format && item.formatKind !== "other" && (
+						<Badge
+							variant={item.formatKind === "lossless" ? "secondary" : "outline"}
+							className="cursor-default"
+						>
+							{getShareFormatLabel(item.formatKind)}
+						</Badge>
+					)}
+					{item.catalog && (
+						<span className="font-mono text-xs text-muted-foreground">
+							{item.catalog}
+						</span>
+					)}
+				</div>
 
-				<div className="flex-1" />
-
-				<Button
-					type="button"
-					size="sm"
-					variant="link"
-					nativeButton={false}
-					render={<a href={item.discordLink} target="_blank" rel="noopener noreferrer" />}
-				>
-					Discord
-				</Button>
-				<Button type="button" size="sm" variant="outline" onClick={copyAllLinks}>
-					<LucideCopy className="size-3" />
-					Copy Links
-				</Button>
+				<div className="flex shrink-0 items-center gap-1.5">
+					<Button
+						type="button"
+						size="sm"
+						variant="link"
+						nativeButton={false}
+						render={
+							<a href={item.discordLink} target="_blank" rel="noopener noreferrer" />
+						}
+					>
+						Discord
+					</Button>
+					<Button type="button" size="sm" variant="outline" onClick={copyAllLinks}>
+						<LucideCopy className="size-3" />
+						Copy Links
+					</Button>
+				</div>
 			</div>
 
-			<div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2 text-xs text-muted-foreground">
+			<div className="flex flex-wrap items-center gap-x-1 gap-y-1 pb-2 text-xs text-muted-foreground">
 				{posted.label && <time dateTime={posted.iso}>{posted.label}</time>}
-				{item.authorName && <span>by {item.authorName}</span>}
-				{item.genre && <span>Genre: {item.genre}</span>}
+				{item.authorName && (
+					<>
+						<span>•</span>
+						<span>by {item.authorName}</span>
+					</>
+				)}
+				{item.genre && (
+					<>
+						<span>•</span>
+						<span>Genre: {item.genre}</span>
+					</>
+				)}
 			</div>
 
 			<ul className="space-y-1 text-xs sm:text-sm">
