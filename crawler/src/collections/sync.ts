@@ -23,7 +23,8 @@ type ExistingCircleRow = {
 	megaLinks: string[];
 	status: typeof collectionCircle.$inferSelect.status;
 	statusText: string;
-	missingLink: string | null;
+	messageId: string | null;
+	missingMessageId: string | null;
 };
 
 function arraysEqual(a: string[], b: string[]): boolean {
@@ -57,7 +58,8 @@ export async function sync(inputArg?: string): Promise<void> {
 					megaLinks: collectionCircle.megaLinks,
 					status: collectionCircle.status,
 					statusText: collectionCircle.statusText,
-					missingLink: collectionCircle.missingLink,
+					messageId: collectionCircle.messageId,
+					missingMessageId: collectionCircle.missingMessageId,
 				})
 				.from(collectionCircle)
 				.where(inArray(collectionCircle.name, chunk));
@@ -80,7 +82,8 @@ export async function sync(inputArg?: string): Promise<void> {
 				megaLinks: collectionCircle.megaLinks,
 				status: collectionCircle.status,
 				statusText: collectionCircle.statusText,
-				missingLink: collectionCircle.missingLink,
+				messageId: collectionCircle.messageId,
+				missingMessageId: collectionCircle.missingMessageId,
 			});
 
 			for (const row of inserted) {
@@ -229,7 +232,8 @@ export async function sync(inputArg?: string): Promise<void> {
 					const metaChanged =
 						currentCircle.status !== nextMeta.status ||
 						currentCircle.statusText !== nextMeta.statusText ||
-						currentCircle.missingLink !== nextMeta.missingLink ||
+						currentCircle.messageId !== nextMeta.messageId ||
+						currentCircle.missingMessageId !== nextMeta.missingMessageId ||
 						!arraysEqual(currentCircle.megaLinks, nextMeta.megaLinks ?? []);
 
 					if (metaChanged) {
@@ -242,7 +246,8 @@ export async function sync(inputArg?: string): Promise<void> {
 							megaLinks: nextMeta.megaLinks,
 							status: nextMeta.status,
 							statusText: nextMeta.statusText,
-							missingLink: nextMeta.missingLink,
+							messageId: nextMeta.messageId,
+							missingMessageId: nextMeta.missingMessageId,
 							searchVector,
 						})
 						.where(eq(collectionCircle.id, id));
@@ -282,7 +287,8 @@ const fetchGroupToCircleInsert = (x: FetchGroup): typeof collectionCircle.$infer
 		name: x.circle,
 		megaLinks: x.links,
 		status,
-		missingLink: x.missingLink ?? null,
+		messageId: x.messageId ?? null,
+		missingMessageId: x.missingMessageId ?? null,
 		statusText: buildStatusText(x, status),
 	};
 };
@@ -301,7 +307,8 @@ const normalizeCircle = (c: FetchGroup): FetchGroup => {
 		...c,
 		circle: circleName,
 		links,
-		missingLink: normalizeString(c.missingLink),
+		messageId: normalizeString(c.messageId),
+		missingMessageId: normalizeString(c.missingMessageId),
 		status: normalizeString(c.status),
 		statusMeta: normalizeString(c.statusMeta),
 		releases,

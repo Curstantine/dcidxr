@@ -16,7 +16,6 @@ import type { MissingDiscographyEntry, MissingTransformOutputPayload } from "../
 const SYNC_CONCURRENCY = 5;
 const CHUNK_SIZE = 1000;
 const TX_CHUNK_SIZE = 25;
-const DISCORD_MESSAGE_ID_REGEX = /\/channels\/\d+\/\d+\/(\d+)/;
 
 function buildReleasesSignature(
 	releases: Array<{ format: string; formatLabel: string; content: string; position: number }>,
@@ -45,7 +44,7 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 			.select({
 				id: collectionCircle.id,
 				name: collectionCircle.name,
-				missingLink: collectionCircle.missingLink,
+				missingMessageId: collectionCircle.missingMessageId,
 			})
 			.from(collectionCircle);
 
@@ -54,11 +53,8 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 
 		for (const c of existingCircles) {
 			circleIdByLowerName.set(c.name.trim().toLowerCase(), c.id);
-			if (c.missingLink) {
-				const match = c.missingLink.match(DISCORD_MESSAGE_ID_REGEX);
-				if (match?.[1]) {
-					circleIdByMessageId.set(match[1], c.id);
-				}
+			if (c.missingMessageId) {
+				circleIdByMessageId.set(c.missingMessageId, c.id);
 			}
 		}
 

@@ -62,13 +62,15 @@ export const collectionCircle = pgTable(
 			.default(sql`ARRAY[]::text[]`),
 		status: circleStatusEnum("status").notNull().default("incomplete"),
 		statusText: text("status_text").notNull().default("Missing releases"),
-		missingLink: text("missing_link"),
+		messageId: text("message_id"),
+		missingMessageId: text("missing_message_id"),
 		searchVector: tsvector("search_vector")
 			.notNull()
 			.default(sql`''::tsvector`),
 	},
 	(table) => [
 		index("collection_circles_name_idx").on(table.name),
+		index("collection_circles_message_id_idx").on(table.messageId),
 		index("collection_circles_search_vector_idx").using("gin", table.searchVector),
 	],
 );

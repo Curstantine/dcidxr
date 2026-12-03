@@ -7,7 +7,7 @@ import type {
 } from "../utils/types.ts";
 
 const MEGA_LINK_REGEX = /https?:\/\/(?:www\.)?mega\.(?:nz|co\.nz)\/[^\s)>]+/gi;
-const URL_REGEX = /https?:\/\/[^\s)>]+/gi;
+const DISCORD_MESSAGE_ID_REGEX = /\/channels\/\d+\/\d+\/(\d+)/;
 const CIRCLE_REGEX = /^\s*\*\*(.+?)\*\*(?:\s+.*)?$/;
 const STATUS_LINE_REGEX = /^\s*Stat(?:us|s)(?:\s*\([^)]*\))?\s*:\s*(.+)$/i;
 const MISSING_LINE_REGEX = /^\s*Missing(?:\s*\([^)]*\))?\s*:/i;
@@ -16,7 +16,8 @@ const TRAILING_DATE_REGEX = /-\s*(\d{1,2}\/\d{1,2}\/\d{2,4})\s*$/;
 
 type MutableGroup = {
 	links: Set<string>;
-	missingLink: string | null;
+	messageId: string | null;
+	missingMessageId: string | null;
 	status: string | null;
 	statusMeta: string | null;
 };
@@ -92,7 +93,8 @@ function getOrCreateGroup(groups: Map<string, MutableGroup>, circle: string): Mu
 
 	const created: MutableGroup = {
 		links: new Set<string>(),
-		missingLink: null,
+		messageId: null,
+		missingMessageId: null,
 		status: null,
 		statusMeta: null,
 	};
@@ -105,6 +107,10 @@ function collectGroups(messages: DiscordMessage[]): GroupBase[] {
 	const groups = new Map<string, MutableGroup>();
 
 	for (const message of messages) {
+		const messageId =
+			typeof message.id === "string" && message.id.trim().length > 0
+				? message.id.trim()
+				: null;
 		const content = typeof message.content === "string" ? message.content : "";
 		if (!content) {
 			continue;
@@ -120,7 +126,10 @@ function collectGroups(messages: DiscordMessage[]): GroupBase[] {
 				currentCircle = normalized.length > 0 && normalized !== " " ? normalized : null;
 
 				if (currentCircle) {
-					getOrCreateGroup(groups, currentCircle);
+					const created = getOrCreateGroup(groups, currentCircle);
+					if (created.messageId === null && messageId !== null) {
+						created.messageId = messageId;
+					}
 				}
 			}
 
@@ -129,6 +138,9 @@ function collectGroups(messages: DiscordMessage[]): GroupBase[] {
 			}
 
 			const group = getOrCreateGroup(groups, currentCircle);
+			if (group.messageId === null && messageId !== null) {
+				group.messageId = messageId;
+			}
 
 			const parsedStatus = parseStatusLine(line);
 			if (parsedStatus) {
@@ -145,8 +157,8 @@ function collectGroups(messages: DiscordMessage[]): GroupBase[] {
 				group.links.add(match[0]);
 			}
 
-			if (MISSING_LINE_REGEX.test(line) && group.missingLink === null) {
-				group.missingLink = line.match(URL_REGEX)?.at(0) ?? null;
+			if (MISSING_LINE_REGEX.test(line) && group.missingMessageId === null) {
+				group.missingMessageId = line.match(DISCORD_MESSAGE_ID_REGEX)?.[1] ?? null;
 			}
 		}
 	}
@@ -155,7 +167,8 @@ function collectGroups(messages: DiscordMessage[]): GroupBase[] {
 		.map(([circle, group]) => ({
 			circle,
 			links: [...group.links],
-			missingLink: group.missingLink,
+			messageId: group.messageId,
+			missingMessageId: group.missingMessageId,
 			status: group.status,
 			statusMeta: group.statusMeta,
 		}))

@@ -1,7 +1,7 @@
 import { useAsyncDebouncer } from "@tanstack/react-pacer";
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { LucideCopy, LucideMusic2 } from "lucide-react";
+import { LucideCopy, LucideMusic2, LucideX } from "lucide-react";
 import { type SubmitEvent, Suspense, useRef } from "react";
 
 import { requireSession } from "@/auth/func";
@@ -23,7 +23,6 @@ import { COLLECTIONS_META_KEYS, serverMetaQueryOptions } from "@/queries/meta";
 
 import { copyToClipboard } from "@/utils/clipboard";
 import { SEARCH_TYPE_ITEMS } from "@/utils/grammar";
-import { parseDiscordMessageLink } from "@/utils/links";
 
 import type { SearchType } from "@/types/circle";
 
@@ -36,6 +35,7 @@ export const Route = createFileRoute("/")({
 		search: search.search,
 		searchType: search.searchType,
 		includeTracks: search.includeTracks,
+		messageId: search.messageId,
 	}),
 	loader: async ({ context, deps }) => {
 		context.queryClient.query(serverMetaQueryOptions(COLLECTIONS_META_KEYS)).catch(noop);
@@ -45,6 +45,7 @@ export const Route = createFileRoute("/")({
 					search: deps.search,
 					searchType: deps.searchType,
 					includeTracks: deps.includeTracks,
+					messageId: deps.messageId,
 				}),
 			)
 			.catch(noop);
@@ -167,20 +168,65 @@ function Form() {
 					Search
 				</button>
 			</form>
+			<MessageFilterBanner />
 		</search>
 	);
 }
 
-function Results() {
-	const { search, searchType, includeTracks } = Route.useSearch({
-		select: ({ search, searchType, includeTracks }) => ({
+function MessageFilterBanner() {
+	const router = useRouter();
+	const { search, searchType, includeTracks, messageId } = Route.useSearch({
+		select: ({ search, searchType, includeTracks, messageId }) => ({
 			search,
 			searchType,
 			includeTracks,
+			messageId,
+		}),
+	});
+
+	if (!messageId) return null;
+
+	return (
+		<div className="mt-2 flex items-center justify-between rounded-md border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
+			<span>
+				Filtered to Discord message{" "}
+				<code className="rounded bg-accent px-1 py-0.5 text-foreground">{messageId}</code>
+			</span>
+			<Button
+				type="button"
+				size="xs"
+				variant="ghost"
+				onClick={() =>
+					router.navigate({
+						to: "/",
+						search: {
+							search,
+							searchType,
+							includeTracks,
+							messageId: undefined,
+							cursor: undefined,
+						},
+					})
+				}
+			>
+				<LucideX className="size-3" aria-hidden="true" />
+				Clear filter
+			</Button>
+		</div>
+	);
+}
+
+function Results() {
+	const { search, searchType, includeTracks, messageId } = Route.useSearch({
+		select: ({ search, searchType, includeTracks, messageId }) => ({
+			search,
+			searchType,
+			includeTracks,
+			messageId,
 		}),
 	});
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
-		circlesInfiniteQueryOptions({ search, searchType, includeTracks }),
+		circlesInfiniteQueryOptions({ search, searchType, includeTracks, messageId }),
 	);
 
 	const circles = data.pages.flatMap((p) => p.circles);
@@ -200,7 +246,8 @@ function Results() {
 					status={circle.status}
 					statusText={circle.statusText}
 					megaLinks={circle.megaLinks}
-					missingLink={circle.missingLink}
+					messageId={circle.messageId}
+					missingMessageId={circle.missingMessageId}
 					releases={circle.releases}
 					deferred={index >= 6}
 				/>
@@ -215,11 +262,9 @@ function CircleLine({
 	statusText,
 	releases,
 	megaLinks,
-	missingLink,
+	missingMessageId,
 	deferred,
 }: FetchCirclesShape["circles"][number] & { deferred?: boolean }) {
-	const parsedMissingLink = missingLink ? parseDiscordMessageLink(missingLink) : null;
-
 	return (
 		<ResultListItem deferred={deferred}>
 			<div className="flex items-start justify-between gap-2 pb-2">
@@ -229,26 +274,13 @@ function CircleLine({
 				</div>
 
 				<div className="flex shrink-0 items-center gap-1">
-					{missingLink && (
+					{missingMessageId && (
 						<Button
 							type="button"
 							size="sm"
 							variant="link"
 							nativeButton={false}
-							render={
-								parsedMissingLink?.page === "/missing" ? (
-									<Link
-										to="/missing"
-										search={{ messageId: parsedMissingLink.messageId }}
-									/>
-								) : (
-									<a
-										href={missingLink}
-										target="_blank"
-										rel="noopener noreferrer"
-									/>
-								)
-							}
+							render={<Link to="/missing" search={{ messageId: missingMessageId }} />}
 						>
 							Missing
 						</Button>

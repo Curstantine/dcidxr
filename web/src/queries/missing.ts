@@ -99,7 +99,7 @@ export const fetchMissing = createServerFn({ method: "GET" })
 			where: Object.keys(clause.where ?? {}).length > 0 ? clause.where : undefined,
 			with: {
 				circle: {
-					columns: { id: true, name: true },
+					columns: { id: true, name: true, messageId: true },
 				},
 				releases: {
 					columns: {

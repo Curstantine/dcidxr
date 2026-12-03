@@ -15,7 +15,8 @@ export type ChangeLogAction = (typeof changeLogActionEnum.enumValues)[number];
 export type GroupBase = {
 	circle: string;
 	links: string[];
-	missingLink: string | null;
+	messageId: string | null;
+	missingMessageId: string | null;
 	status: string | null;
 	statusMeta: string | null;
 };
