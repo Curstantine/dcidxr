@@ -6,7 +6,7 @@ A monorepo for indexing and browsing doujin music collections, missing releases,
 
 - **[db](./db)** - Shared Drizzle ORM PostgreSQL schema and relations
 - **[web](./web)** - TanStack Start web app for browsing and searching the indexed data
-- **[crawler](./crawler)** - CLI data pipeline for transforming, fetching MEGA metadata, and syncing to PostgreSQL
+- **[crawler](./crawler)** - CLI data pipeline for transforming, fetching MEGA metadata, optimizing/uploading sharing images to Cloudflare R2, and syncing to PostgreSQL
 - **megajs** - Internal MEGA.nz client library (workspace package)
 
 ## Prerequisites
@@ -14,6 +14,7 @@ A monorepo for indexing and browsing doujin music collections, missing releases,
 - Node.js (see [`.node-version`](./.node-version) for required version)
 - pnpm `12.26.0+` (via Corepack)
 - PostgreSQL database
+- Cloudflare R2 bucket (optional, for sharing channel cover images)
 
 ## Getting Started
 

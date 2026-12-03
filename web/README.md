@@ -20,6 +20,7 @@ Copy [`.env.example`](./.env.example) to `.env.local` and fill in the required v
 - `DISCORD_ROLE_IDS` - Semicolon-separated list of allowed Discord role IDs
 - `VITE_SOURCE_URL` - Source repository URL shown in the UI
 - `ADMIN_USERS` - Optional semicolon-separated `email;password` pairs used by `pnpm seed:users`
+- `R2_PUBLIC_URL` - Optional public Cloudflare R2 URL (custom domain or `r2.dev` URL) prepended to sharing channel cover image keys (when omitted, cover images are disabled)
 
 ## Getting Started
 

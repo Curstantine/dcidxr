@@ -19,12 +19,12 @@ The crawler supports multiple channel groups:
 
 ## Environment Variables
 
-Create `.env.local` or `.env` in the `crawler` directory (loaded via `dotenv` in `src/utils/prelude.ts`):
+Copy [`.env.example`](./.env.example) to `.env.local` (or `.env`) in the `crawler` directory (loaded via `dotenv` in `src/utils/prelude.ts`):
 
 ```env
 DATABASE_URL=postgresql://user:password@localhost:5432/dcidxr
 
-# Cloudflare R2 (required for download-images / upload-images)
+# Cloudflare R2 (required for upload-images / images, and for `all` to include image steps)
 R2_ACCOUNT_ID=your-cloudflare-account-id
 R2_ACCESS_KEY_ID=your-r2-access-key-id
 R2_SECRET_ACCESS_KEY=your-r2-secret-access-key
@@ -38,7 +38,7 @@ R2_BUCKET_NAME=your-r2-bucket-name
 ### Variables
 
 - `DATABASE_URL` - PostgreSQL connection string used by `sync` commands (via `@neondatabase/serverless`)
-- `R2_ACCOUNT_ID` (or `R2_ENDPOINT`) - Cloudflare account ID or explicit S3 endpoint URL for R2
+- `R2_ACCOUNT_ID` (or `R2_ENDPOINT`) - Cloudflare account ID or explicit S3 endpoint URL for R2 (required for `upload-images` / `images`; `download-images` itself does not require R2 credentials)
 - `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` - Cloudflare R2 S3 API credentials
 - `R2_BUCKET_NAME` - Target Cloudflare R2 bucket name
 - `IMAGE_DOWNLOAD_CONCURRENCY` / `IMAGE_UPLOAD_CONCURRENCY` - Optional concurrency overrides (defaults: `8` / `16`)
@@ -55,23 +55,23 @@ pnpm install
 
 ```bash
 # Transform raw collections messages
-pnpm --filter crawler transform
+pnpm --filter crawler transform:collections
 
 # Fetch release metadata from MEGA
-pnpm --filter crawler fetch
+pnpm --filter crawler fetch:collections
 
 # Sync to database
-pnpm --filter crawler sync
+pnpm --filter crawler sync:collections
 ```
 
 ## Available Commands
 
 ### Package Scripts
 
-- `pnpm all` - Run the full pipeline across all channels (`collections` transform/fetch/sync, then `missing`, `misc`, `ost`, `upload`, and `change-log` transform/sync)
-- `pnpm transform [inputPath] [outputPath]` - Run `collections transform`
-- `pnpm fetch [inputPath] [outputPath]` - Run `collections fetch`
-- `pnpm sync [inputPath]` - Run `collections sync`
+- `pnpm all` - Run the full pipeline across all channels (`collections` transform/fetch/sync, `missing`, `misc`, `ost`, `upload`, and `change-log`; includes sharing image download/upload when R2 env vars are configured)
+- `pnpm transform:collections [inputPath] [outputPath]` - Run `collections transform`
+- `pnpm fetch:collections [inputPath] [outputPath]` - Run `collections fetch`
+- `pnpm sync:collections [inputPath]` - Run `collections sync`
 - `pnpm transform:missing [inputPath] [outputPath]` / `pnpm sync:missing [inputPath]`
 - `pnpm transform:misc [inputPath] [outputPath]` / `pnpm download-images:misc` / `pnpm upload-images:misc` / `pnpm images:misc` / `pnpm sync:misc [inputPath]`
 - `pnpm transform:ost [inputPath] [outputPath]` / `pnpm download-images:ost` / `pnpm upload-images:ost` / `pnpm images:ost` / `pnpm sync:ost [inputPath]`
@@ -111,14 +111,15 @@ src/
 ├── change-log/           # Changelog transform & sync
 ├── collections/          # Collections transform, MEGA fetch & sync
 ├── missing/              # Missing discographies/releases transform & sync
-├── sharing/              # Shared releases (misc, ost, upload) transform & sync
+├── sharing/              # Shared releases (misc, ost, upload) transform, image download/upload & sync
 ├── types/                # Local ambient type declarations
-└── utils/                # DB pooling, romaji search vectors, Discord/string/file helpers
+└── utils/                # DB pooling, R2 client, romaji search vectors, Discord/string/file helpers
 ```
 
 ## Notes
 
 - Uses Node.js `--experimental-strip-types` to run TypeScript directly without a build step
+- Sharing channel images are optimized to WebP with `sharp` and uploaded to Cloudflare R2
 - MEGA operations are handled by the `megajs` workspace package
 - Database schema and relations are defined in the [`db`](../db) workspace package
 - Search vectors are generated using `kuroshiro-enhance` + `kuroshiro-analyzer-kuromoji` for romaji indexing
