@@ -25,7 +25,11 @@ export const auth = betterAuth({
 			enabled: true,
 			clientId: env.DISCORD_ID,
 			clientSecret: env.DISCORD_SECRET,
-			scope: ["identify", "email", "guilds.members.read"],
+			scope: ["identify", "guilds.members.read"],
+			mapProfileToUser: (profile) => ({
+				email: `${profile.username}@discord.auth.invalid`,
+				emailVerified: false,
+			}),
 		},
 	},
 	hooks: {
