@@ -5,7 +5,6 @@
 	"scripts": {
 		"dev": "vite dev --port 3000",
 		"build": "vite build",
-		"start": "node .output/server/index.mjs",
 		"deploy": "pnpm run build && wrangler deploy",
 		"preview": "pnpm run build && wrangler dev",
 		"cf-typegen": "wrangler types",
@@ -21,7 +20,6 @@
 	},
 	"dependencies": {
 		"@base-ui/react": "^1.9.0",
-		"@better-auth/drizzle-adapter": "^1.7.27",
 		"@fontsource-variable/ibm-plex-sans": "^5.3.0",
 		"@jabascript/core": "^0.6.0",
 		"@t3-oss/env-core": "^0.13.11",
@@ -35,8 +33,6 @@
 		"@tanstack/react-router-devtools": "latest",
 		"@tanstack/react-router-ssr-query": "latest",
 		"@tanstack/react-start": "latest",
-		"@tanstack/router-plugin": "^1.169.0",
-		"@vercel/analytics": "^2.0.1",
 		"better-auth": "^1.7.27",
 		"class-variance-authority": "^0.7.1",
 		"clsx": "^2.1.1",
@@ -67,7 +63,6 @@
 		"@vitejs/plugin-react": "^6.3.0",
 		"babel-plugin-react-compiler": "^1.0.0",
 		"dotenv": "^18.0.10",
-		"nitro": "3.0.261103-rc",
 		"oxfmt": "^0.81.0",
 		"oxlint": "^1.96.0",
 		"tsx": "^4.23.15",

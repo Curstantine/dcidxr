@@ -1,5 +1,4 @@
 import { createRootRouteWithContext, HeadContent, Scripts } from "@tanstack/react-router";
-import { Analytics } from "@vercel/analytics/react";
 import React, { Suspense } from "react";
 
 import { NotFound } from "@/components/not-found";
@@ -70,7 +69,6 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 				</Suspense>
 				<Scripts />
 				<Toaster />
-				{import.meta.env.PROD && <Analytics />}
 			</body>
 		</html>
 	);

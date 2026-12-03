@@ -5,7 +5,6 @@
 	"scripts": {
 		"build:web": "pnpm run --filter web build",
 		"start:crawler": "pnpm run --filter crawler start",
-		"start:web": "pnpm run --filter web start",
 		"db:generate": "pnpm run --filter db db:generate",
 		"db:migrate": "pnpm run --filter db db:migrate",
 		"db:push": "pnpm run --filter db db:push",
