@@ -2,7 +2,7 @@
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "dcidxr-web",
 	"main": "@tanstack/react-start/server-entry",
-	"compatibility_date": "2026-12-03",
+	"compatibility_date": "2026-11-30",
 	"placement": {
 		"mode": "smart",
 	},

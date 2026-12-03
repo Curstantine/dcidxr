@@ -12,6 +12,8 @@
 
 	--font-sans: "IBM Plex Sans Variable", "IBM Plex Sans JP", system-ui, sans-serif;
 	--font-mono: "IBM Plex Mono", "JetBrains Mono", monospace;
+
+	--breakpoint-xs: 340px;
 }
 
 @theme inline {

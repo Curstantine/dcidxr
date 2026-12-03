@@ -87,11 +87,11 @@ export function StatusAnnouncementTrigger() {
 				type="button"
 				size="sm"
 				variant="ghost"
+				aria-label="Announcement"
+				title="Announcement"
 				onClick={() => setOpen(true)}
-				className="gap-1.5 text-xs text-muted-foreground hover:text-foreground"
 			>
 				<LucideMegaphone className="size-3.5" aria-hidden="true" />
-				<span>Announcement</span>
 			</Button>
 
 			<StatusAnnouncementDialog open={open} onClose={() => setOpen(false)} />

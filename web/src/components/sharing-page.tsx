@@ -6,13 +6,13 @@ import { type SubmitEvent, Suspense, useRef, useState } from "react";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
-import { CoverToggle } from "@/components/cover-toggle";
 import { DownloadHostIcon } from "@/components/download-host-icon";
 import { FilterSelect } from "@/components/filter-select";
 import { ImageLightbox } from "@/components/image-lightbox";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
 import { SearchInput } from "@/components/search-input";
+import { Toggle } from "@/components/toggle";
 
 import { META_KEY_BY_CHANNEL, serverMetaQueryOptions } from "@/queries/meta";
 import { type FetchSharingShape, sharingInfiniteQueryOptions } from "@/queries/sharing";
@@ -116,13 +116,14 @@ export function SharingPage({ channel, isAdmin, search, searchType, format }: Sh
 				</>
 			}
 			footer={<ServerMetaFooter keys={META_KEY_BY_CHANNEL[channel]} />}
-			footerActions={<CoverToggle checked={showCovers} onCheckedChange={setShowCovers} />}
 		>
 			<SharingForm
 				channel={channel}
 				search={search}
 				searchType={searchType}
 				format={format}
+				showCovers={showCovers}
+				onShowCoversChange={setShowCovers}
 			/>
 
 			<Suspense fallback={<span>Loading...</span>}>
@@ -143,11 +144,15 @@ function SharingForm({
 	search,
 	searchType,
 	format,
+	showCovers,
+	onShowCoversChange,
 }: {
 	channel: ShareChannel;
 	search?: string;
 	searchType: ShareSearchType;
 	format: ShareFormatFilter;
+	showCovers: boolean;
+	onShowCoversChange: (next: boolean) => void;
 }) {
 	const router = useRouter();
 	const inputRef = useRef<HTMLInputElement>(null);
@@ -189,10 +194,10 @@ function SharingForm({
 	};
 
 	return (
-		<search className="sticky top-18 z-50 bg-background">
+		<search className="sticky top-18 z-50 bg-background pt-1">
 			<form
 				onSubmit={handleSubmit}
-				className="grid h-18 grid-cols-[1fr_8.5rem] items-center gap-x-2 sm:h-10 sm:grid-cols-[7rem_1fr_8.5rem]"
+				className="grid grid-cols-[1fr_8.5rem] items-center gap-1 xs:grid-cols-3 md:grid-cols-[7rem_1fr_8.5rem_8rem]"
 			>
 				<FilterSelect<ShareSearchType>
 					name="searchType"
@@ -211,6 +216,7 @@ function SharingForm({
 					inputRef={inputRef}
 					placeholder={`Search ${getShareChannelTag(channel)}...`}
 					defaultValue={search}
+					className="xs:order-3 xs:col-span-full md:order-2 md:col-span-1"
 					onChange={(value) => queueSearchPreload.maybeExecute(value)}
 				/>
 
@@ -220,11 +226,22 @@ function SharingForm({
 					value={format}
 					ariaLabel="Audio format"
 					placeholder="Format"
-					triggerClassName="order-2 sm:order-3"
+					triggerClassName="order-1 md:order-3"
 					onValueChange={(value) => {
 						handleValueChange(inputRef.current?.value, searchType, value);
 					}}
 				/>
+
+				<Toggle
+					variant="outline"
+					title="Show covers"
+					pressed={showCovers}
+					className="order-2 col-span-full xs:col-span-1"
+					onPressedChange={onShowCoversChange}
+				>
+					<LucideImages aria-hidden="true" />
+					Show covers
+				</Toggle>
 
 				<button type="submit" className="sr-only">
 					Search

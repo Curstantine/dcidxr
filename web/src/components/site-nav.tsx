@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { authClient } from "@/auth/client";
 
 import { Button } from "@/components/button";
+import { StatusAnnouncementTrigger } from "@/components/status-announcement";
 
 import { cn } from "@/utils/index";
 
@@ -32,10 +33,10 @@ type NavItem = {
 const BASE_NAV_ITEMS: readonly NavItem[] = [
 	{ key: "index", to: "/", label: "Collections" },
 	{ key: "missing", to: "/missing", label: "Missing" },
+	{ key: "changelog", to: "/changelog", label: "Changelog" },
 	{ key: "upload", to: "/upload", label: "Upload" },
 	{ key: "ost", to: "/ost", label: "OST" },
 	{ key: "misc", to: "/misc", label: "Misc" },
-	{ key: "changelog", to: "/changelog", label: "Changelog" },
 ];
 
 export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
@@ -162,7 +163,8 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 
 				<h1 className="truncate text-sm font-normal">{title}</h1>
 
-				<div className="flex flex-1 justify-end">
+				<div className="flex flex-1 items-center justify-end gap-1">
+					{isAdmin && <StatusAnnouncementTrigger />}
 					<Button
 						type="button"
 						size="sm"

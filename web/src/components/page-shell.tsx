@@ -2,10 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { LucideGitBranch } from "lucide-react";
 
 import { SiteNav, type SiteNavCurrent } from "@/components/site-nav";
-import {
-	StatusAnnouncementBanner,
-	StatusAnnouncementTrigger,
-} from "@/components/status-announcement";
+import { StatusAnnouncementBanner } from "@/components/status-announcement";
 
 import { serverMetaQueryOptions } from "@/queries/meta";
 
@@ -44,7 +41,7 @@ export function PageShell({
 				{skipLabel}
 			</a>
 			<SiteNav current={current} isAdmin={isAdmin} title={title} />
-			<StatusAnnouncementBanner className="mt-2" />
+			<StatusAnnouncementBanner className="mt-1" />
 
 			{children}
 
@@ -53,7 +50,6 @@ export function PageShell({
 
 				<div className="flex-1" />
 				{footerActions}
-				{isAdmin && <StatusAnnouncementTrigger />}
 				<a
 					href={import.meta.env.VITE_SOURCE_URL}
 					target="_blank"

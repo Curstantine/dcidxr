@@ -130,10 +130,10 @@ function Form() {
 	};
 
 	return (
-		<search className="sticky top-18 z-50 bg-background">
+		<search className="sticky top-18 z-50 bg-background pt-1">
 			<form
 				onSubmit={handleSubmit}
-				className="grid h-18 grid-cols-[1fr_8.5rem] items-center gap-x-2 sm:h-10 sm:grid-cols-[7rem_1fr_8.5rem]"
+				className="grid grid-cols-[1fr_8.5rem] items-center gap-1 sm:grid-cols-[7rem_1fr_8.5rem]"
 			>
 				<FilterSelect<ChangeLogSearchType>
 					name="searchType"

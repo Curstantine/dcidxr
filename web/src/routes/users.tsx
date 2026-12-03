@@ -138,10 +138,10 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 	};
 
 	return (
-		<search className="sticky top-18 z-40 bg-background">
+		<search className="sticky top-18 z-40 bg-background pt-1">
 			<form
 				onSubmit={handleSubmit}
-				className="grid h-18 grid-cols-[7rem_1fr_auto] items-center gap-x-2 sm:h-10"
+				className="grid grid-cols-[7rem_1fr_auto] items-center gap-1"
 			>
 				<FilterSelect<UserProviderFilter>
 					name="provider"
