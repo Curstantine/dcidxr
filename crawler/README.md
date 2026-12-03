@@ -6,7 +6,7 @@ CLI data pipeline for transforming, fetching MEGA metadata, and syncing Doujin C
 
 The crawler supports multiple channel groups:
 
-- **collections** - Main circle discographies (`transform` → `fetch` MEGA release metadata → `sync`, plus `start` to download and run the full pipeline)
+- **collections** - Main circle discographies (`transform` → `fetch` MEGA release metadata → `sync`)
 - **missing** - Missing discographies and releases (`transform` → `sync`)
 - **misc**, **ost**, **upload** - Shared release channels (`transform` → `sync`)
 - **change-log** - Changelog entries (`transform` → `sync`)
@@ -23,13 +23,11 @@ Create `.env.local` or `.env` in the `crawler` directory (loaded via `dotenv` in
 
 ```env
 DATABASE_URL=postgresql://user:password@localhost:5432/dcidxr
-MESSAGES_DL_URL=https://example.com/messages.json
 ```
 
 ### Variables
 
 - `DATABASE_URL` - PostgreSQL connection string used by `sync` commands (via `@neondatabase/serverless`)
-- `MESSAGES_DL_URL` - URL returning raw collections messages JSON, used by `collections start`
 
 ## Getting Started
 
@@ -52,18 +50,11 @@ pnpm --filter crawler fetch
 pnpm --filter crawler sync
 ```
 
-Or run the full `collections` pipeline from `MESSAGES_DL_URL`:
-
-```bash
-pnpm --filter crawler start
-```
-
 ## Available Commands
 
 ### Package Scripts
 
 - `pnpm all` - Run the full pipeline across all channels (`collections` transform/fetch/sync, then `missing`, `misc`, `ost`, `upload`, and `change-log` transform/sync)
-- `pnpm start` - Run `collections start` (download `MESSAGES_DL_URL` to `dist/collections/input.json`, then `transform`, `fetch`, `sync`)
 - `pnpm transform [inputPath] [outputPath]` - Run `collections transform`
 - `pnpm fetch [inputPath] [outputPath]` - Run `collections fetch`
 - `pnpm sync [inputPath]` - Run `collections sync`
@@ -102,7 +93,7 @@ Pass `inputPath` (and `outputPath` for `transform`/`fetch`) to override defaults
 src/
 ├── index.ts              # CLI entry point and command router
 ├── change-log/           # Changelog transform & sync
-├── collections/          # Collections start, transform, MEGA fetch & sync
+├── collections/          # Collections transform, MEGA fetch & sync
 ├── missing/              # Missing discographies/releases transform & sync
 ├── sharing/              # Shared releases (misc, ost, upload) transform & sync
 ├── types/                # Local ambient type declarations

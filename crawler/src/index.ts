@@ -1,7 +1,6 @@
 import { syncChangeLog } from "./change-log/sync.ts";
 import { transformChangeLog } from "./change-log/transform.ts";
 import { fetchReleases } from "./collections/fetch.ts";
-import { start } from "./collections/start.ts";
 import { sync } from "./collections/sync.ts";
 import { transform } from "./collections/transform.ts";
 import { syncMissing } from "./missing/sync.ts";
@@ -16,7 +15,6 @@ type CommandHandler = (inputArg?: string, outputArg?: string) => Promise<void>;
 
 const COMMANDS: Record<string, Record<string, CommandHandler>> = {
 	collections: {
-		start: () => start(),
 		transform: (inputArg, outputArg) => transform(inputArg, outputArg),
 		fetch: (inputArg, outputArg) => fetchReleases(inputArg, outputArg),
 		sync: (inputArg) => sync(inputArg),
@@ -120,7 +118,6 @@ async function main(): Promise<void> {
 function printUsage(): void {
 	console.error("Usage:");
 	console.error("  node src/index.ts all");
-	console.error("  node src/index.ts collections start");
 	console.error("  node src/index.ts collections transform [inputPath] [outputPath]");
 	console.error("  node src/index.ts collections fetch [inputPath] [outputPath]");
 	console.error("  node src/index.ts collections sync [inputPath]");

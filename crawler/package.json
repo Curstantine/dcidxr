@@ -3,10 +3,9 @@
 	"type": "module",
 	"scripts": {
 		"all": "node --experimental-strip-types ./src/index.ts all",
-		"start": "node --experimental-strip-types ./src/index.ts collections start",
-		"transform": "node --experimental-strip-types ./src/index.ts collections transform",
-		"fetch": "node --experimental-strip-types ./src/index.ts collections fetch",
-		"sync": "node --experimental-strip-types ./src/index.ts collections sync",
+		"transform:collections": "node --experimental-strip-types ./src/index.ts collections transform",
+		"fetch:collections": "node --experimental-strip-types ./src/index.ts collections fetch",
+		"sync:collections": "node --experimental-strip-types ./src/index.ts collections sync",
 		"transform:missing": "node --experimental-strip-types ./src/index.ts missing transform",
 		"sync:missing": "node --experimental-strip-types ./src/index.ts missing sync",
 		"transform:misc": "node --experimental-strip-types ./src/index.ts misc transform",
