@@ -4,7 +4,7 @@ import type {
 	ChangeLogSearchType,
 } from "@/types/change-log";
 import type { CircleStatus, SearchType } from "@/types/circle";
-import type { ServerMetaKey } from "@/types/meta";
+import type { ServerMetaKey, StatusAnnouncementSeverity } from "@/types/meta";
 import type { MissingFormat, MissingFormatFilter } from "@/types/missing";
 import type {
 	ShareChannel,
@@ -128,11 +128,19 @@ const SERVER_META_LABELS: Record<ServerMetaKey, string> = {
 	last_ost_indexed: "Last Indexed",
 	last_upload_indexed: "Last Indexed",
 	last_change_log_indexed: "Last Indexed",
+	status_announcement: "Status Announcement",
 };
 
 export function getServerMetaLabel(key: ServerMetaKey): string {
 	return SERVER_META_LABELS[key] ?? "";
 }
+
+export const STATUS_ANNOUNCEMENT_SEVERITY_ITEMS: readonly SelectOption<StatusAnnouncementSeverity>[] =
+	[
+		{ value: "info", label: "Info" },
+		{ value: "warning", label: "Warning" },
+		{ value: "outage", label: "Outage" },
+	];
 
 export const USER_PROVIDER_ITEMS: readonly SelectOption<UserProviderFilter>[] = [
 	{ value: "all", label: "All users" },

@@ -32,6 +32,7 @@ export const serverMetaKeyEnum = pgEnum("server_meta_key", [
 	"last_ost_indexed",
 	"last_upload_indexed",
 	"last_change_log_indexed",
+	"status_announcement",
 ]);
 
 export type SharedDownloadLink = {

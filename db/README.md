@@ -18,6 +18,8 @@ Shared Drizzle ORM PostgreSQL schema, relations, and `drizzle-kit` configuration
 
 Run from workspace root with `pnpm <script>` or `pnpm --filter db <script>`:
 
+- `pnpm db:generate` - Generate Drizzle migrations
+- `pnpm db:migrate` - Run Drizzle migrations
 - `pnpm db:push` - Push schema directly to PostgreSQL
 - `pnpm db:pull` - Introspect database into Drizzle schema
 - `pnpm db:studio` - Open Drizzle Studio

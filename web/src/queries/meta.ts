@@ -1,13 +1,14 @@
 import { queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
+import { eq } from "drizzle-orm";
 import * as z from "zod/mini";
 
-import { serverMetaKeyEnum } from "db/schema";
+import { serverMeta, serverMetaKeyEnum } from "db/schema";
 
-import { authMiddleware } from "@/integrations/auth";
+import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
-import type { ServerMetaKey } from "@/types/meta";
+import type { ServerMetaKey, StatusAnnouncement, StatusAnnouncementSeverity } from "@/types/meta";
 import type { ShareChannel } from "@/types/sharing";
 
 import { db } from "@/db";
@@ -44,4 +45,73 @@ export const serverMetaQueryOptions = (keys: readonly ServerMetaKey[]) =>
 		queryFn: () => fetchServerMeta({ data: { keys: [...keys] } }),
 		refetchOnWindowFocus: false,
 		refetchInterval: false,
+	});
+
+const statusAnnouncementSeveritySchema = z.enum(["info", "warning", "outage"]);
+
+const storedStatusAnnouncementSchema = z.object({
+	message: z.string().check(z.trim(), z.minLength(1)),
+	severity: statusAnnouncementSeveritySchema,
+});
+
+export const setStatusAnnouncementInput = z.object({
+	message: z.string().check(z.trim(), z.maxLength(500)),
+	severity: statusAnnouncementSeveritySchema,
+});
+
+function parseStatusAnnouncement(raw: string | undefined): StatusAnnouncement | null {
+	if (!raw) return null;
+	const trimmed = raw.trim();
+	if (!trimmed) return null;
+
+	try {
+		const parsed = storedStatusAnnouncementSchema.safeParse(JSON.parse(trimmed));
+		if (parsed.success) {
+			return parsed.data;
+		}
+	} catch {
+		// Fall back to plain-text announcement if edited directly in DB.
+	}
+
+	return {
+		message: trimmed,
+		severity: "info" satisfies StatusAnnouncementSeverity,
+	};
+}
+
+export const fetchStatusAnnouncement = createServerFn({ method: "GET" })
+	.middleware([loggingMiddleware])
+	.handler(async (): Promise<StatusAnnouncement | null> => {
+		const row = await db.query.serverMeta.findFirst({
+			where: { key: "status_announcement" },
+		});
+		return parseStatusAnnouncement(row?.value);
+	});
+
+export const statusAnnouncementQueryOptions = () =>
+	queryOptions({
+		queryKey: ["statusAnnouncement"],
+		queryFn: () => fetchStatusAnnouncement(),
+		refetchOnWindowFocus: false,
+		refetchInterval: false,
+	});
+
+export const setStatusAnnouncement = createServerFn({ method: "POST" })
+	.validator(setStatusAnnouncementInput)
+	.middleware([adminAuthMiddleware, loggingMiddleware])
+	.handler(async ({ data: { message, severity } }): Promise<StatusAnnouncement | null> => {
+		if (!message) {
+			await db.delete(serverMeta).where(eq(serverMeta.key, "status_announcement"));
+			return null;
+		}
+
+		const payload: StatusAnnouncement = { message, severity };
+		const value = JSON.stringify(payload);
+
+		await db
+			.insert(serverMeta)
+			.values({ key: "status_announcement", value })
+			.onConflictDoUpdate({ target: serverMeta.key, set: { value } });
+
+		return payload;
 	});

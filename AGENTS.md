@@ -5,7 +5,7 @@ Guidance for coding agents working in the `dcidxr` monorepo.
 ## Monorepo Layout
 
 - `db/` (`db` workspace package): Drizzle ORM PostgreSQL schema (`src/schema.ts`, `src/schema.auth.ts`), relations (`src/relations.ts`), and `drizzle-kit` configuration (`drizzle.config.ts`).
-- `web/` (`web` workspace package): TanStack Start + React 19 + Vite + Nitro + Tailwind CSS v4 + Base UI / shadcn UI + Better Auth (`node-postgres` Drizzle client).
+- `web/` (`web` workspace package): TanStack Start + React 19 + Vite + Cloudflare Workers (`@cloudflare/vite-plugin` / `wrangler`) + Tailwind CSS v4 + Base UI / shadcn UI + Better Auth (`node-postgres` Drizzle client via Cloudflare Hyperdrive).
 - `crawler/` (`crawler` workspace package): Node.js (`--experimental-strip-types`) CLI pipeline for `collections`, `missing`, `misc`, `ost`, `upload`, and `change-log` (`@neondatabase/serverless` Drizzle client + `kuroshiro-enhance` romaji indexing + `megajs`).
 - `megajs/`: Internal MEGA.nz client workspace package. Leave untouched unless explicitly asked.
 
@@ -20,7 +20,7 @@ Guidance for coding agents working in the `dcidxr` monorepo.
 - All PostgreSQL tables and enums live in `db/src/schema.ts` and `db/src/schema.auth.ts`, with relations in `db/src/relations.ts`.
 - Both `web` and `crawler` import from `db`, `db/schema`, and `db/relations` via `"db": "workspace:*"`.
 - `db/drizzle.config.ts` loads env from `.env.local`, `.env`, `../web/.env.local`, and `../web/.env`.
-- Run schema commands via root (`pnpm db:push`, `pnpm db:pull`, `pnpm db:studio`) or `pnpm --filter db ...`.
+- Run schema commands via root (`pnpm db:generate`, `pnpm db:migrate`, `pnpm db:push`, `pnpm db:pull`, `pnpm db:studio`) or `pnpm --filter db ...`.
 
 ## Web (`web/`)
 
@@ -31,10 +31,11 @@ Guidance for coding agents working in the `dcidxr` monorepo.
 
 ## Crawler (`crawler/`)
 
-- Entry point is `crawler/src/index.ts`, dispatched as `<group> <action> [inputPath] [outputPath]`:
-  - `collections`: `start`, `transform`, `fetch`, `sync`
+- Entry point is `crawler/src/index.ts`, dispatched as `all` or `<group> <action> [inputPath] [outputPath]`:
+  - `all`: runs all channel pipelines in sequence (skips image download/upload when R2 env vars are unset)
+  - `collections`: `transform`, `fetch`, `sync`
   - `missing`: `transform`, `sync`
-  - `misc` | `ost` | `upload`: `transform`, `sync`
+  - `misc` | `ost` | `upload`: `transform`, `download-images`, `upload-images`, `images`, `sync`
   - `change-log`: `transform`, `sync`
 - `crawler/src/utils/prelude.ts` loads `.env.local` and `.env` from `crawler/`.
 - `crawler/src/utils/db.ts` handles Neon serverless pooling, database wakeup retries, Kuroshiro romaji initialization, and weighted search vector generation.

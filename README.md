@@ -5,13 +5,13 @@ A monorepo for indexing and browsing doujin music collections, missing releases,
 ## Projects
 
 - **[db](./db)** - Shared Drizzle ORM PostgreSQL schema and relations
-- **[web](./web)** - TanStack Start web app for browsing and searching the indexed data
+- **[web](./web)** - TanStack Start web app (Cloudflare Workers) for browsing and searching the indexed data
 - **[crawler](./crawler)** - CLI data pipeline for transforming, fetching MEGA metadata, optimizing/uploading sharing images to Cloudflare R2, and syncing to PostgreSQL
 - **megajs** - Internal MEGA.nz client library (workspace package)
 
 ## Prerequisites
 
-- Node.js (see [`.node-version`](./.node-version) for required version)
+- Node.js (see [`.node-version`](./.node-version) for required version, or use `nix develop` with [`flake.nix`](./flake.nix))
 - pnpm `12.26.0+` (via Corepack)
 - PostgreSQL database
 - Cloudflare R2 bucket (optional, for sharing channel cover images)
@@ -33,8 +33,8 @@ pnpm db:push
 ## Root Scripts
 
 - `pnpm build:web` - Build the web application
-- `pnpm start:web` - Start the built web server
-- `pnpm start:crawler` - Run the crawler `collections start` pipeline
+- `pnpm db:generate` - Generate Drizzle migrations
+- `pnpm db:migrate` - Run Drizzle migrations
 - `pnpm db:push` - Push schema directly to the database
 - `pnpm db:pull` - Pull schema from the database
 - `pnpm db:studio` - Open Drizzle Studio

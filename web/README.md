@@ -12,7 +12,8 @@ TanStack Start web application for browsing and searching the Doujin Cafe indexe
 
 Copy [`.env.example`](./.env.example) to `.env.local` and fill in the required values:
 
-- `DATABASE_URL` - PostgreSQL connection string
+- `DATABASE_URL` - PostgreSQL connection string for local scripts (`seed:users`, `drizzle-kit`)
+- `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` - PostgreSQL connection string for Cloudflare Hyperdrive emulation in the dev server (`vite dev`)
 - `BETTER_AUTH_URL` - Base URL of the web app (e.g. `http://localhost:3000`)
 - `BETTER_AUTH_SECRET` - Signing secret for Better Auth (`pnpx @better-auth/cli secret`)
 - `DISCORD_ID` / `DISCORD_SECRET` - Discord OAuth application credentials
@@ -53,9 +54,10 @@ The application will be available at `http://localhost:3000`.
 ## Available Scripts
 
 - `pnpm dev` - Start Vite development server on port 3000
-- `pnpm build` - Build for production (Nitro output in `.output/`)
-- `pnpm start` - Start production server (`node .output/server/index.mjs`)
-- `pnpm preview` - Preview production build
+- `pnpm build` - Build for production (Cloudflare Workers via `@cloudflare/vite-plugin`)
+- `pnpm deploy` - Build and deploy to Cloudflare Workers (`wrangler deploy`)
+- `pnpm preview` - Build and preview locally with Wrangler (`wrangler dev`)
+- `pnpm cf-typegen` - Generate Cloudflare Worker binding types (`wrangler types`)
 - `pnpm seed:users` - Seed admin users from `ADMIN_USERS` (`tsx scripts/seed-users.ts`)
 - `pnpm format` - Format code with `oxfmt`
 - `pnpm lint` - Lint code with `oxlint`
@@ -65,6 +67,8 @@ The application will be available at `http://localhost:3000`.
 
 The `web` package proxies Drizzle commands to the [`db`](../db) package:
 
+- `pnpm db:generate` - Generate Drizzle migrations
+- `pnpm db:migrate` - Run Drizzle migrations
 - `pnpm db:push` - Push schema directly to database
 - `pnpm db:pull` - Introspect database into Drizzle schema
 - `pnpm db:studio` - Open Drizzle Studio
@@ -79,7 +83,7 @@ src/
 ├── assets/         # Static assets (download host SVG icons)
 ├── auth/           # Better Auth configuration, client, roles, and server helpers
 ├── components/     # Reusable UI components
-├── db/             # Drizzle client initialization (uses `db/relations`)
+├── db/             # Drizzle client initialization (Cloudflare Hyperdrive + `db/relations`)
 ├── hooks/          # Custom React hooks
 ├── integrations/   # TanStack Query, Router, Pacer devtools, logging, auth
 ├── queries/        # Server functions and data fetching queries
@@ -97,4 +101,4 @@ src/
 
 ## Deployment
 
-Built with Vite and Nitro (`vite build`), producing a standalone Node.js server at `.output/server/index.mjs` started via `pnpm start`. Ensure all environment variables from `.env.example` are configured in your deployment environment.
+Built with Vite and `@cloudflare/vite-plugin` (`vite build`), and deployed to Cloudflare Workers via `pnpm deploy` (`wrangler deploy`). Worker configuration and bindings (`HYPERDRIVE` and `ASSETS` R2 bucket) live in [`wrangler.jsonc`](./wrangler.jsonc). Ensure all required runtime secrets and environment variables from [`.env.example`](./.env.example) are configured in your Cloudflare Workers environment.

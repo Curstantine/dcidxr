@@ -1,8 +1,11 @@
+import { noop } from "@tanstack/react-query";
 import { createRootRouteWithContext, HeadContent, Scripts } from "@tanstack/react-router";
 import React, { Suspense } from "react";
 
 import { NotFound } from "@/components/not-found";
 import { Toaster } from "@/components/toast";
+
+import { statusAnnouncementQueryOptions } from "@/queries/meta";
 
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -14,6 +17,9 @@ interface MyRouterContext {
 
 export const Route = createRootRouteWithContext<MyRouterContext>()({
 	notFoundComponent: NotFound,
+	loader: ({ context }) => {
+		context.queryClient.query(statusAnnouncementQueryOptions()).catch(noop);
+	},
 	head: () => ({
 		meta: [
 			{ charSet: "utf-8" },

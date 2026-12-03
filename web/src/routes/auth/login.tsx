@@ -10,6 +10,7 @@ import { Button } from "@/components/button";
 import { Field, FieldError, FieldLabel, FieldSeparator } from "@/components/field";
 import { Input } from "@/components/input";
 import { PasswordInput } from "@/components/password-input";
+import { StatusAnnouncementBanner } from "@/components/status-announcement";
 
 export const Route = createFileRoute("/auth/login")({
 	validateSearch: z.object({
@@ -76,6 +77,7 @@ function RouteComponent() {
 
 	return (
 		<main className="mx-auto flex min-h-dvh flex-col items-center justify-center px-4 pb-12 sm:max-w-sm sm:px-0">
+			<StatusAnnouncementBanner className="mb-4 w-full" />
 			{hasAccess !== undefined && !hasAccess && (
 				<div className="border border-current p-2 text-center text-red-500 dark:text-red-400">
 					<p>You do not have access to the certain server and channel!!</p>
