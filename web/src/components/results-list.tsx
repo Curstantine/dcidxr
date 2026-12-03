@@ -24,7 +24,7 @@ export function InfiniteResultsSection({
 	children,
 }: InfiniteResultsSectionProps) {
 	return (
-		<section id={id} tabIndex={-1} className="flex flex-col gap-2 mt-1">
+		<section id={id} tabIndex={-1} className="mt-1 flex flex-col gap-2">
 			{!isEmpty && <ul>{children}</ul>}
 
 			<section className="mt-2 flex justify-center">
