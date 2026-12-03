@@ -189,7 +189,7 @@ function MessageFilterBanner() {
 	if (!messageId) return null;
 
 	return (
-		<div className="mt-2 flex items-center justify-between rounded-md border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
+		<div className="mt-1 flex items-center justify-between rounded-md border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
 			<span>
 				Filtered to Discord message{" "}
 				<code className="rounded bg-accent px-1 py-0.5 text-foreground">{messageId}</code>
