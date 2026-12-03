@@ -3,7 +3,6 @@ import * as z from "zod/mini";
 
 export const env = createEnv({
 	server: {
-		DATABASE_URL: z.string(),
 		BETTER_AUTH_URL: z.string().check(z.url()),
 		BETTER_AUTH_SECRET: z.string(),
 		DISCORD_ID: z.string(),

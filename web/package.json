@@ -6,7 +6,9 @@
 		"dev": "vite dev --port 3000",
 		"build": "vite build",
 		"start": "node .output/server/index.mjs",
-		"preview": "vite preview",
+		"deploy": "pnpm run build && wrangler deploy",
+		"preview": "pnpm run build && wrangler dev",
+		"cf-typegen": "wrangler types",
 		"format": "oxfmt",
 		"lint": "oxlint",
 		"check": "oxlint && oxfmt --check && tsc --noEmit",
@@ -52,6 +54,7 @@
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
+		"@cloudflare/vite-plugin": "^1.70.2",
 		"@iconify-json/bxl": "^1.2.4",
 		"@iconify/tailwind4": "^1.2.3",
 		"@rolldown/plugin-babel": "^0.3.1",
@@ -69,6 +72,7 @@
 		"oxlint": "^1.96.0",
 		"tsx": "^4.23.15",
 		"typescript": "^6.0.3",
-		"vite": "^8.3.8"
+		"vite": "^8.3.8",
+		"wrangler": "^4.170.0"
 	}
 }

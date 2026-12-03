@@ -8,6 +8,7 @@ allowBuilds:
     esbuild: true
     lightningcss: true
     msw: true
+    workerd: true
 
 minimumReleaseAgeExclude:
     - "@pnpm/exe.android-arm64@12.26.0"

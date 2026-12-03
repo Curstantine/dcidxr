@@ -1,0 +1,33 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "dcidxr-web",
+	"main": "@tanstack/react-start/server-entry",
+	"compatibility_date": "2026-12-03",
+	"placement": {
+		"mode": "smart",
+	},
+	"observability": {
+		"enabled": true,
+	},
+	"vars": {
+		"BETTER_AUTH_URL": "https://corrupt.zip",
+		"DISCORD_ID": "1491469741175472379",
+		"DISCORD_GUILD_ID": "505438028441845795",
+		"DISCORD_ROLE_IDS": "1191655347929219163;526921022818222090",
+		"VITE_SOURCE_URL": "https://github.com/Curstantine/dcidxr",
+		"R2_PUBLIC_URL": "https://assets.corrupt.zip",
+	},
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			"id": "5b51b9c19fef47d7b01b97021084512f",
+		},
+	],
+	"r2_buckets": [
+		{
+			"bucket_name": "dcidxr-assets",
+			"binding": "ASSETS",
+			"remote": true,
+		},
+	],
+}
