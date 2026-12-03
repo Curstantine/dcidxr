@@ -43,6 +43,29 @@ const COMMANDS: Record<string, Record<string, CommandHandler>> = {
 	},
 };
 
+async function runAll(): Promise<void> {
+	const steps: Array<{ label: string; run: () => Promise<void> }> = [
+		{ label: "collections transform", run: () => transform() },
+		{ label: "collections fetch", run: () => fetchReleases() },
+		{ label: "collections sync", run: () => sync() },
+		{ label: "missing transform", run: () => transformMissing() },
+		{ label: "missing sync", run: () => syncMissing() },
+		{ label: "misc transform", run: () => transformSharing("misc") },
+		{ label: "misc sync", run: () => syncSharing("misc") },
+		{ label: "ost transform", run: () => transformSharing("ost") },
+		{ label: "ost sync", run: () => syncSharing("ost") },
+		{ label: "upload transform", run: () => transformSharing("upload") },
+		{ label: "upload sync", run: () => syncSharing("upload") },
+		{ label: "change-log transform", run: () => transformChangeLog() },
+		{ label: "change-log sync", run: () => syncChangeLog() },
+	];
+
+	for (const step of steps) {
+		console.log(`\n=== [all] ${step.label} ===`);
+		await step.run();
+	}
+}
+
 function isHelpFlag(value: string | undefined): boolean {
 	return value === "help" || value === "--help" || value === "-h";
 }
@@ -55,6 +78,17 @@ async function main(): Promise<void> {
 
 	if (isHelpFlag(subcommand)) {
 		printUsage();
+		return;
+	}
+
+	if (subcommand === "all") {
+		if (isHelpFlag(action)) {
+			printUsage();
+			return;
+		}
+		await runAll();
+		const elapsed = performance.now() - stamp;
+		console.log("Command completed in", formatDuration(elapsed));
 		return;
 	}
 
@@ -85,6 +119,7 @@ async function main(): Promise<void> {
 
 function printUsage(): void {
 	console.error("Usage:");
+	console.error("  node src/index.ts all");
 	console.error("  node src/index.ts collections start");
 	console.error("  node src/index.ts collections transform [inputPath] [outputPath]");
 	console.error("  node src/index.ts collections fetch [inputPath] [outputPath]");

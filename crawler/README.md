@@ -62,6 +62,7 @@ pnpm --filter crawler start
 
 ### Package Scripts
 
+- `pnpm all` - Run the full pipeline across all channels (`collections` transform/fetch/sync, then `missing`, `misc`, `ost`, `upload`, and `change-log` transform/sync)
 - `pnpm start` - Run `collections start` (download `MESSAGES_DL_URL` to `dist/collections/input.json`, then `transform`, `fetch`, `sync`)
 - `pnpm transform [inputPath] [outputPath]` - Run `collections transform`
 - `pnpm fetch [inputPath] [outputPath]` - Run `collections fetch`
