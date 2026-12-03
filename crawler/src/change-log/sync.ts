@@ -94,8 +94,7 @@ export async function syncChangeLog(inputArg?: string): Promise<void> {
 					return {
 						messageId: entry.messageId,
 						messageIndex: entry.messageIndex,
-						discordLink: entry.discordLink,
-						collectionLink: entry.collectionLink,
+						collectionMessageId: entry.collectionMessageId,
 						postedAt: new Date(entry.postedAt),
 						action: entry.action,
 						circleName: entry.circleName,
@@ -114,8 +113,7 @@ export async function syncChangeLog(inputArg?: string): Promise<void> {
 				.onConflictDoUpdate({
 					target: [changeLog.messageId, changeLog.messageIndex],
 					set: {
-						discordLink: sql`excluded.discord_link`,
-						collectionLink: sql`excluded.collection_link`,
+						collectionMessageId: sql`excluded.collection_message_id`,
 						postedAt: sql`excluded.posted_at`,
 						action: sql`excluded.action`,
 						circleName: sql`excluded.circle_name`,

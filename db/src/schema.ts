@@ -119,7 +119,6 @@ export const missingDiscography = pgTable(
 		}),
 		messageId: text("message_id").notNull(),
 		messageIndex: integer("message_index").notNull().default(0),
-		discordLink: text("discord_link").notNull(),
 		notes: text("notes"),
 		searchVector: tsvector("search_vector")
 			.notNull()
@@ -158,7 +157,6 @@ export const sharedRelease = pgTable(
 		id: serial("id").primaryKey(),
 		channel: shareChannelEnum("channel").notNull(),
 		messageId: text("message_id").notNull(),
-		discordLink: text("discord_link").notNull(),
 		postedAt: timestamp("posted_at", { withTimezone: true }).notNull(),
 		authorName: text("author_name"),
 		title: text("title").notNull(),
@@ -199,8 +197,7 @@ export const changeLog = pgTable(
 		id: serial("id").primaryKey(),
 		messageId: text("message_id").notNull(),
 		messageIndex: integer("message_index").notNull().default(0),
-		discordLink: text("discord_link").notNull(),
-		collectionLink: text("collection_link"),
+		collectionMessageId: text("collection_message_id"),
 		postedAt: timestamp("posted_at", { withTimezone: true }).notNull(),
 		action: changeLogActionEnum("action").notNull().default("other"),
 		circleName: text("circle_name"),

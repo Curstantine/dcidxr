@@ -25,7 +25,7 @@ import {
 	CHANGE_LOG_SEARCH_TYPE_ITEMS,
 	getChangeLogActionLabel,
 } from "@/utils/grammar";
-import { renderTextWithLinks } from "@/utils/links";
+import { buildDiscordMessageLink, renderTextWithLinks } from "@/utils/links";
 
 import type {
 	ChangeLogAction,
@@ -257,7 +257,7 @@ function ChangeLogCard({
 				</div>
 
 				<div className="flex shrink-0 items-center gap-1.5">
-					{item.collectionLink && (
+					{item.collectionMessageId && (
 						<Button
 							type="button"
 							size="sm"
@@ -265,7 +265,10 @@ function ChangeLogCard({
 							nativeButton={false}
 							render={
 								<a
-									href={item.collectionLink}
+									href={buildDiscordMessageLink(
+										"collections",
+										item.collectionMessageId,
+									)}
 									target="_blank"
 									rel="noopener noreferrer"
 								/>
@@ -280,7 +283,11 @@ function ChangeLogCard({
 						variant="link"
 						nativeButton={false}
 						render={
-							<a href={item.discordLink} target="_blank" rel="noopener noreferrer" />
+							<a
+								href={buildDiscordMessageLink("changelog", item.messageId)}
+								target="_blank"
+								rel="noopener noreferrer"
+							/>
 						}
 					>
 						Discord

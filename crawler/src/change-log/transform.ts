@@ -1,5 +1,4 @@
 import {
-	buildDiscordMessageLink,
 	isClearedSlot,
 	resolveDiscordIds,
 	stripInvisible,
@@ -16,7 +15,7 @@ import type {
 
 const DEFAULT_CHANNEL_ID = "778269331363856424";
 const COLLECTIONS_CHANNEL_LINK_REGEX =
-	/https?:\/\/discord\.com\/channels\/\d+\/701432222187782174\/\d+/i;
+	/https?:\/\/discord\.com\/channels\/\d+\/701432222187782174\/(\d+)/i;
 const DISCORD_CHANNEL_LINK_ONLY_REGEX = /^<?https?:\/\/discord\.com\/channels\/\d+\/\d+\/\d+>?$/i;
 
 function mergeOrphanParagraphs(paragraphs: string[]): string[] {
@@ -116,11 +115,10 @@ function parseChangeLogBlock(
 	messageId: string,
 	messageIndex: number,
 	postedAt: string,
-	guildId: string,
-	channelId: string,
 ): ChangeLogEntryItem | null {
 	const collectionMatch = block.match(COLLECTIONS_CHANNEL_LINK_REGEX);
 	const collectionLink = collectionMatch?.[0] ?? null;
+	const collectionMessageId = collectionMatch?.[1] ?? null;
 
 	const lines = block.split(/\r?\n/).map((l) => stripInvisible(l).trim());
 	const firstLine = lines.find((l) => l.length > 0) ?? "";
@@ -202,15 +200,14 @@ function parseChangeLogBlock(
 	const action = classifyAction(firstLine, block, sawAddedHeading);
 	const circleName = extractCircleName(releases, boldCircleName, firstLine);
 
-	if (releases.length === 0 && !notes && !circleName && !collectionLink) {
+	if (releases.length === 0 && !notes && !circleName && !collectionMessageId) {
 		return null;
 	}
 
 	return {
 		messageId,
 		messageIndex,
-		discordLink: buildDiscordMessageLink(guildId, channelId, messageId),
-		collectionLink,
+		collectionMessageId,
 		postedAt,
 		action,
 		circleName,
@@ -220,11 +217,7 @@ function parseChangeLogBlock(
 	};
 }
 
-function collectChangeLogEntries(
-	messages: DiscordMessage[],
-	guildId: string,
-	channelId: string,
-): ChangeLogEntryItem[] {
+function collectChangeLogEntries(messages: DiscordMessage[]): ChangeLogEntryItem[] {
 	const entries: ChangeLogEntryItem[] = [];
 
 	for (const message of messages) {
@@ -246,14 +239,7 @@ function collectChangeLogEntries(
 
 		let messageIndex = 0;
 		for (const block of blocks) {
-			const entry = parseChangeLogBlock(
-				block,
-				messageId,
-				messageIndex,
-				postedAt,
-				guildId,
-				channelId,
-			);
+			const entry = parseChangeLogBlock(block, messageId, messageIndex, postedAt);
 			if (entry) {
 				entries.push(entry);
 				messageIndex += 1;
@@ -275,11 +261,7 @@ export async function transformChangeLog(inputArg?: string, outputArg?: string):
 
 	const { guildId, channelId } = resolveDiscordIds(inputJson, DEFAULT_CHANNEL_ID);
 
-	const entries = collectChangeLogEntries(
-		inputJson.messages as DiscordMessage[],
-		guildId,
-		channelId,
-	);
+	const entries = collectChangeLogEntries(inputJson.messages as DiscordMessage[]);
 
 	const outputJson: ChangeLogTransformOutputPayload = {
 		guildId,
@@ -292,13 +274,13 @@ export async function transformChangeLog(inputArg?: string, outputArg?: string):
 	const actionCounts = new Map<ChangeLogAction, number>();
 	let totalReleases = 0;
 	let withCircle = 0;
-	let withCollectionLink = 0;
+	let withCollectionMessageId = 0;
 
 	for (const entry of entries) {
 		actionCounts.set(entry.action, (actionCounts.get(entry.action) ?? 0) + 1);
 		totalReleases += entry.releases.length;
 		if (entry.circleName) withCircle += 1;
-		if (entry.collectionLink) withCollectionLink += 1;
+		if (entry.collectionMessageId) withCollectionMessageId += 1;
 	}
 
 	const actionSummary = [...actionCounts.entries()]
@@ -306,6 +288,6 @@ export async function transformChangeLog(inputArg?: string, outputArg?: string):
 		.join(", ");
 
 	console.log(
-		`Wrote ${entries.length} change-log entries (${totalReleases} releases, ${withCircle} with circleName, ${withCollectionLink} with collectionLink; ${actionSummary}) to ${outputPath}`,
+		`Wrote ${entries.length} change-log entries (${totalReleases} releases, ${withCircle} with circleName, ${withCollectionMessageId} with collectionMessageId; ${actionSummary}) to ${outputPath}`,
 	);
 }

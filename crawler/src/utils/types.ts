@@ -62,7 +62,6 @@ export type MissingDiscographyEntry = {
 	messageId: string;
 	messageIndex: number;
 	messageIds: string[];
-	discordLink: string;
 	releases: MissingReleaseEntry[];
 	notes: string | null;
 };
@@ -116,7 +115,6 @@ export type SharedInfoLinkEntry = {
 
 export type SharedReleaseEntry = {
 	messageId: string;
-	discordLink: string;
 	postedAt: string;
 	authorName: string | null;
 	title: string;
@@ -142,8 +140,7 @@ export type SharingTransformOutputPayload = {
 export type ChangeLogEntryItem = {
 	messageId: string;
 	messageIndex: number;
-	discordLink: string;
-	collectionLink: string | null;
+	collectionMessageId: string | null;
 	postedAt: string;
 	action: ChangeLogAction;
 	circleName: string | null;

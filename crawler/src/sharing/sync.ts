@@ -87,7 +87,6 @@ export async function syncSharing(channel: ShareChannel, inputArg?: string): Pro
 					return {
 						channel,
 						messageId: entry.messageId,
-						discordLink: entry.discordLink,
 						postedAt: new Date(entry.postedAt),
 						authorName: entry.authorName,
 						title: entry.title,
@@ -112,7 +111,6 @@ export async function syncSharing(channel: ShareChannel, inputArg?: string): Pro
 				.onConflictDoUpdate({
 					target: [sharedRelease.channel, sharedRelease.messageId],
 					set: {
-						discordLink: sql`excluded.discord_link`,
 						postedAt: sql`excluded.posted_at`,
 						authorName: sql`excluded.author_name`,
 						title: sql`excluded.title`,

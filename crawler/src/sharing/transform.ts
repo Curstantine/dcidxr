@@ -1,5 +1,4 @@
 import {
-	buildDiscordMessageLink,
 	extractUrlsWithContext,
 	getHostname,
 	isClearedSlot,
@@ -373,12 +372,7 @@ function addInfoLink(
 	});
 }
 
-export function parseSharingMessages(
-	messages: DiscordMessage[],
-	_channel: ShareChannel,
-	guildId: string,
-	channelId: string,
-): SharedReleaseEntry[] {
+export function parseSharingMessages(messages: DiscordMessage[]): SharedReleaseEntry[] {
 	const releases: SharedReleaseEntry[] = [];
 	const titleByMessageId = new Map<string, string>();
 
@@ -606,7 +600,6 @@ export function parseSharingMessages(
 
 		releases.push({
 			messageId,
-			discordLink: buildDiscordMessageLink(guildId, channelId, messageId),
 			postedAt,
 			authorName: resolveAuthorName(message.author),
 			title,
@@ -641,12 +634,7 @@ export async function transformSharing(
 
 	const { guildId, channelId } = resolveDiscordIds(inputJson, DEFAULT_CHANNEL_IDS[channel]);
 
-	const releases = parseSharingMessages(
-		inputJson.messages as DiscordMessage[],
-		channel,
-		guildId,
-		channelId,
-	);
+	const releases = parseSharingMessages(inputJson.messages as DiscordMessage[]);
 
 	const outputJson: SharingTransformOutputPayload = {
 		channel,

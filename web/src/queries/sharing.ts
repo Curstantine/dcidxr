@@ -87,7 +87,6 @@ export const fetchSharing = createServerFn({ method: "GET" })
 					id: true,
 					channel: true,
 					messageId: true,
-					discordLink: true,
 					postedAt: true,
 					authorName: true,
 					title: true,

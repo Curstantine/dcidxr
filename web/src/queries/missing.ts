@@ -94,7 +94,6 @@ export const fetchMissing = createServerFn({ method: "GET" })
 				circleName: true,
 				circleId: true,
 				messageId: true,
-				discordLink: true,
 				notes: true,
 			},
 			where: Object.keys(clause.where ?? {}).length > 0 ? clause.where : undefined,

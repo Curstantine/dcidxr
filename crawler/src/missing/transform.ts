@@ -1,9 +1,4 @@
-import {
-	buildDiscordMessageLink,
-	isClearedSlot,
-	resolveDiscordIds,
-	stripInvisible,
-} from "../utils/discord.ts";
+import { isClearedSlot, resolveDiscordIds, stripInvisible } from "../utils/discord.ts";
 import { readJsonFile, resolvePath, writeJsonFile } from "../utils/files.ts";
 import type {
 	DiscordExportPayload,
@@ -31,7 +26,6 @@ type MutableEntry = {
 	messageId: string;
 	messageIndex: number;
 	messageIds: string[];
-	discordLink: string;
 	releases: MissingReleaseEntry[];
 	notesParts: string[];
 	currentFormat: FormatState;
@@ -278,11 +272,7 @@ function splitMessageSegments(
 	}));
 }
 
-function collectMissingDiscographies(
-	messages: DiscordMessage[],
-	guildId: string,
-	channelId: string,
-): MissingDiscographyEntry[] {
+function collectMissingDiscographies(messages: DiscordMessage[]): MissingDiscographyEntry[] {
 	const entries: MutableEntry[] = [];
 	let lastEntry: MutableEntry | null = null;
 
@@ -328,7 +318,6 @@ function collectMissingDiscographies(
 					messageId,
 					messageIndex,
 					messageIds: [messageId],
-					discordLink: buildDiscordMessageLink(guildId, channelId, messageId),
 					releases: [],
 					notesParts: [],
 					currentFormat: segment.header.defaultFormat,
@@ -353,7 +342,6 @@ function collectMissingDiscographies(
 			messageId: entry.messageId,
 			messageIndex: entry.messageIndex,
 			messageIds: entry.messageIds,
-			discordLink: entry.discordLink,
 			releases: entry.releases,
 			notes: entry.notesParts.length > 0 ? entry.notesParts.join("\n\n") : null,
 		}))
@@ -371,11 +359,7 @@ export async function transformMissing(inputArg?: string, outputArg?: string): P
 
 	const { guildId, channelId } = resolveDiscordIds(inputJson, DEFAULT_CHANNEL_ID);
 
-	const discographies = collectMissingDiscographies(
-		inputJson.messages as DiscordMessage[],
-		guildId,
-		channelId,
-	);
+	const discographies = collectMissingDiscographies(inputJson.messages as DiscordMessage[]);
 
 	const outputJson: MissingTransformOutputPayload = {
 		guildId,

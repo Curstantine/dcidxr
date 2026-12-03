@@ -22,7 +22,7 @@ import {
 
 import { copyToClipboard } from "@/utils/clipboard";
 import { MISSING_FORMAT_ITEMS, SEARCH_TYPE_ITEMS } from "@/utils/grammar";
-import { renderTextWithLinks } from "@/utils/links";
+import { buildDiscordMessageLink, renderTextWithLinks } from "@/utils/links";
 
 import type { MissingFormat, MissingFormatFilter, MissingSearchType } from "@/types/missing";
 
@@ -348,7 +348,11 @@ function MissingDiscographyCard({
 						variant="link"
 						nativeButton={false}
 						render={
-							<a href={item.discordLink} target="_blank" rel="noopener noreferrer" />
+							<a
+								href={buildDiscordMessageLink("missing", item.messageId)}
+								target="_blank"
+								rel="noopener noreferrer"
+							/>
 						}
 					>
 						Discord

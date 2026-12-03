@@ -3,14 +3,31 @@ import type { ReactNode } from "react";
 const URL_TOKEN_REGEX = /<?(https?:\/\/[^\s<>]+)>?/g;
 const DISCORD_MESSAGE_LINK_REGEX = /\/channels\/\d+\/(\d+)\/(\d+)/;
 
-export const DISCORD_CHANNEL_PAGES = {
-	"701432222187782174": "/",
-	"790914061066829824": "/missing",
-	"509386004944388097": "/upload",
-	"542287396943822851": "/ost",
-	"541811241824288779": "/misc",
-	"778269331363856424": "/changelog",
+export const DISCORD_GUILD_ID = "505438028441845795";
+
+export const DISCORD_CHANNEL_IDS = {
+	collections: "701432222187782174",
+	missing: "790914061066829824",
+	upload: "509386004944388097",
+	ost: "542287396943822851",
+	misc: "541811241824288779",
+	changelog: "778269331363856424",
 } as const;
+
+export type DiscordChannelKey = keyof typeof DISCORD_CHANNEL_IDS;
+
+export const DISCORD_CHANNEL_PAGES = {
+	[DISCORD_CHANNEL_IDS.collections]: "/",
+	[DISCORD_CHANNEL_IDS.missing]: "/missing",
+	[DISCORD_CHANNEL_IDS.upload]: "/upload",
+	[DISCORD_CHANNEL_IDS.ost]: "/ost",
+	[DISCORD_CHANNEL_IDS.misc]: "/misc",
+	[DISCORD_CHANNEL_IDS.changelog]: "/changelog",
+} as const;
+
+export function buildDiscordMessageLink(channel: DiscordChannelKey, messageId: string): string {
+	return `https://discord.com/channels/${DISCORD_GUILD_ID}/${DISCORD_CHANNEL_IDS[channel]}/${messageId}`;
+}
 
 export type DiscordChannelPage = (typeof DISCORD_CHANNEL_PAGES)[keyof typeof DISCORD_CHANNEL_PAGES];
 

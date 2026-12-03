@@ -24,7 +24,7 @@ import {
 	SHARE_FORMAT_ITEMS,
 	SHARE_SEARCH_TYPE_ITEMS,
 } from "@/utils/grammar";
-import { renderTextWithLinks } from "@/utils/links";
+import { buildDiscordMessageLink, renderTextWithLinks } from "@/utils/links";
 
 import type { ShareChannel, ShareFormatFilter, ShareSearchType } from "@/types/sharing";
 
@@ -308,7 +308,11 @@ function SharedReleaseCard({
 						variant="link"
 						nativeButton={false}
 						render={
-							<a href={item.discordLink} target="_blank" rel="noopener noreferrer" />
+							<a
+								href={buildDiscordMessageLink(item.channel, item.messageId)}
+								target="_blank"
+								rel="noopener noreferrer"
+							/>
 						}
 					>
 						Discord

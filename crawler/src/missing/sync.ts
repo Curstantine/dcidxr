@@ -91,7 +91,6 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 				messageIndex: missingDiscography.messageIndex,
 				circleName: missingDiscography.circleName,
 				circleId: missingDiscography.circleId,
-				discordLink: missingDiscography.discordLink,
 				notes: missingDiscography.notes,
 			})
 			.from(missingDiscography);
@@ -150,7 +149,6 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 								circleId: resolvedCircleId,
 								messageId: entry.messageId,
 								messageIndex: entry.messageIndex,
-								discordLink: entry.discordLink,
 								notes: entry.notes,
 								searchVector: searchVectorExpr,
 							})
@@ -167,7 +165,6 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 							.set({
 								circleName: entry.circleName,
 								circleId: resolvedCircleId,
-								discordLink: entry.discordLink,
 								notes: entry.notes,
 								searchVector: searchVectorExpr,
 							})
@@ -196,7 +193,6 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 						} else if (
 							existing.circleName !== entry.circleName ||
 							existing.circleId !== resolvedCircleId ||
-							existing.discordLink !== entry.discordLink ||
 							existing.notes !== entry.notes
 						) {
 							uCount += 1;
