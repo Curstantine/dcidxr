@@ -1,4 +1,4 @@
-import { LucideChevronLeft, LucideChevronRight, LucideExternalLink, LucideX } from "lucide-react";
+import { LucideChevronLeft, LucideChevronRight, LucideX } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useRef } from "react";
 
 import { Button } from "@/components/button";
@@ -112,22 +112,6 @@ export function ImageLightbox({
 									{safeIndex + 1} / {total}
 								</span>
 							)}
-							<Button
-								type="button"
-								size="sm"
-								variant="ghost"
-								nativeButton={false}
-								render={
-									<a
-										href={currentImage}
-										target="_blank"
-										rel="noopener noreferrer"
-									/>
-								}
-							>
-								<LucideExternalLink className="size-3" />
-								Open original
-							</Button>
 							<Button
 								type="button"
 								variant="ghost"

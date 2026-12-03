@@ -360,7 +360,7 @@ function SharedReleaseCard({
 					)}
 				</div>
 
-				<div className="flex shrink-0 items-center gap-1.5">
+				<div className="flex shrink-0 flex-col-reverse items-end gap-1.5 sm:flex-row sm:items-center">
 					<Button
 						type="button"
 						size="sm"
@@ -451,12 +451,12 @@ function SharedReleaseCard({
 	return (
 		<ResultListItem deferred={deferred}>
 			{hasCover ? (
-				<div className="flex items-start gap-3">
+				<div className="flex flex-col gap-3 sm:flex-row sm:items-start">
 					<button
 						type="button"
 						onClick={() => onOpenLightbox(item.images, displayTitle)}
 						aria-label={`View ${item.images.length} cover image${item.images.length === 1 ? "" : "s"} for ${displayTitle}`}
-						className="group/cover relative size-20 shrink-0 cursor-pointer overflow-hidden border border-border bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:size-24"
+						className="relative mx-auto aspect-square w-full max-w-64 shrink-0 cursor-pointer overflow-hidden border border-border bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:mx-0 sm:size-24"
 					>
 						<img
 							src={item.images[0]}
@@ -464,7 +464,7 @@ function SharedReleaseCard({
 							decoding="async"
 							fetchPriority={index === 0 ? "high" : undefined}
 							loading={index >= 2 ? "lazy" : undefined}
-							className="size-full object-cover transition-transform duration-150 group-hover/cover:scale-105"
+							className="size-full object-cover"
 						/>
 						{item.images.length > 1 && (
 							<span className="pointer-events-none absolute right-1 bottom-1 inline-flex items-center gap-0.5 bg-background/85 px-1 py-0.5 text-[10px] font-medium text-foreground backdrop-blur-xs">
