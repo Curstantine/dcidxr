@@ -1,3 +1,6 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+
 import { sharedRelease } from "db/schema";
 import { eq, sql } from "drizzle-orm";
 
@@ -11,7 +14,11 @@ import {
 } from "../utils/db.ts";
 import { readJsonFile, resolvePath } from "../utils/files.ts";
 import { chunkIter, dedupeByKey, mapWithConcurrency } from "../utils/index.ts";
-import type { ShareChannel, SharingTransformOutputPayload } from "../utils/types.ts";
+import type {
+	ShareChannel,
+	SharingImagesIndexPayload,
+	SharingTransformOutputPayload,
+} from "../utils/types.ts";
 
 const SYNC_CONCURRENCY = 4;
 const BATCH_SIZE = 200;
@@ -23,9 +30,27 @@ const META_KEY_BY_CHANNEL: Record<ShareChannel, ServerMetaKey> = {
 	upload: "last_upload_indexed",
 };
 
+async function loadOptionalImagesIndex(
+	imagesIndexPath: string,
+): Promise<Record<string, string[]> | null> {
+	try {
+		await fs.access(imagesIndexPath);
+	} catch {
+		console.warn(
+			`No images.json found at ${imagesIndexPath}; preserving existing DB images for updated rows.`,
+		);
+		return null;
+	}
+
+	const payload = await readJsonFile<SharingImagesIndexPayload>(imagesIndexPath);
+	return payload.imagesByMessageId ?? {};
+}
+
 export async function syncSharing(channel: ShareChannel, inputArg?: string): Promise<void> {
 	const inputPath = resolvePath(inputArg, `dist/${channel}/transformed.json`);
+	const imagesIndexPath = path.join(path.dirname(inputPath), "images.json");
 	const input = await readJsonFile<SharingTransformOutputPayload>(inputPath);
+	const imagesByMessageId = await loadOptionalImagesIndex(imagesIndexPath);
 
 	if (!Array.isArray(input.releases)) {
 		throw new Error("Invalid input JSON: expected top-level 'releases' array.");
@@ -99,6 +124,7 @@ export async function syncSharing(channel: ShareChannel, inputArg?: string): Pro
 						genre: entry.genre,
 						downloadLinks: entry.downloadLinks,
 						infoLinks: entry.infoLinks,
+						images: imagesByMessageId ? (imagesByMessageId[entry.messageId] ?? []) : [],
 						notes: entry.notes,
 						searchVector,
 					};
@@ -123,6 +149,7 @@ export async function syncSharing(channel: ShareChannel, inputArg?: string): Pro
 						genre: sql`excluded.genre`,
 						downloadLinks: sql`excluded.download_links`,
 						infoLinks: sql`excluded.info_links`,
+						...(imagesByMessageId ? { images: sql`excluded.images` } : {}),
 						notes: sql`excluded.notes`,
 						searchVector: sql`excluded.search_vector`,
 					},

@@ -1,13 +1,15 @@
 import { useAsyncDebouncer } from "@tanstack/react-pacer";
 import { noop, type QueryClient, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { LucideCopy } from "lucide-react";
-import { type SubmitEvent, Suspense, useRef } from "react";
+import { LucideCopy, LucideImages } from "lucide-react";
+import { type SubmitEvent, Suspense, useRef, useState } from "react";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
+import { CoverToggle } from "@/components/cover-toggle";
 import { DownloadHostIcon } from "@/components/download-host-icon";
 import { FilterSelect } from "@/components/filter-select";
+import { ImageLightbox } from "@/components/image-lightbox";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
 import { SearchInput } from "@/components/search-input";
@@ -27,6 +29,8 @@ import {
 import { buildDiscordMessageLink, renderTextWithLinks } from "@/utils/links";
 
 import type { ShareChannel, ShareFormatFilter, ShareSearchType } from "@/types/sharing";
+
+import { useShowCovers } from "@/hooks/use-show-covers";
 
 export function loadSharingRoute(
 	channel: ShareChannel,
@@ -99,6 +103,7 @@ type SharingPageProps = {
 
 export function SharingPage({ channel, isAdmin, search, searchType, format }: SharingPageProps) {
 	const channelTag = getShareChannelTag(channel);
+	const [showCovers, setShowCovers] = useShowCovers();
 
 	return (
 		<PageShell
@@ -111,6 +116,7 @@ export function SharingPage({ channel, isAdmin, search, searchType, format }: Sh
 				</>
 			}
 			footer={<ServerMetaFooter keys={META_KEY_BY_CHANNEL[channel]} />}
+			footerActions={<CoverToggle checked={showCovers} onCheckedChange={setShowCovers} />}
 		>
 			<SharingForm
 				channel={channel}
@@ -125,6 +131,7 @@ export function SharingPage({ channel, isAdmin, search, searchType, format }: Sh
 					search={search}
 					searchType={searchType}
 					format={format}
+					showCovers={showCovers}
 				/>
 			</Suspense>
 		</PageShell>
@@ -232,51 +239,86 @@ function SharingResults({
 	search,
 	searchType,
 	format,
+	showCovers,
 }: {
 	channel: ShareChannel;
 	search?: string;
 	searchType: ShareSearchType;
 	format: ShareFormatFilter;
+	showCovers: boolean;
 }) {
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
 		sharingInfiniteQueryOptions({ channel, search, searchType, format }),
 	);
+	const [lightbox, setLightbox] = useState<{
+		title: string;
+		images: string[];
+		index: number;
+	} | null>(null);
 
 	const releases = data.pages.flatMap((p) => p.releases);
 
 	return (
-		<InfiniteResultsSection
-			isEmpty={releases.length === 0}
-			emptyMessage="No releases found"
-			hasNextPage={hasNextPage}
-			isFetchingNextPage={isFetchingNextPage}
-			onFetchNextPage={() => fetchNextPage()}
-		>
-			{releases.map((item, index) => (
-				<SharedReleaseCard key={item.id} item={item} deferred={index >= 6} />
-			))}
-		</InfiniteResultsSection>
+		<>
+			<InfiniteResultsSection
+				isEmpty={releases.length === 0}
+				emptyMessage="No releases found"
+				hasNextPage={hasNextPage}
+				isFetchingNextPage={isFetchingNextPage}
+				onFetchNextPage={() => fetchNextPage()}
+			>
+				{releases.map((item, index) => (
+					<SharedReleaseCard
+						key={item.id}
+						item={item}
+						index={index}
+						deferred={index >= 6}
+						showCovers={showCovers}
+						onOpenLightbox={(images, title) => setLightbox({ title, images, index: 0 })}
+					/>
+				))}
+			</InfiniteResultsSection>
+
+			<ImageLightbox
+				open={lightbox !== null}
+				title={lightbox?.title ?? ""}
+				images={lightbox?.images ?? []}
+				index={lightbox?.index ?? 0}
+				onIndexChange={(nextIndex) =>
+					setLightbox((prev) => (prev ? { ...prev, index: nextIndex } : null))
+				}
+				onClose={() => setLightbox(null)}
+			/>
+		</>
 	);
 }
 
 function SharedReleaseCard({
 	item,
+	index,
 	deferred,
+	showCovers,
+	onOpenLightbox,
 }: {
 	item: FetchSharingShape["releases"][number];
+	index: number;
 	deferred?: boolean;
+	showCovers: boolean;
+	onOpenLightbox: (images: string[], title: string) => void;
 }) {
 	const posted = formatPostedDate(item.postedAt);
+	const displayTitle = formatDisplayTitle(item);
+	const hasCover = showCovers && item.images.length > 0;
 
-	return (
-		<ResultListItem deferred={deferred}>
+	const cardContent = (
+		<>
 			<div className="flex items-start justify-between gap-2 pb-1">
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
 					<h2 className="font-medium">
 						{item.catalog && (
 							<span className="text-muted-foreground">[{item.catalog}] </span>
 						)}
-						{formatDisplayTitle(item)}
+						{displayTitle}
 					</h2>
 					{item.event && (
 						<Badge variant="outline" className="cursor-default">
@@ -385,6 +427,39 @@ function SharedReleaseCard({
 						</a>
 					))}
 				</div>
+			)}
+		</>
+	);
+
+	return (
+		<ResultListItem deferred={deferred}>
+			{hasCover ? (
+				<div className="flex items-start gap-3">
+					<button
+						type="button"
+						onClick={() => onOpenLightbox(item.images, displayTitle)}
+						aria-label={`View ${item.images.length} cover image${item.images.length === 1 ? "" : "s"} for ${displayTitle}`}
+						className="group/cover relative size-20 shrink-0 cursor-pointer overflow-hidden border border-border bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:size-24"
+					>
+						<img
+							src={item.images[0]}
+							alt=""
+							decoding="async"
+							fetchPriority={index === 0 ? "high" : undefined}
+							loading={index >= 2 ? "lazy" : undefined}
+							className="size-full object-cover transition-transform duration-150 group-hover/cover:scale-105"
+						/>
+						{item.images.length > 1 && (
+							<span className="pointer-events-none absolute right-1 bottom-1 inline-flex items-center gap-0.5 bg-background/85 px-1 py-0.5 text-[10px] font-medium text-foreground backdrop-blur-xs">
+								<LucideImages className="size-2.5" aria-hidden="true" />
+								{item.images.length}
+							</span>
+						)}
+					</button>
+					<div className="min-w-0 flex-1">{cardContent}</div>
+				</div>
+			) : (
+				cardContent
 			)}
 		</ResultListItem>
 	);

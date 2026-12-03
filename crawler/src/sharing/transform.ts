@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import {
 	extractUrlsWithContext,
 	getHostname,
@@ -10,15 +12,31 @@ import {
 } from "../utils/discord.ts";
 import { readJsonFile, resolvePath, writeJsonFile } from "../utils/files.ts";
 import type {
+	DiscordAttachment,
 	DiscordExportPayload,
 	DiscordMessage,
 	ShareChannel,
+	SharedAttachmentSource,
 	SharedDownloadLinkEntry,
 	SharedInfoLinkEntry,
 	SharedReleaseEntry,
 	ShareFormatKind,
 	SharingTransformOutputPayload,
 } from "../utils/types.ts";
+
+const IMAGE_EXTENSIONS = new Set([
+	".jpg",
+	".jpeg",
+	".jif",
+	".jfif",
+	".png",
+	".webp",
+	".gif",
+	".avif",
+	".bmp",
+	".tif",
+	".tiff",
+]);
 
 const DEFAULT_CHANNEL_IDS: Record<ShareChannel, string> = {
 	misc: "541811241824288779",
@@ -372,6 +390,56 @@ function addInfoLink(
 	});
 }
 
+function isImageAttachment(fileName: string, url: string): boolean {
+	const nameExt = path.extname(fileName).toLowerCase();
+	if (nameExt) {
+		return IMAGE_EXTENSIONS.has(nameExt);
+	}
+
+	try {
+		const urlExt = path.extname(new URL(url).pathname).toLowerCase();
+		return IMAGE_EXTENSIONS.has(urlExt);
+	} catch {
+		return false;
+	}
+}
+
+function extractImageAttachments(
+	attachments: DiscordAttachment[] | undefined,
+): SharedAttachmentSource[] {
+	if (!Array.isArray(attachments) || attachments.length === 0) {
+		return [];
+	}
+
+	const result: SharedAttachmentSource[] = [];
+	const seenIds = new Set<string>();
+
+	for (const attachment of attachments) {
+		const id = typeof attachment.id === "string" ? attachment.id.trim() : "";
+		const url = typeof attachment.url === "string" ? attachment.url.trim() : "";
+		if (!id || !/^https?:\/\//i.test(url) || seenIds.has(id)) {
+			continue;
+		}
+
+		const fileName = typeof attachment.fileName === "string" ? attachment.fileName.trim() : "";
+		if (!isImageAttachment(fileName, url)) {
+			continue;
+		}
+
+		const fileSizeBytes =
+			typeof attachment.fileSizeBytes === "number" &&
+			Number.isFinite(attachment.fileSizeBytes) &&
+			attachment.fileSizeBytes >= 0
+				? attachment.fileSizeBytes
+				: 0;
+
+		seenIds.add(id);
+		result.push({ id, url, fileName, fileSizeBytes });
+	}
+
+	return result;
+}
+
 export function parseSharingMessages(messages: DiscordMessage[]): SharedReleaseEntry[] {
 	const releases: SharedReleaseEntry[] = [];
 	const titleByMessageId = new Map<string, string>();
@@ -597,6 +665,7 @@ export function parseSharingMessages(messages: DiscordMessage[]): SharedReleaseE
 		);
 
 		const cleanedNotesLines = cleanSharingNotesLines(notesLines);
+		const attachments = extractImageAttachments(message.attachments);
 
 		releases.push({
 			messageId,
@@ -612,6 +681,7 @@ export function parseSharingMessages(messages: DiscordMessage[]): SharedReleaseE
 			genre,
 			downloadLinks,
 			infoLinks,
+			attachments,
 			notes: cleanedNotesLines.length > 0 ? cleanedNotesLines.join("\n") : null,
 		});
 	}
@@ -649,15 +719,17 @@ export async function transformSharing(
 	let lossyCount = 0;
 	let otherCount = 0;
 	let totalDlLinks = 0;
+	let totalAttachments = 0;
 
 	for (const rel of releases) {
 		totalDlLinks += rel.downloadLinks.length;
+		totalAttachments += rel.attachments.length;
 		if (rel.formatKind === "lossless") losslessCount += 1;
 		else if (rel.formatKind === "lossy") lossyCount += 1;
 		else otherCount += 1;
 	}
 
 	console.log(
-		`Wrote ${releases.length} ${channel} releases (${losslessCount} lossless, ${lossyCount} lossy, ${otherCount} other, ${totalDlLinks} download links) to ${outputPath}`,
+		`Wrote ${releases.length} ${channel} releases (${losslessCount} lossless, ${lossyCount} lossy, ${otherCount} other, ${totalDlLinks} download links, ${totalAttachments} image attachments) to ${outputPath}`,
 	);
 }

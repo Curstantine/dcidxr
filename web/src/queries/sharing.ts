@@ -17,6 +17,7 @@ import {
 } from "./search-helpers";
 
 import { db } from "@/db";
+import { env } from "@/env";
 
 const PAGE_SIZE = 50;
 
@@ -99,6 +100,7 @@ export const fetchSharing = createServerFn({ method: "GET" })
 					genre: true,
 					downloadLinks: true,
 					infoLinks: true,
+					images: true,
 					notes: true,
 				},
 				where: clause.where,
@@ -106,7 +108,16 @@ export const fetchSharing = createServerFn({ method: "GET" })
 				orderBy: clause.orderBy,
 			});
 
-			return { releases };
+			const r2PublicUrl = env.R2_PUBLIC_URL?.replace(/\/+$/, "");
+
+			return {
+				releases: releases.map((release) => ({
+					...release,
+					images: r2PublicUrl
+						? release.images.map((key) => `${r2PublicUrl}/${key.replace(/^\/+/, "")}`)
+						: [],
+				})),
+			};
 		},
 	);
 

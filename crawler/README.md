@@ -8,7 +8,7 @@ The crawler supports multiple channel groups:
 
 - **collections** - Main circle discographies (`transform` → `fetch` MEGA release metadata → `sync`)
 - **missing** - Missing discographies and releases (`transform` → `sync`)
-- **misc**, **ost**, **upload** - Shared release channels (`transform` → `sync`)
+- **misc**, **ost**, **upload** - Shared release channels (`transform` → `download-images` → `upload-images` → `sync`)
 - **change-log** - Changelog entries (`transform` → `sync`)
 
 ## Prerequisites
@@ -23,11 +23,25 @@ Create `.env.local` or `.env` in the `crawler` directory (loaded via `dotenv` in
 
 ```env
 DATABASE_URL=postgresql://user:password@localhost:5432/dcidxr
+
+# Cloudflare R2 (required for download-images / upload-images)
+R2_ACCOUNT_ID=your-cloudflare-account-id
+R2_ACCESS_KEY_ID=your-r2-access-key-id
+R2_SECRET_ACCESS_KEY=your-r2-secret-access-key
+R2_BUCKET_NAME=your-r2-bucket-name
+# Optional overrides:
+# R2_ENDPOINT=https://<account-id>.eu.r2.cloudflarestorage.com
+# IMAGE_DOWNLOAD_CONCURRENCY=8
+# IMAGE_UPLOAD_CONCURRENCY=16
 ```
 
 ### Variables
 
 - `DATABASE_URL` - PostgreSQL connection string used by `sync` commands (via `@neondatabase/serverless`)
+- `R2_ACCOUNT_ID` (or `R2_ENDPOINT`) - Cloudflare account ID or explicit S3 endpoint URL for R2
+- `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` - Cloudflare R2 S3 API credentials
+- `R2_BUCKET_NAME` - Target Cloudflare R2 bucket name
+- `IMAGE_DOWNLOAD_CONCURRENCY` / `IMAGE_UPLOAD_CONCURRENCY` - Optional concurrency overrides (defaults: `8` / `16`)
 
 ## Getting Started
 
@@ -59,9 +73,9 @@ pnpm --filter crawler sync
 - `pnpm fetch [inputPath] [outputPath]` - Run `collections fetch`
 - `pnpm sync [inputPath]` - Run `collections sync`
 - `pnpm transform:missing [inputPath] [outputPath]` / `pnpm sync:missing [inputPath]`
-- `pnpm transform:misc [inputPath] [outputPath]` / `pnpm sync:misc [inputPath]`
-- `pnpm transform:ost [inputPath] [outputPath]` / `pnpm sync:ost [inputPath]`
-- `pnpm transform:upload [inputPath] [outputPath]` / `pnpm sync:upload [inputPath]`
+- `pnpm transform:misc [inputPath] [outputPath]` / `pnpm download-images:misc` / `pnpm upload-images:misc` / `pnpm images:misc` / `pnpm sync:misc [inputPath]`
+- `pnpm transform:ost [inputPath] [outputPath]` / `pnpm download-images:ost` / `pnpm upload-images:ost` / `pnpm images:ost` / `pnpm sync:ost [inputPath]`
+- `pnpm transform:upload [inputPath] [outputPath]` / `pnpm download-images:upload` / `pnpm upload-images:upload` / `pnpm images:upload` / `pnpm sync:upload [inputPath]`
 - `pnpm transform:change-log [inputPath] [outputPath]` / `pnpm sync:change-log [inputPath]`
 - `pnpm format` - Format code with `oxfmt`
 - `pnpm lint` - Lint code with `oxlint`
@@ -81,7 +95,9 @@ node --experimental-strip-types ./src/index.ts <group> <action> [inputPath] [out
 - **missing transform**: `dist/missing/input.json` → `dist/missing/transformed.json`
 - **missing sync**: `dist/missing/transformed.json`
 - **`<misc|ost|upload>` transform**: `dist/<channel>/input.json` → `dist/<channel>/transformed.json`
-- **`<misc|ost|upload>` sync**: `dist/<channel>/transformed.json`
+- **`<misc|ost|upload>` download-images**: `dist/<channel>/transformed.json` → `dist/<channel>/images/` + `dist/<channel>/images-manifest.json`
+- **`<misc|ost|upload>` upload-images**: `dist/<channel>/transformed.json` + `dist/<channel>/images-manifest.json` → R2 + `dist/<channel>/images.json`
+- **`<misc|ost|upload>` sync**: `dist/<channel>/transformed.json` (+ `dist/<channel>/images.json` if present)
 - **change-log transform**: `dist/change-log/input.json` → `dist/change-log/transformed.json`
 - **change-log sync**: `dist/change-log/transformed.json`
 

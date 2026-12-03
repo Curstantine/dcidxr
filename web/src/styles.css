@@ -111,3 +111,23 @@
 		@apply bg-background text-foreground;
 	}
 }
+
+dialog:modal {
+	overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+	overflow: hidden;
+	overscroll-behavior: contain;
+}
+
+input[type="checkbox"][switch] {
+	accent-color: var(--primary);
+	margin: 0;
+	cursor: pointer;
+}
+
+input[type="checkbox"][switch]:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}

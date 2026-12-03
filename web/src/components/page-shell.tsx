@@ -17,6 +17,7 @@ type PageShellProps = {
 	skipTo?: string;
 	skipLabel?: string;
 	footer?: ReactNode;
+	footerActions?: ReactNode;
 	children: ReactNode;
 };
 
@@ -27,6 +28,7 @@ export function PageShell({
 	skipTo = "#results",
 	skipLabel = "Skip to results",
 	footer,
+	footerActions,
 	children,
 }: PageShellProps) {
 	return (
@@ -41,10 +43,11 @@ export function PageShell({
 
 			{children}
 
-			<footer className="mt-8 flex justify-end border-t border-border py-4 text-sm">
+			<footer className="mt-8 flex flex-wrap items-center justify-end gap-4 border-t border-border py-4 text-sm">
 				{footer}
 
 				<div className="flex-1" />
+				{footerActions}
 				<a
 					href={import.meta.env.VITE_SOURCE_URL}
 					target="_blank"

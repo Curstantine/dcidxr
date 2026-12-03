@@ -86,6 +86,13 @@ export type DiscordMention = {
 	nickname?: unknown;
 };
 
+export type DiscordAttachment = {
+	id?: unknown;
+	url?: unknown;
+	fileName?: unknown;
+	fileSizeBytes?: unknown;
+};
+
 export type DiscordMessage = {
 	id?: unknown;
 	type?: unknown;
@@ -94,6 +101,7 @@ export type DiscordMessage = {
 	content?: unknown;
 	author?: DiscordAuthor;
 	mentions?: DiscordMention[];
+	attachments?: DiscordAttachment[];
 	reference?: { messageId?: unknown };
 };
 
@@ -114,6 +122,13 @@ export type SharedInfoLinkEntry = {
 	url: string;
 };
 
+export type SharedAttachmentSource = {
+	id: string;
+	url: string;
+	fileName: string;
+	fileSizeBytes: number;
+};
+
 export type SharedReleaseEntry = {
 	messageId: string;
 	postedAt: string;
@@ -128,7 +143,37 @@ export type SharedReleaseEntry = {
 	genre: string | null;
 	downloadLinks: SharedDownloadLinkEntry[];
 	infoLinks: SharedInfoLinkEntry[];
+	attachments: SharedAttachmentSource[];
 	notes: string | null;
+};
+
+export type DownloadedImageRecord = {
+	key: string;
+	messageId: string;
+	attachmentId: string;
+	localPath: string;
+	sizeBytes: number;
+	originalSizeBytes: number;
+};
+
+export type ImageDownloadErrorRecord = {
+	key: string;
+	messageId: string;
+	attachmentId: string;
+	url: string;
+	reason: string;
+	status?: number;
+};
+
+export type SharingImageManifestPayload = {
+	channel: ShareChannel;
+	images: Record<string, DownloadedImageRecord>;
+	errors: Record<string, ImageDownloadErrorRecord>;
+};
+
+export type SharingImagesIndexPayload = {
+	channel: ShareChannel;
+	imagesByMessageId: Record<string, string[]>;
 };
 
 export type SharingTransformOutputPayload = {

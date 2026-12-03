@@ -5,13 +5,30 @@ import { sync } from "./collections/sync.ts";
 import { transform } from "./collections/transform.ts";
 import { syncMissing } from "./missing/sync.ts";
 import { transformMissing } from "./missing/transform.ts";
+import { downloadSharingImages } from "./sharing/download-images.ts";
 import { syncSharing } from "./sharing/sync.ts";
 import { transformSharing } from "./sharing/transform.ts";
+import { uploadSharingImages } from "./sharing/upload-images.ts";
 import { formatDuration, formatError } from "./utils/index.ts";
+import { hasR2Config } from "./utils/r2.ts";
 
 import "./utils/prelude.ts";
 
 type CommandHandler = (inputArg?: string, outputArg?: string) => Promise<void>;
+
+function createSharingCommands(channel: "misc" | "ost" | "upload"): Record<string, CommandHandler> {
+	return {
+		transform: (inputArg, outputArg) => transformSharing(channel, inputArg, outputArg),
+		"download-images": (inputArg, outputArg) =>
+			downloadSharingImages(channel, inputArg, outputArg),
+		"upload-images": (inputArg, outputArg) => uploadSharingImages(channel, inputArg, outputArg),
+		images: async (inputArg, outputArg) => {
+			await downloadSharingImages(channel, inputArg);
+			await uploadSharingImages(channel, inputArg, outputArg);
+		},
+		sync: (inputArg) => syncSharing(channel, inputArg),
+	};
+}
 
 const COMMANDS: Record<string, Record<string, CommandHandler>> = {
 	collections: {
@@ -23,18 +40,9 @@ const COMMANDS: Record<string, Record<string, CommandHandler>> = {
 		transform: (inputArg, outputArg) => transformMissing(inputArg, outputArg),
 		sync: (inputArg) => syncMissing(inputArg),
 	},
-	misc: {
-		transform: (inputArg, outputArg) => transformSharing("misc", inputArg, outputArg),
-		sync: (inputArg) => syncSharing("misc", inputArg),
-	},
-	ost: {
-		transform: (inputArg, outputArg) => transformSharing("ost", inputArg, outputArg),
-		sync: (inputArg) => syncSharing("ost", inputArg),
-	},
-	upload: {
-		transform: (inputArg, outputArg) => transformSharing("upload", inputArg, outputArg),
-		sync: (inputArg) => syncSharing("upload", inputArg),
-	},
+	misc: createSharingCommands("misc"),
+	ost: createSharingCommands("ost"),
+	upload: createSharingCommands("upload"),
 	"change-log": {
 		transform: (inputArg, outputArg) => transformChangeLog(inputArg, outputArg),
 		sync: (inputArg) => syncChangeLog(inputArg),
@@ -42,18 +50,34 @@ const COMMANDS: Record<string, Record<string, CommandHandler>> = {
 };
 
 async function runAll(): Promise<void> {
+	const r2Configured = hasR2Config();
+	const sharingChannels = ["misc", "ost", "upload"] as const;
+
 	const steps: Array<{ label: string; run: () => Promise<void> }> = [
 		{ label: "collections transform", run: () => transform() },
 		{ label: "collections fetch", run: () => fetchReleases() },
 		{ label: "collections sync", run: () => sync() },
 		{ label: "missing transform", run: () => transformMissing() },
 		{ label: "missing sync", run: () => syncMissing() },
-		{ label: "misc transform", run: () => transformSharing("misc") },
-		{ label: "misc sync", run: () => syncSharing("misc") },
-		{ label: "ost transform", run: () => transformSharing("ost") },
-		{ label: "ost sync", run: () => syncSharing("ost") },
-		{ label: "upload transform", run: () => transformSharing("upload") },
-		{ label: "upload sync", run: () => syncSharing("upload") },
+		...sharingChannels.flatMap((ch) => [
+			{ label: `${ch} transform`, run: () => transformSharing(ch) },
+			...(r2Configured
+				? [
+						{ label: `${ch} download-images`, run: () => downloadSharingImages(ch) },
+						{ label: `${ch} upload-images`, run: () => uploadSharingImages(ch) },
+					]
+				: [
+						{
+							label: `${ch} images (skipped)`,
+							run: async () => {
+								console.log(
+									`[all] Skipping ${ch} image download/upload (R2 env vars not configured).`,
+								);
+							},
+						},
+					]),
+			{ label: `${ch} sync`, run: () => syncSharing(ch) },
+		]),
 		{ label: "change-log transform", run: () => transformChangeLog() },
 		{ label: "change-log sync", run: () => syncChangeLog() },
 	];
@@ -124,6 +148,11 @@ function printUsage(): void {
 	console.error("  node src/index.ts missing transform [inputPath] [outputPath]");
 	console.error("  node src/index.ts missing sync [inputPath]");
 	console.error("  node src/index.ts <misc|ost|upload> transform [inputPath] [outputPath]");
+	console.error(
+		"  node src/index.ts <misc|ost|upload> download-images [inputPath] [manifestPath]",
+	);
+	console.error("  node src/index.ts <misc|ost|upload> upload-images [inputPath] [outputPath]");
+	console.error("  node src/index.ts <misc|ost|upload> images [inputPath] [outputPath]");
 	console.error("  node src/index.ts <misc|ost|upload> sync [inputPath]");
 	console.error("  node src/index.ts change-log transform [inputPath] [outputPath]");
 	console.error("  node src/index.ts change-log sync [inputPath]");
@@ -141,9 +170,15 @@ function printUsage(): void {
 	);
 	console.error("  missing sync:          input=dist/missing/transformed.json");
 	console.error(
-		"  <channel> transform:   input=dist/<channel>/input.json output=dist/<channel>/transformed.json",
+		"  <channel> transform:       input=dist/<channel>/input.json output=dist/<channel>/transformed.json",
 	);
-	console.error("  <channel> sync:        input=dist/<channel>/transformed.json");
+	console.error(
+		"  <channel> download-images: input=dist/<channel>/transformed.json manifest=dist/<channel>/images-manifest.json",
+	);
+	console.error(
+		"  <channel> upload-images:   input=dist/<channel>/transformed.json output=dist/<channel>/images.json",
+	);
+	console.error("  <channel> sync:            input=dist/<channel>/transformed.json");
 	console.error(
 		"  change-log transform:  input=dist/change-log/input.json output=dist/change-log/transformed.json",
 	);

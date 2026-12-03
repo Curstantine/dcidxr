@@ -9,10 +9,19 @@
 		"transform:missing": "node --experimental-strip-types ./src/index.ts missing transform",
 		"sync:missing": "node --experimental-strip-types ./src/index.ts missing sync",
 		"transform:misc": "node --experimental-strip-types ./src/index.ts misc transform",
+		"download-images:misc": "node --experimental-strip-types ./src/index.ts misc download-images",
+		"upload-images:misc": "node --experimental-strip-types ./src/index.ts misc upload-images",
+		"images:misc": "node --experimental-strip-types ./src/index.ts misc images",
 		"sync:misc": "node --experimental-strip-types ./src/index.ts misc sync",
 		"transform:ost": "node --experimental-strip-types ./src/index.ts ost transform",
+		"download-images:ost": "node --experimental-strip-types ./src/index.ts ost download-images",
+		"upload-images:ost": "node --experimental-strip-types ./src/index.ts ost upload-images",
+		"images:ost": "node --experimental-strip-types ./src/index.ts ost images",
 		"sync:ost": "node --experimental-strip-types ./src/index.ts ost sync",
 		"transform:upload": "node --experimental-strip-types ./src/index.ts upload transform",
+		"download-images:upload": "node --experimental-strip-types ./src/index.ts upload download-images",
+		"upload-images:upload": "node --experimental-strip-types ./src/index.ts upload upload-images",
+		"images:upload": "node --experimental-strip-types ./src/index.ts upload images",
 		"sync:upload": "node --experimental-strip-types ./src/index.ts upload sync",
 		"transform:change-log": "node --experimental-strip-types ./src/index.ts change-log transform",
 		"sync:change-log": "node --experimental-strip-types ./src/index.ts change-log sync",
@@ -21,6 +30,7 @@
 		"check": "oxlint && oxfmt --check && tsc --noEmit"
 	},
 	"dependencies": {
+		"@aws-sdk/client-s3": "^3.1183.0",
 		"@jabascript/core": "^0.6.0",
 		"@neondatabase/serverless": "^1.2.1",
 		"db": "workspace:*",
@@ -28,7 +38,8 @@
 		"drizzle-orm": "1.0.0-rc.4",
 		"kuroshiro-analyzer-kuromoji": "^1.1.0",
 		"kuroshiro-enhance": "^2.2.0",
-		"megajs": "workspace:^"
+		"megajs": "workspace:^",
+		"sharp": "^0.35.6"
 	},
 	"devDependencies": {
 		"@types/node": "^24.19.2",

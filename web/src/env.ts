@@ -13,6 +13,7 @@ export const env = createEnv({
 			z.string(),
 			z.transform((x) => x.split(";")),
 		),
+		R2_PUBLIC_URL: z.optional(z.string().check(z.url())),
 	},
 
 	/**

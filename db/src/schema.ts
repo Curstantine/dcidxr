@@ -177,6 +177,10 @@ export const sharedRelease = pgTable(
 			.$type<SharedInfoLink[]>()
 			.notNull()
 			.default(sql`'[]'::jsonb`),
+		images: text("images")
+			.array()
+			.notNull()
+			.default(sql`ARRAY[]::text[]`),
 		notes: text("notes"),
 		searchVector: tsvector("search_vector")
 			.notNull()
