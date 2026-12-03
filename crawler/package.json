@@ -33,6 +33,7 @@
 		"@aws-sdk/client-s3": "^3.1183.0",
 		"@jabascript/core": "^0.6.0",
 		"@neondatabase/serverless": "^1.2.1",
+		"@vingle/bmp-js": "^0.2.5",
 		"db": "workspace:*",
 		"dotenv": "^18.0.10",
 		"drizzle-orm": "1.0.0-rc.4",

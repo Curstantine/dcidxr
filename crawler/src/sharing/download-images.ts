@@ -2,7 +2,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 
 import { wait } from "@jabascript/core";
-import sharp from "sharp";
+import bmp from "@vingle/bmp-js";
+import sharp, { type Raw } from "sharp";
 
 import { readJsonFile, resolvePath, writeJsonFile } from "../utils/files.ts";
 import { formatError } from "../utils/index.ts";
@@ -67,25 +68,59 @@ function formatMB(bytes: number): string {
 	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export async function optimizeImageBuffer(rawBuffer: Buffer): Promise<Buffer> {
-	const meta = await sharp(rawBuffer, {
-		animated: true,
-		limitInputPixels: SHARP_LIMIT_INPUT_PIXELS,
-	}).metadata();
+function isBmpBuffer(buffer: Buffer): boolean {
+	return buffer.byteLength >= 2 && buffer[0] === 0x42 && buffer[1] === 0x4d;
+}
 
-	if (!meta.format || !meta.width || !meta.height) {
-		throw new Error("Invalid image metadata");
+export async function optimizeImageBuffer(rawBuffer: Buffer): Promise<Buffer> {
+	let inputBuffer = rawBuffer;
+	let rawInput: Raw | undefined;
+	let format: string;
+	let width: number;
+	let frameHeight: number;
+	let isAnimated = false;
+	let needsRotate = false;
+
+	if (isBmpBuffer(rawBuffer)) {
+		const decoded = bmp.decode(rawBuffer, true);
+		if (!decoded.width || !decoded.height) {
+			throw new Error("Invalid BMP metadata");
+		}
+		if (decoded.width * decoded.height > SHARP_LIMIT_INPUT_PIXELS) {
+			throw new Error("Input image exceeds pixel limit");
+		}
+		inputBuffer = decoded.data;
+		rawInput = {
+			width: decoded.width,
+			height: decoded.height,
+			channels: 4,
+		};
+		format = "bmp";
+		width = decoded.width;
+		frameHeight = decoded.height;
+	} else {
+		const meta = await sharp(rawBuffer, {
+			animated: true,
+			limitInputPixels: SHARP_LIMIT_INPUT_PIXELS,
+		}).metadata();
+
+		if (!meta.format || !meta.width || !meta.height) {
+			throw new Error("Invalid image metadata");
+		}
+
+		isAnimated = (meta.pages ?? 1) > 1;
+		frameHeight = isAnimated
+			? (meta.pageHeight ?? Math.floor(meta.height / (meta.pages ?? 1)))
+			: meta.height;
+		needsRotate = meta.orientation !== undefined && meta.orientation !== 1;
+		format = meta.format;
+		width = meta.width;
 	}
 
-	const isAnimated = (meta.pages ?? 1) > 1;
-	const frameHeight = isAnimated
-		? (meta.pageHeight ?? Math.floor(meta.height / (meta.pages ?? 1)))
-		: meta.height;
-	const needsResize = meta.width > MAX_DIMENSION || frameHeight > MAX_DIMENSION;
-	const needsRotate = meta.orientation !== undefined && meta.orientation !== 1;
+	const needsResize = width > MAX_DIMENSION || frameHeight > MAX_DIMENSION;
 
 	if (
-		meta.format === "webp" &&
+		format === "webp" &&
 		!needsResize &&
 		!needsRotate &&
 		rawBuffer.byteLength <= MAX_SIZE_BYTES
@@ -94,10 +129,12 @@ export async function optimizeImageBuffer(rawBuffer: Buffer): Promise<Buffer> {
 	}
 
 	const encodeWebp = (animated: boolean, quality: number): Promise<Buffer> => {
-		let pipeline = sharp(rawBuffer, {
-			animated,
-			limitInputPixels: SHARP_LIMIT_INPUT_PIXELS,
-		}).rotate();
+		let pipeline = rawInput
+			? sharp(inputBuffer, { raw: rawInput })
+			: sharp(inputBuffer, {
+					animated,
+					limitInputPixels: SHARP_LIMIT_INPUT_PIXELS,
+				}).rotate();
 
 		if (needsResize) {
 			pipeline = pipeline.resize({
