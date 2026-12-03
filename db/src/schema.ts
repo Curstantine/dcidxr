@@ -51,8 +51,8 @@ const tsvector = customType<{ data: string }>({
 	},
 });
 
-export const circle = pgTable(
-	"circle",
+export const collectionCircle = pgTable(
+	"collection_circle",
 	{
 		id: serial("id").primaryKey(),
 		name: text("name").notNull(),
@@ -68,13 +68,13 @@ export const circle = pgTable(
 			.default(sql`''::tsvector`),
 	},
 	(table) => [
-		index("circles_name_idx").on(table.name),
-		index("circles_search_vector_idx").using("gin", table.searchVector),
+		index("collection_circles_name_idx").on(table.name),
+		index("collection_circles_search_vector_idx").using("gin", table.searchVector),
 	],
 );
 
-export const release = pgTable(
-	"release",
+export const collectionRelease = pgTable(
+	"collection_release",
 	{
 		id: serial("id").primaryKey(),
 		name: text("name").notNull(),
@@ -82,30 +82,30 @@ export const release = pgTable(
 		megaLink: text("mega_link").notNull(),
 		circleId: integer("circle_id")
 			.notNull()
-			.references(() => circle.id, { onDelete: "cascade" }),
+			.references(() => collectionCircle.id, { onDelete: "cascade" }),
 	},
 	(table) => [
-		index("releases_name_idx").on(table.name),
-		index("releases_circle_id_idx").on(table.circleId),
+		index("collection_releases_name_idx").on(table.name),
+		index("collection_releases_circle_id_idx").on(table.circleId),
 	],
 );
 
-export const track = pgTable(
-	"track",
+export const collectionTrack = pgTable(
+	"collection_track",
 	{
 		id: serial("id").primaryKey(),
 		name: text("name").notNull(),
 		circleId: integer("circle_id")
 			.notNull()
-			.references(() => circle.id, { onDelete: "cascade" }),
+			.references(() => collectionCircle.id, { onDelete: "cascade" }),
 		releaseId: integer("release_id")
 			.notNull()
-			.references(() => release.id, { onDelete: "cascade" }),
+			.references(() => collectionRelease.id, { onDelete: "cascade" }),
 	},
 	(table) => [
-		index("tracks_circle_id_idx").on(table.circleId),
-		index("tracks_release_id_idx").on(table.releaseId),
-		index("tracks_release_id_name_idx").on(table.releaseId, table.name),
+		index("collection_tracks_circle_id_idx").on(table.circleId),
+		index("collection_tracks_release_id_idx").on(table.releaseId),
+		index("collection_tracks_release_id_name_idx").on(table.releaseId, table.name),
 	],
 );
 
@@ -114,7 +114,9 @@ export const missingDiscography = pgTable(
 	{
 		id: serial("id").primaryKey(),
 		circleName: text("circle_name").notNull(),
-		circleId: integer("circle_id").references(() => circle.id, { onDelete: "set null" }),
+		circleId: integer("circle_id").references(() => collectionCircle.id, {
+			onDelete: "set null",
+		}),
 		messageId: text("message_id").notNull(),
 		messageIndex: integer("message_index").notNull().default(0),
 		discordLink: text("discord_link").notNull(),
@@ -191,8 +193,8 @@ export const sharedRelease = pgTable(
 	],
 );
 
-export const changeLogEntry = pgTable(
-	"change_log_entry",
+export const changeLog = pgTable(
+	"change_log",
 	{
 		id: serial("id").primaryKey(),
 		messageId: text("message_id").notNull(),
@@ -202,7 +204,9 @@ export const changeLogEntry = pgTable(
 		postedAt: timestamp("posted_at", { withTimezone: true }).notNull(),
 		action: changeLogActionEnum("action").notNull().default("other"),
 		circleName: text("circle_name"),
-		circleId: integer("circle_id").references(() => circle.id, { onDelete: "set null" }),
+		circleId: integer("circle_id").references(() => collectionCircle.id, {
+			onDelete: "set null",
+		}),
 		releases: text("releases")
 			.array()
 			.notNull()
@@ -214,12 +218,12 @@ export const changeLogEntry = pgTable(
 			.default(sql`''::tsvector`),
 	},
 	(table) => [
-		uniqueIndex("change_log_entries_message_idx").on(table.messageId, table.messageIndex),
-		index("change_log_entries_posted_at_idx").on(table.postedAt, table.id),
-		index("change_log_entries_action_idx").on(table.action),
-		index("change_log_entries_circle_name_idx").on(table.circleName),
-		index("change_log_entries_circle_id_idx").on(table.circleId),
-		index("change_log_entries_search_vector_idx").using("gin", table.searchVector),
+		uniqueIndex("change_logs_message_idx").on(table.messageId, table.messageIndex),
+		index("change_logs_posted_at_idx").on(table.postedAt, table.id),
+		index("change_logs_action_idx").on(table.action),
+		index("change_logs_circle_name_idx").on(table.circleName),
+		index("change_logs_circle_id_idx").on(table.circleId),
+		index("change_logs_search_vector_idx").using("gin", table.searchVector),
 	],
 );
 

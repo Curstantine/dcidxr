@@ -1,4 +1,4 @@
-import { changeLogEntry, circle } from "db/schema";
+import { changeLog, collectionCircle } from "db/schema";
 import { sql } from "drizzle-orm";
 
 import "../utils/prelude.ts";
@@ -34,10 +34,10 @@ export async function syncChangeLog(inputArg?: string): Promise<void> {
 	await withSyncDb(async (db) => {
 		const existingCircles = await db
 			.select({
-				id: circle.id,
-				name: circle.name,
+				id: collectionCircle.id,
+				name: collectionCircle.name,
 			})
-			.from(circle);
+			.from(collectionCircle);
 
 		const circleIdByLowerName = new Map<string, number>();
 		for (const c of existingCircles) {
@@ -62,11 +62,11 @@ export async function syncChangeLog(inputArg?: string): Promise<void> {
 
 		const existingRows = await db
 			.select({
-				id: changeLogEntry.id,
-				messageId: changeLogEntry.messageId,
-				messageIndex: changeLogEntry.messageIndex,
+				id: changeLog.id,
+				messageId: changeLog.messageId,
+				messageIndex: changeLog.messageIndex,
 			})
-			.from(changeLogEntry);
+			.from(changeLog);
 
 		const incomingKeys = new Set(entries.map((e) => entryKey(e.messageId, e.messageIndex)));
 		const staleIds = existingRows
@@ -75,13 +75,7 @@ export async function syncChangeLog(inputArg?: string): Promise<void> {
 
 		const deletedCount = staleIds.length;
 		if (deletedCount > 0) {
-			await deleteByIdsInChunks(
-				db,
-				changeLogEntry,
-				changeLogEntry.id,
-				staleIds,
-				DELETE_CHUNK_SIZE,
-			);
+			await deleteByIdsInChunks(db, changeLog, changeLog.id, staleIds, DELETE_CHUNK_SIZE);
 		}
 
 		const batches = Array.from(chunkIter(entries, BATCH_SIZE));
@@ -115,10 +109,10 @@ export async function syncChangeLog(inputArg?: string): Promise<void> {
 			);
 
 			await db
-				.insert(changeLogEntry)
+				.insert(changeLog)
 				.values(values)
 				.onConflictDoUpdate({
-					target: [changeLogEntry.messageId, changeLogEntry.messageIndex],
+					target: [changeLog.messageId, changeLog.messageIndex],
 					set: {
 						discordLink: sql`excluded.discord_link`,
 						collectionLink: sql`excluded.collection_link`,

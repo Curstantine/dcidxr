@@ -1,4 +1,4 @@
-import { circle, release, track } from "db/schema";
+import { collectionCircle, collectionRelease, collectionTrack } from "db/schema";
 import { eq, inArray } from "drizzle-orm";
 
 import "../utils/prelude.ts";
@@ -21,7 +21,7 @@ type ExistingCircleRow = {
 	id: number;
 	name: string;
 	megaLinks: string[];
-	status: typeof circle.$inferSelect.status;
+	status: typeof collectionCircle.$inferSelect.status;
 	statusText: string;
 	missingLink: string | null;
 };
@@ -52,15 +52,15 @@ export async function sync(inputArg?: string): Promise<void> {
 			console.log("Collecting data for", chunk.length, "circles");
 			const existing = await db
 				.select({
-					id: circle.id,
-					name: circle.name,
-					megaLinks: circle.megaLinks,
-					status: circle.status,
-					statusText: circle.statusText,
-					missingLink: circle.missingLink,
+					id: collectionCircle.id,
+					name: collectionCircle.name,
+					megaLinks: collectionCircle.megaLinks,
+					status: collectionCircle.status,
+					statusText: collectionCircle.statusText,
+					missingLink: collectionCircle.missingLink,
 				})
-				.from(circle)
-				.where(inArray(circle.name, chunk));
+				.from(collectionCircle)
+				.where(inArray(collectionCircle.name, chunk));
 
 			for (const row of existing) {
 				existingByName.set(row.name, row);
@@ -74,13 +74,13 @@ export async function sync(inputArg?: string): Promise<void> {
 		console.log("Inserting", missing.length, "missing circles...");
 
 		for (const chunk of chunkIter(missing, CHUNK_SIZE)) {
-			const inserted = await db.insert(circle).values(chunk).returning({
-				id: circle.id,
-				name: circle.name,
-				megaLinks: circle.megaLinks,
-				status: circle.status,
-				statusText: circle.statusText,
-				missingLink: circle.missingLink,
+			const inserted = await db.insert(collectionCircle).values(chunk).returning({
+				id: collectionCircle.id,
+				name: collectionCircle.name,
+				megaLinks: collectionCircle.megaLinks,
+				status: collectionCircle.status,
+				statusText: collectionCircle.statusText,
+				missingLink: collectionCircle.missingLink,
 			});
 
 			for (const row of inserted) {
@@ -106,8 +106,8 @@ export async function sync(inputArg?: string): Promise<void> {
 					const id = currentCircle.id;
 					const existing = await tx
 						.select()
-						.from(release)
-						.where(eq(release.circleId, id));
+						.from(collectionRelease)
+						.where(eq(collectionRelease.circleId, id));
 
 					const existingLinks = new Map(existing.map((x) => [x.megaLink, x]));
 					const incoming = new Set(group.releases.map((x) => x.link));
@@ -117,7 +117,13 @@ export async function sync(inputArg?: string): Promise<void> {
 						.map((r) => r.id);
 					if (toDelete.length > 0) {
 						dCount += toDelete.length;
-						await deleteByIdsInChunks(tx, release, release.id, toDelete, CHUNK_SIZE);
+						await deleteByIdsInChunks(
+							tx,
+							collectionRelease,
+							collectionRelease.id,
+							toDelete,
+							CHUNK_SIZE,
+						);
 					}
 
 					const releasesToInsert = [];
@@ -152,9 +158,9 @@ export async function sync(inputArg?: string): Promise<void> {
 						await Promise.all(
 							updateChunk.map((updateItem) =>
 								tx
-									.update(release)
+									.update(collectionRelease)
 									.set({ name: updateItem.name, sizeMb: updateItem.sizeMb })
-									.where(eq(release.id, updateItem.id)),
+									.where(eq(collectionRelease.id, updateItem.id)),
 							),
 						);
 					}
@@ -162,8 +168,8 @@ export async function sync(inputArg?: string): Promise<void> {
 					if (releaseIdsToClearTracks.length > 0) {
 						await deleteByIdsInChunks(
 							tx,
-							track,
-							track.releaseId,
+							collectionTrack,
+							collectionTrack.releaseId,
 							releaseIdsToClearTracks,
 							CHUNK_SIZE,
 						);
@@ -179,9 +185,12 @@ export async function sync(inputArg?: string): Promise<void> {
 							}));
 
 							const inserted = await tx
-								.insert(release)
+								.insert(collectionRelease)
 								.values(dbPayload)
-								.returning({ id: release.id, megaLink: release.megaLink });
+								.returning({
+									id: collectionRelease.id,
+									megaLink: collectionRelease.megaLink,
+								});
 
 							iCount += inserted.length;
 							const idMap = new Map(inserted.map((i) => [i.megaLink, i.id]));
@@ -204,7 +213,7 @@ export async function sync(inputArg?: string): Promise<void> {
 
 					if (tracksToInsert.length > 0) {
 						for (const chunk of chunkIter(tracksToInsert, CHUNK_SIZE)) {
-							await tx.insert(track).values(chunk);
+							await tx.insert(collectionTrack).values(chunk);
 						}
 					}
 
@@ -228,7 +237,7 @@ export async function sync(inputArg?: string): Promise<void> {
 					}
 
 					await tx
-						.update(circle)
+						.update(collectionCircle)
 						.set({
 							megaLinks: nextMeta.megaLinks,
 							status: nextMeta.status,
@@ -236,7 +245,7 @@ export async function sync(inputArg?: string): Promise<void> {
 							missingLink: nextMeta.missingLink,
 							searchVector,
 						})
-						.where(eq(circle.id, id));
+						.where(eq(collectionCircle.id, id));
 
 					processedCount += 1;
 					console.log(
@@ -267,7 +276,7 @@ export async function sync(inputArg?: string): Promise<void> {
 	});
 }
 
-const fetchGroupToCircleInsert = (x: FetchGroup): typeof circle.$inferInsert => {
+const fetchGroupToCircleInsert = (x: FetchGroup): typeof collectionCircle.$inferInsert => {
 	const status = normalizeStatus(x.status);
 	return {
 		name: x.circle,

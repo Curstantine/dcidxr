@@ -13,22 +13,34 @@ export const relations = defineRelations(schema, (r) => ({
 		accounts: r.many.account(),
 		sessions: r.many.session(),
 	},
-	release: {
-		circle: r.one.circle({ from: r.release.circleId, to: r.circle.id }),
-		tracks: r.many.track(),
+	collectionRelease: {
+		circle: r.one.collectionCircle({
+			from: r.collectionRelease.circleId,
+			to: r.collectionCircle.id,
+		}),
+		tracks: r.many.collectionTrack(),
 	},
-	track: {
-		circle: r.one.circle({ from: r.track.circleId, to: r.circle.id }),
-		release: r.one.release({ from: r.track.releaseId, to: r.release.id }),
+	collectionTrack: {
+		circle: r.one.collectionCircle({
+			from: r.collectionTrack.circleId,
+			to: r.collectionCircle.id,
+		}),
+		release: r.one.collectionRelease({
+			from: r.collectionTrack.releaseId,
+			to: r.collectionRelease.id,
+		}),
 	},
-	circle: {
-		releases: r.many.release(),
-		tracks: r.many.track(),
+	collectionCircle: {
+		releases: r.many.collectionRelease(),
+		tracks: r.many.collectionTrack(),
 		missingDiscographies: r.many.missingDiscography(),
-		changeLogEntries: r.many.changeLogEntry(),
+		changeLogs: r.many.changeLog(),
 	},
 	missingDiscography: {
-		circle: r.one.circle({ from: r.missingDiscography.circleId, to: r.circle.id }),
+		circle: r.one.collectionCircle({
+			from: r.missingDiscography.circleId,
+			to: r.collectionCircle.id,
+		}),
 		releases: r.many.missingRelease(),
 	},
 	missingRelease: {
@@ -37,7 +49,7 @@ export const relations = defineRelations(schema, (r) => ({
 			to: r.missingDiscography.id,
 		}),
 	},
-	changeLogEntry: {
-		circle: r.one.circle({ from: r.changeLogEntry.circleId, to: r.circle.id }),
+	changeLog: {
+		circle: r.one.collectionCircle({ from: r.changeLog.circleId, to: r.collectionCircle.id }),
 	},
 }));

@@ -37,7 +37,7 @@ export const fetchChangeLog = createServerFn({ method: "GET" })
 			const { sv, svs } = normalizeSearch(search);
 
 			type ChangeLogQueryArgs = NonNullable<
-				Parameters<typeof db.query.changeLogEntry.findMany>["0"]
+				Parameters<typeof db.query.changeLog.findMany>["0"]
 			>;
 
 			const clause: ChangeLogQueryArgs = {
@@ -76,7 +76,7 @@ export const fetchChangeLog = createServerFn({ method: "GET" })
 				}
 			}
 
-			const entries = await db.query.changeLogEntry.findMany({
+			const entries = await db.query.changeLog.findMany({
 				limit: PAGE_SIZE,
 				columns: {
 					id: true,

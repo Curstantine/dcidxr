@@ -1,4 +1,4 @@
-import { circle, missingDiscography, missingRelease } from "db/schema";
+import { collectionCircle, missingDiscography, missingRelease } from "db/schema";
 import { eq } from "drizzle-orm";
 
 import "../utils/prelude.ts";
@@ -43,11 +43,11 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 	await withSyncDb(async (db) => {
 		const existingCircles = await db
 			.select({
-				id: circle.id,
-				name: circle.name,
-				missingLink: circle.missingLink,
+				id: collectionCircle.id,
+				name: collectionCircle.name,
+				missingLink: collectionCircle.missingLink,
 			})
-			.from(circle);
+			.from(collectionCircle);
 
 		const circleIdByLowerName = new Map<string, number>();
 		const circleIdByMessageId = new Map<string, number>();

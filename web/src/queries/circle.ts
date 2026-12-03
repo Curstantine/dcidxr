@@ -30,7 +30,9 @@ export const fetchCircles = createServerFn({ method: "GET" })
 	.handler(async ({ data: { search, cursor, cursorRank, searchType, includeTracks } }) => {
 		const { sv, svs } = normalizeSearch(search);
 
-		type CircleQueryArgs = NonNullable<Parameters<typeof db.query.circle.findMany>["0"]>;
+		type CircleQueryArgs = NonNullable<
+			Parameters<typeof db.query.collectionCircle.findMany>["0"]
+		>;
 		const clause: CircleQueryArgs = {
 			orderBy: { id: "asc" },
 			where: cursor !== undefined ? { id: { gt: cursor } } : undefined,
@@ -56,7 +58,7 @@ export const fetchCircles = createServerFn({ method: "GET" })
 			}
 		}
 
-		const circles = await db.query.circle.findMany({
+		const circles = await db.query.collectionCircle.findMany({
 			limit: PAGE_SIZE,
 			columns: {
 				id: true,

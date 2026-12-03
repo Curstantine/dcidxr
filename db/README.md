@@ -5,7 +5,7 @@ Shared Drizzle ORM PostgreSQL schema, relations, and `drizzle-kit` configuration
 ## Exports
 
 - `db` (`./src/index.ts`) - Re-exports schema tables/enums and `relations`
-- `db/schema` (`./src/schema.ts`) - Application tables (`circle`, `release`, `track`, `missing_discography`, `missing_release`, `shared_release`, `change_log_entry`, `server_meta`), enums, and Better Auth tables (`user`, `session`, `account`, `verification` from `./src/schema.auth.ts`)
+- `db/schema` (`./src/schema.ts`) - Application tables (`collection_circle`, `collection_release`, `collection_track`, `missing_discography`, `missing_release`, `shared_release`, `change_log`, `server_meta`), enums, and Better Auth tables (`user`, `session`, `account`, `verification` from `./src/schema.auth.ts`)
 - `db/relations` (`./src/relations.ts`) - Drizzle v1 `defineRelations` definitions
 
 ## Environment Variables
