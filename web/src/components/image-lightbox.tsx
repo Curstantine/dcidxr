@@ -1,5 +1,5 @@
-import { LucideChevronLeft, LucideChevronRight, LucideX } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useRef } from "react";
+import { LucideChevronLeft, LucideChevronRight, LucideLoader2, LucideX } from "lucide-react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/button";
 
@@ -22,10 +22,19 @@ export function ImageLightbox({
 }: ImageLightboxProps) {
 	const titleId = useId();
 	const dialogRef = useRef<HTMLDialogElement>(null);
+	const imgRef = useRef<HTMLImageElement>(null);
+	const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
 
 	const total = images.length;
 	const safeIndex = total > 0 ? ((index % total) + total) % total : 0;
 	const currentImage = total > 0 ? images[safeIndex] : undefined;
+	const isLoading = Boolean(open && currentImage && loadedSrc !== currentImage);
+
+	useEffect(() => {
+		if (open && currentImage && imgRef.current?.complete && imgRef.current.naturalWidth > 0) {
+			setLoadedSrc(currentImage);
+		}
+	}, [open, currentImage]);
 
 	useEffect(() => {
 		const dialog = dialogRef.current;
@@ -139,12 +148,27 @@ export function ImageLightbox({
 							</Button>
 						)}
 
+						{isLoading && (
+							<div
+								className="pointer-events-none absolute inset-0 flex items-center justify-center"
+								aria-hidden="true"
+							>
+								<LucideLoader2 className="size-6 animate-spin text-muted-foreground" />
+							</div>
+						)}
+
 						<img
+							key={currentImage}
+							ref={imgRef}
 							src={currentImage}
 							alt={
 								total > 1 ? `${title} (image ${safeIndex + 1} of ${total})` : title
 							}
-							className="max-h-[75dvh] max-w-full object-contain"
+							onLoad={() => setLoadedSrc(currentImage)}
+							onError={() => setLoadedSrc(currentImage)}
+							className={`max-h-[75dvh] max-w-full object-contain transition-opacity duration-150 ${
+								isLoading ? "opacity-0" : "opacity-100"
+							}`}
 						/>
 
 						{total > 1 && (

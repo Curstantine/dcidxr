@@ -1,8 +1,8 @@
 import { useAsyncDebouncer } from "@tanstack/react-pacer";
 import { noop, type QueryClient, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { LucideCopy, LucideImages } from "lucide-react";
-import { type SubmitEvent, Suspense, useRef, useState } from "react";
+import { LucideCopy, LucideImages, LucideLoader2 } from "lucide-react";
+import { type SubmitEvent, Suspense, useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
@@ -325,7 +325,22 @@ function SharedReleaseCard({
 }) {
 	const posted = formatPostedDate(item.postedAt);
 	const displayTitle = formatDisplayTitle(item);
-	const hasCover = showCovers && item.images.length > 0;
+	const coverSrc = item.images[0];
+	const hasCover = showCovers && Boolean(coverSrc);
+	const coverImgRef = useRef<HTMLImageElement>(null);
+	const [loadedCoverSrc, setLoadedCoverSrc] = useState<string | null>(null);
+	const isCoverLoading = Boolean(hasCover && coverSrc && loadedCoverSrc !== coverSrc);
+
+	useEffect(() => {
+		if (
+			hasCover &&
+			coverSrc &&
+			coverImgRef.current?.complete &&
+			coverImgRef.current.naturalWidth > 0
+		) {
+			setLoadedCoverSrc(coverSrc);
+		}
+	}, [hasCover, coverSrc]);
 
 	const cardContent = (
 		<>
@@ -458,13 +473,26 @@ function SharedReleaseCard({
 						aria-label={`View ${item.images.length} cover image${item.images.length === 1 ? "" : "s"} for ${displayTitle}`}
 						className="relative mx-auto aspect-square w-full max-w-64 shrink-0 cursor-pointer overflow-hidden border border-border bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:mx-0 sm:size-24"
 					>
+						{isCoverLoading && (
+							<div
+								className="pointer-events-none absolute inset-0 flex items-center justify-center bg-muted"
+								aria-hidden="true"
+							>
+								<LucideLoader2 className="size-4 animate-spin text-muted-foreground" />
+							</div>
+						)}
 						<img
-							src={item.images[0]}
+							ref={coverImgRef}
+							src={coverSrc}
 							alt=""
 							decoding="async"
 							fetchPriority={index === 0 ? "high" : undefined}
 							loading={index >= 2 ? "lazy" : undefined}
-							className="size-full object-cover"
+							onLoad={() => setLoadedCoverSrc(coverSrc ?? null)}
+							onError={() => setLoadedCoverSrc(coverSrc ?? null)}
+							className={`size-full object-cover transition-opacity duration-150 ${
+								isCoverLoading ? "opacity-0" : "opacity-100"
+							}`}
 						/>
 						{item.images.length > 1 && (
 							<span className="pointer-events-none absolute right-1 bottom-1 inline-flex items-center gap-0.5 bg-background/85 px-1 py-0.5 text-[10px] font-medium text-foreground backdrop-blur-xs">
