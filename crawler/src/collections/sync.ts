@@ -24,7 +24,6 @@ type ExistingCircleRow = {
 	status: typeof collectionCircle.$inferSelect.status;
 	statusText: string;
 	messageId: string | null;
-	missingMessageId: string | null;
 };
 
 function arraysEqual(a: string[], b: string[]): boolean {
@@ -59,7 +58,6 @@ export async function sync(inputArg?: string): Promise<void> {
 					status: collectionCircle.status,
 					statusText: collectionCircle.statusText,
 					messageId: collectionCircle.messageId,
-					missingMessageId: collectionCircle.missingMessageId,
 				})
 				.from(collectionCircle)
 				.where(inArray(collectionCircle.name, chunk));
@@ -83,7 +81,6 @@ export async function sync(inputArg?: string): Promise<void> {
 				status: collectionCircle.status,
 				statusText: collectionCircle.statusText,
 				messageId: collectionCircle.messageId,
-				missingMessageId: collectionCircle.missingMessageId,
 			});
 
 			for (const row of inserted) {
@@ -233,7 +230,6 @@ export async function sync(inputArg?: string): Promise<void> {
 						currentCircle.status !== nextMeta.status ||
 						currentCircle.statusText !== nextMeta.statusText ||
 						currentCircle.messageId !== nextMeta.messageId ||
-						currentCircle.missingMessageId !== nextMeta.missingMessageId ||
 						!arraysEqual(currentCircle.megaLinks, nextMeta.megaLinks ?? []);
 
 					if (metaChanged) {
@@ -247,7 +243,6 @@ export async function sync(inputArg?: string): Promise<void> {
 							status: nextMeta.status,
 							statusText: nextMeta.statusText,
 							messageId: nextMeta.messageId,
-							missingMessageId: nextMeta.missingMessageId,
 							searchVector,
 						})
 						.where(eq(collectionCircle.id, id));
@@ -288,7 +283,6 @@ const fetchGroupToCircleInsert = (x: FetchGroup): typeof collectionCircle.$infer
 		megaLinks: x.links,
 		status,
 		messageId: x.messageId ?? null,
-		missingMessageId: x.missingMessageId ?? null,
 		statusText: buildStatusText(x, status),
 	};
 };
@@ -308,7 +302,6 @@ const normalizeCircle = (c: FetchGroup): FetchGroup => {
 		circle: circleName,
 		links,
 		messageId: normalizeString(c.messageId),
-		missingMessageId: normalizeString(c.missingMessageId),
 		status: normalizeString(c.status),
 		statusMeta: normalizeString(c.statusMeta),
 		releases,

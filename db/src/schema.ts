@@ -64,7 +64,6 @@ export const collectionCircle = pgTable(
 		status: circleStatusEnum("status").notNull().default("incomplete"),
 		statusText: text("status_text").notNull().default("Missing releases"),
 		messageId: text("message_id"),
-		missingMessageId: text("missing_message_id"),
 		searchVector: tsvector("search_vector")
 			.notNull()
 			.default(sql`''::tsvector`),

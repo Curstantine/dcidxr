@@ -86,7 +86,6 @@ export const fetchCircles = createServerFn({ method: "GET" })
 					status: true,
 					statusText: true,
 					messageId: true,
-					missingMessageId: true,
 					megaLinks: true,
 				},
 				where: Object.keys(clause.where ?? {}).length > 0 ? clause.where : undefined,
@@ -99,6 +98,10 @@ export const fetchCircles = createServerFn({ method: "GET" })
 								: { columns: { id: true, name: true }, orderBy: { name: "asc" } },
 						},
 						...(clause.with?.releases ?? ({} as unknown as {})),
+					},
+					missingDiscographies: {
+						columns: { id: true },
+						limit: 1,
 					},
 				},
 				extras: clause.extras,
@@ -156,7 +159,6 @@ export const fetchCircleForEdit = createServerFn({ method: "GET" })
 				statusText: true,
 				megaLinks: true,
 				messageId: true,
-				missingMessageId: true,
 			},
 			where: { id },
 			with: {
@@ -205,7 +207,6 @@ const circleMutationFields = {
 	statusText: z.optional(z.string().check(z.trim())),
 	megaLinks: z.array(z.pipe(z.string().check(z.trim()), z.url("Enter a valid MEGA URL"))),
 	messageId: z.optional(z.nullable(z.string().check(z.trim()))),
-	missingMessageId: z.optional(z.nullable(z.string().check(z.trim()))),
 	releases: z.array(circleReleaseMutationInput),
 };
 
@@ -247,7 +248,6 @@ export const createCircle = createServerFn({ method: "POST" })
 		}));
 		const statusText = resolveStatusText(data.status, data.statusText);
 		const messageId = normalizeNullableText(data.messageId);
-		const missingMessageId = normalizeNullableText(data.missingMessageId);
 
 		const searchVector = buildWeightedSearchVector({
 			a: data.name,
@@ -265,7 +265,6 @@ export const createCircle = createServerFn({ method: "POST" })
 						statusText,
 						megaLinks,
 						messageId,
-						missingMessageId,
 						searchVector,
 					})
 					.returning({ id: collectionCircle.id, name: collectionCircle.name });
@@ -310,7 +309,6 @@ export const updateCircle = createServerFn({ method: "POST" })
 		}));
 		const statusText = resolveStatusText(data.status, data.statusText);
 		const messageId = normalizeNullableText(data.messageId);
-		const missingMessageId = normalizeNullableText(data.missingMessageId);
 
 		const searchVector = buildWeightedSearchVector({
 			a: data.name,
@@ -408,7 +406,6 @@ export const updateCircle = createServerFn({ method: "POST" })
 						statusText,
 						megaLinks,
 						messageId,
-						missingMessageId,
 						searchVector,
 					})
 					.where(eq(collectionCircle.id, data.id))

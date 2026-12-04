@@ -1,9 +1,9 @@
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { eq, sql, type SQL } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 
 import { collectionCircle } from "db/schema";
 
-import { isDiscordMessageId, isManualMessageId, MANUAL_MESSAGE_ID_PREFIX } from "@/utils/links";
+import { isManualMessageId, MANUAL_MESSAGE_ID_PREFIX } from "@/utils/links";
 
 import { db } from "@/db";
 
@@ -245,7 +245,7 @@ export function resolveManualMessageId(
 
 export async function resolveCircleIdByName(
 	name: string | null | undefined,
-	options?: { stripParenthetical?: boolean; missingMessageId?: string | null },
+	options?: { stripParenthetical?: boolean },
 ): Promise<number | null> {
 	const trimmed = normalizeNullableText(name);
 	if (trimmed) {
@@ -270,15 +270,6 @@ export async function resolveCircleIdByName(
 				if (byBase) return byBase.id;
 			}
 		}
-	}
-
-	if (options?.missingMessageId && isDiscordMessageId(options.missingMessageId)) {
-		const [byMsg] = await db
-			.select({ id: collectionCircle.id })
-			.from(collectionCircle)
-			.where(eq(collectionCircle.missingMessageId, options.missingMessageId))
-			.limit(1);
-		if (byMsg) return byMsg.id;
 	}
 
 	return null;

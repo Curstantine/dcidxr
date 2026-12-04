@@ -309,7 +309,7 @@ function Results({
 					statusText={circle.statusText}
 					megaLinks={circle.megaLinks}
 					messageId={circle.messageId}
-					missingMessageId={circle.missingMessageId}
+					missingDiscographies={circle.missingDiscographies}
 					releases={circle.releases}
 					deferred={index >= 6}
 					isAdmin={isAdmin}
@@ -322,12 +322,13 @@ function Results({
 }
 
 function CircleLine({
+	id,
 	name,
 	status,
 	statusText,
 	releases,
 	megaLinks,
-	missingMessageId,
+	missingDiscographies,
 	deferred,
 	isAdmin,
 	onEdit,
@@ -347,13 +348,13 @@ function CircleLine({
 				</div>
 
 				<div className="flex shrink-0 items-center gap-1">
-					{missingMessageId && (
+					{missingDiscographies.length > 0 && (
 						<Button
 							type="button"
 							size="sm"
 							variant="link"
 							nativeButton={false}
-							render={<Link to="/missing" search={{ messageId: missingMessageId }} />}
+							render={<Link to="/missing" search={{ circleId: id }} />}
 						>
 							Missing
 						</Button>

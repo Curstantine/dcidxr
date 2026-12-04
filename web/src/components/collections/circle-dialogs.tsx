@@ -156,7 +156,6 @@ function CircleFormInner({
 			statusText: initial?.statusText ?? "",
 			megaLinksText: initial ? initial.megaLinks.join("\n") : "",
 			messageId: initial?.messageId ?? "",
-			missingMessageId: initial?.missingMessageId ?? "",
 			releases: initial
 				? initial.releases.map((rel) => ({
 						key: String(rel.id),
@@ -188,7 +187,6 @@ function CircleFormInner({
 				statusText: value.statusText,
 				megaLinks,
 				messageId: value.messageId || null,
-				missingMessageId: value.missingMessageId || null,
 				releases: parsedReleases,
 			};
 
@@ -304,33 +302,18 @@ function CircleFormInner({
 					)}
 				</form.AppField>
 
-				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-					<form.AppField name="messageId">
-						{(field) => (
-							<field.TextField
-								label="Discord message ID"
-								placeholder="Optional"
-								inputMode="numeric"
-								autoCorrect="off"
-								autoCapitalize="none"
-								spellCheck={false}
-							/>
-						)}
-					</form.AppField>
-
-					<form.AppField name="missingMessageId">
-						{(field) => (
-							<field.TextField
-								label="Missing message ID"
-								placeholder="Optional"
-								inputMode="numeric"
-								autoCorrect="off"
-								autoCapitalize="none"
-								spellCheck={false}
-							/>
-						)}
-					</form.AppField>
-				</div>
+				<form.AppField name="messageId">
+					{(field) => (
+						<field.TextField
+							label="Discord message ID"
+							placeholder="Optional"
+							inputMode="numeric"
+							autoCorrect="off"
+							autoCapitalize="none"
+							spellCheck={false}
+						/>
+					)}
+				</form.AppField>
 
 				<form.Field name="releases" mode="array">
 					{(releasesField) => (

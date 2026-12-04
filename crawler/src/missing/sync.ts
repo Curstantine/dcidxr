@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+
 import { collectionCircle, missingDiscography, missingRelease } from "db/schema";
 import { eq } from "drizzle-orm";
 
@@ -12,7 +14,11 @@ import {
 } from "../utils/db.ts";
 import { readJsonFile, resolvePath } from "../utils/files.ts";
 import { chunkIter, mapWithConcurrency } from "../utils/index.ts";
-import type { MissingDiscographyEntry, MissingTransformOutputPayload } from "../utils/types.ts";
+import type {
+	MissingDiscographyEntry,
+	MissingTransformOutputPayload,
+	TransformOutputPayload,
+} from "../utils/types.ts";
 
 const SYNC_CONCURRENCY = 5;
 const CHUNK_SIZE = 1000;
@@ -26,8 +32,9 @@ function buildReleasesSignature(
 		.join("\n");
 }
 
-export async function syncMissing(inputArg?: string): Promise<void> {
+export async function syncMissing(inputArg?: string, collectionsArg?: string): Promise<void> {
 	const inputPath = resolvePath(inputArg, "dist/missing/transformed.json");
+	const collectionsPath = resolvePath(collectionsArg, "dist/collections/transformed.json");
 	const input = await readJsonFile<MissingTransformOutputPayload>(inputPath);
 
 	if (!Array.isArray(input.discographies)) {
@@ -40,22 +47,31 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 		return;
 	}
 
+	const collections = existsSync(collectionsPath)
+		? await readJsonFile<TransformOutputPayload>(collectionsPath)
+		: null;
+
 	await withSyncDb(async (db) => {
 		const existingCircles = await db
 			.select({
 				id: collectionCircle.id,
 				name: collectionCircle.name,
-				missingMessageId: collectionCircle.missingMessageId,
 			})
 			.from(collectionCircle);
 
 		const circleIdByLowerName = new Map<string, number>();
-		const circleIdByMessageId = new Map<string, number>();
-
 		for (const c of existingCircles) {
 			circleIdByLowerName.set(c.name.trim().toLowerCase(), c.id);
-			if (c.missingMessageId) {
-				circleIdByMessageId.set(c.missingMessageId, c.id);
+		}
+
+		const circleIdByMessageId = new Map<string, number>();
+		if (collections && Array.isArray(collections.groups)) {
+			for (const group of collections.groups) {
+				if (!group.missingMessageId) continue;
+				const circleId = circleIdByLowerName.get(group.circle.trim().toLowerCase());
+				if (circleId !== undefined) {
+					circleIdByMessageId.set(group.missingMessageId, circleId);
+				}
 			}
 		}
 

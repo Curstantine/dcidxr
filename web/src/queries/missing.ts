@@ -37,97 +37,103 @@ export const fetchMissingInput = z.object({
 	searchType: z._default(z.optional(z.enum(["all", "circle", "release"])), "all"),
 	format: z._default(z.optional(z.enum(["all", ...missingFormatEnum.enumValues])), "all"),
 	messageId: z.optional(z.string().check(z.trim())),
+	circleId: z.optional(z.coerce.number().check(z.int(), z.positive())),
 });
 
 export const fetchMissing = createServerFn({ method: "GET" })
 	.validator(fetchMissingInput)
 	.middleware([authMiddleware, loggingMiddleware])
-	.handler(async ({ data: { search, cursor, cursorRank, searchType, format, messageId } }) => {
-		const { sv, svs } = normalizeSearch(search);
-		const msgId = takeIf(messageId, (x) => x !== undefined && x !== "") ?? undefined;
+	.handler(
+		async ({
+			data: { search, cursor, cursorRank, searchType, format, messageId, circleId },
+		}) => {
+			const { sv, svs } = normalizeSearch(search);
+			const msgId = takeIf(messageId, (x) => x !== undefined && x !== "") ?? undefined;
 
-		type MissingQueryArgs = NonNullable<
-			Parameters<typeof db.query.missingDiscography.findMany>["0"]
-		>;
+			type MissingQueryArgs = NonNullable<
+				Parameters<typeof db.query.missingDiscography.findMany>["0"]
+			>;
 
-		const clause: MissingQueryArgs = {
-			orderBy: { id: "asc" },
-			where: {
-				...(cursor !== undefined ? { id: { gt: cursor } } : {}),
-				...(msgId !== undefined ? { messageId: msgId } : {}),
-			},
-			with: {},
-		};
+			const clause: MissingQueryArgs = {
+				orderBy: { id: "asc" },
+				where: {
+					...(cursor !== undefined ? { id: { gt: cursor } } : {}),
+					...(msgId !== undefined ? { messageId: msgId } : {}),
+					...(circleId !== undefined ? { circleId } : {}),
+				},
+				with: {},
+			};
 
-		const releaseFilter: {
-			format?: MissingFormat;
-			content?: { ilike: string };
-		} = {};
+			const releaseFilter: {
+				format?: MissingFormat;
+				content?: { ilike: string };
+			} = {};
 
-		if (format !== "all") {
-			releaseFilter.format = format;
-		}
-
-		if (searchType === "release" && svs !== undefined) {
-			releaseFilter.content = { ilike: svs };
-		}
-
-		if (Object.keys(releaseFilter).length > 0) {
-			clause.where = { ...clause.where, releases: releaseFilter };
-			clause.with!.releases = { where: releaseFilter };
-		}
-
-		switch (searchType) {
-			case "circle":
-				if (svs !== undefined) {
-					clause.where = { ...clause.where, circleName: { ilike: svs } };
-				}
-				break;
-			case "release":
-				break;
-			case "all": {
-				if (sv !== undefined) {
-					const fts = buildFtsConfig(sv, cursor, cursorRank);
-					clause.where = { ...clause.where, RAW: fts.rawWhere };
-					clause.extras = fts.extras;
-					clause.orderBy = fts.orderBy;
-				}
-				break;
+			if (format !== "all") {
+				releaseFilter.format = format;
 			}
-		}
 
-		const discographies = await db.query.missingDiscography.findMany({
-			limit: PAGE_SIZE,
-			columns: {
-				id: true,
-				circleName: true,
-				circleId: true,
-				messageId: true,
-				notes: true,
-			},
-			where: Object.keys(clause.where ?? {}).length > 0 ? clause.where : undefined,
-			with: {
-				circle: {
-					columns: { id: true, name: true, messageId: true },
+			if (searchType === "release" && svs !== undefined) {
+				releaseFilter.content = { ilike: svs };
+			}
+
+			if (Object.keys(releaseFilter).length > 0) {
+				clause.where = { ...clause.where, releases: releaseFilter };
+				clause.with!.releases = { where: releaseFilter };
+			}
+
+			switch (searchType) {
+				case "circle":
+					if (svs !== undefined) {
+						clause.where = { ...clause.where, circleName: { ilike: svs } };
+					}
+					break;
+				case "release":
+					break;
+				case "all": {
+					if (sv !== undefined) {
+						const fts = buildFtsConfig(sv, cursor, cursorRank);
+						clause.where = { ...clause.where, RAW: fts.rawWhere };
+						clause.extras = fts.extras;
+						clause.orderBy = fts.orderBy;
+					}
+					break;
+				}
+			}
+
+			const discographies = await db.query.missingDiscography.findMany({
+				limit: PAGE_SIZE,
+				columns: {
+					id: true,
+					circleName: true,
+					circleId: true,
+					messageId: true,
+					notes: true,
 				},
-				releases: {
-					columns: {
-						id: true,
-						format: true,
-						formatLabel: true,
-						content: true,
-						position: true,
+				where: Object.keys(clause.where ?? {}).length > 0 ? clause.where : undefined,
+				with: {
+					circle: {
+						columns: { id: true, name: true, messageId: true },
 					},
-					orderBy: { position: "asc" },
-					...(clause.with?.releases ?? ({} as unknown as {})),
+					releases: {
+						columns: {
+							id: true,
+							format: true,
+							formatLabel: true,
+							content: true,
+							position: true,
+						},
+						orderBy: { position: "asc" },
+						...(clause.with?.releases ?? ({} as unknown as {})),
+					},
 				},
-			},
-			extras: clause.extras,
-			orderBy: clause.orderBy,
-		});
+				extras: clause.extras,
+				orderBy: clause.orderBy,
+			});
 
-		return { discographies };
-	});
+			return { discographies };
+		},
+	);
 
 export type FetchMissingShape = Awaited<ReturnType<typeof fetchMissing>>;
 
@@ -136,9 +142,10 @@ export const missingInfiniteQueryOptions = ({
 	searchType,
 	format,
 	messageId,
+	circleId,
 }: z.input<typeof fetchMissingInput>) =>
 	infiniteQueryOptions({
-		queryKey: ["missingDiscographies", search, searchType, format, messageId],
+		queryKey: ["missingDiscographies", search, searchType, format, messageId, circleId],
 		initialPageParam: undefined as IdRankPageParam,
 		queryFn: ({ pageParam }) =>
 			fetchMissing({
@@ -147,6 +154,7 @@ export const missingInfiniteQueryOptions = ({
 					searchType,
 					format,
 					messageId,
+					circleId,
 					cursor: pageParam?.cursor,
 					cursorRank: pageParam?.cursorRank,
 				},
@@ -242,9 +250,7 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 	.handler(async ({ data }) => {
 		const messageId = resolveManualMessageId(data.messageId);
 		const notes = normalizeNullableText(data.notes);
-		const circleId = await resolveCircleIdByName(data.circleName, {
-			missingMessageId: messageId,
-		});
+		const circleId = await resolveCircleIdByName(data.circleName);
 
 		const searchVector = buildWeightedSearchVector({
 			a: data.circleName,
@@ -311,9 +317,7 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 
 		const messageId = resolveManualMessageId(data.messageId, existing.messageId);
 		const notes = normalizeNullableText(data.notes);
-		const circleId = await resolveCircleIdByName(data.circleName, {
-			missingMessageId: messageId,
-		});
+		const circleId = await resolveCircleIdByName(data.circleName);
 
 		const searchVector = buildWeightedSearchVector({
 			a: data.circleName,

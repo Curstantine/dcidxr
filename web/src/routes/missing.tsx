@@ -39,6 +39,7 @@ export const Route = createFileRoute("/missing")({
 		searchType: search.searchType,
 		format: search.format,
 		messageId: search.messageId,
+		circleId: search.circleId,
 	}),
 	loader: async ({ context, deps }) => {
 		context.queryClient.query(serverMetaQueryOptions(MISSING_META_KEYS)).catch(noop);
@@ -49,6 +50,7 @@ export const Route = createFileRoute("/missing")({
 					searchType: deps.searchType,
 					format: deps.format,
 					messageId: deps.messageId,
+					circleId: deps.circleId,
 				}),
 			)
 			.catch(noop);
@@ -226,22 +228,36 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 
 function MessageFilterBanner() {
 	const router = useRouter();
-	const { search, searchType, format, messageId } = Route.useSearch({
-		select: ({ search, searchType, format, messageId }) => ({
+	const { search, searchType, format, messageId, circleId } = Route.useSearch({
+		select: ({ search, searchType, format, messageId, circleId }) => ({
 			search,
 			searchType,
 			format,
 			messageId,
+			circleId,
 		}),
 	});
 
-	if (!messageId) return null;
+	if (!messageId && circleId === undefined) return null;
 
 	return (
 		<div className="mt-1 flex items-center justify-between rounded-md border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
 			<span>
-				Filtered to Discord message{" "}
-				<code className="rounded bg-accent px-1 py-0.5 text-foreground">{messageId}</code>
+				{messageId ? (
+					<>
+						Filtered to Discord message{" "}
+						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+							{messageId}
+						</code>
+					</>
+				) : (
+					<>
+						Filtered to circle ID{" "}
+						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+							{circleId}
+						</code>
+					</>
+				)}
 			</span>
 			<Button
 				type="button"
@@ -255,6 +271,7 @@ function MessageFilterBanner() {
 							searchType,
 							format,
 							messageId: undefined,
+							circleId: undefined,
 							cursor: undefined,
 						},
 					})
@@ -276,17 +293,18 @@ function Results({
 	onEdit: (id: number) => void;
 	onDelete: (target: { id: number; circleName: string }) => void;
 }) {
-	const { search, searchType, format, messageId } = Route.useSearch({
-		select: ({ search, searchType, format, messageId }) => ({
+	const { search, searchType, format, messageId, circleId } = Route.useSearch({
+		select: ({ search, searchType, format, messageId, circleId }) => ({
 			search,
 			searchType,
 			format,
 			messageId,
+			circleId,
 		}),
 	});
 
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
-		missingInfiniteQueryOptions({ search, searchType, format, messageId }),
+		missingInfiniteQueryOptions({ search, searchType, format, messageId, circleId }),
 	);
 
 	const discographies = data.pages.flatMap((p) => p.discographies);
