@@ -149,6 +149,7 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 					value={provider}
 					ariaLabel="Account provider"
 					placeholder="Provider"
+					triggerClassName="order-1"
 					onValueChange={(value) => {
 						handleValueChange(inputRef.current?.value, value);
 					}}
@@ -160,6 +161,7 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 					inputRef={inputRef}
 					placeholder="Search by name or email..."
 					defaultValue={search}
+					className="order-last col-span-full sm:order-2 sm:col-span-1"
 					onChange={(value) => queueSearchPreload.maybeExecute(value)}
 				/>
 

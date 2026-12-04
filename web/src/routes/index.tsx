@@ -34,6 +34,8 @@ import { SEARCH_TYPE_ITEMS } from "@/utils/grammar";
 
 import type { SearchType } from "@/types/circle";
 
+import { cn } from "@/utils";
+
 export const Route = createFileRoute("/")({
 	validateSearch: fetchCirclesInput,
 	head: () => ({
@@ -161,11 +163,12 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 		<search className="sticky top-18 z-50 bg-background pt-1">
 			<form
 				onSubmit={handleSubmit}
-				className={
+				className={cn(
+					"grid items-center gap-1",
 					isAdmin
-						? "grid grid-cols-[1fr_8rem_auto] items-center gap-1 sm:grid-cols-[7rem_1fr_8rem_auto]"
-						: "grid grid-cols-[1fr_8rem] items-center gap-1 sm:grid-cols-[7rem_1fr_8rem]"
-				}
+						? "grid-cols-[1fr_8rem_auto] sm:grid-cols-[7rem_1fr_8rem_auto]"
+						: "grid-cols-[1fr_8rem] sm:grid-cols-[7rem_1fr_8rem]",
+				)}
 			>
 				<FilterSelect<SearchType>
 					name="searchType"
@@ -173,6 +176,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					value={searchType}
 					ariaLabel="Search type"
 					placeholder="Query"
+					triggerClassName="order-1"
 					onValueChange={(value) => {
 						handleValueChange(inputRef.current?.value, value, includeTracks);
 					}}
@@ -184,6 +188,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					inputRef={inputRef}
 					placeholder="Search..."
 					defaultValue={search}
+					className="order-last col-span-full sm:order-2 sm:col-span-1"
 					onChange={(value) => queueSearchPreload.maybeExecute(value)}
 				/>
 

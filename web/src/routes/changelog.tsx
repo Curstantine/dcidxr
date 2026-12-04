@@ -38,6 +38,8 @@ import type {
 	ChangeLogSearchType,
 } from "@/types/change-log";
 
+import { cn } from "@/utils";
+
 export const Route = createFileRoute("/changelog")({
 	head: () => ({
 		meta: [{ title: "#change-log | Doujin Cafe Indexer" }],
@@ -166,11 +168,12 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 		<search className="sticky top-18 z-50 bg-background pt-1">
 			<form
 				onSubmit={handleSubmit}
-				className={
+				className={cn(
+					"grid items-center gap-1",
 					isAdmin
-						? "grid grid-cols-[1fr_8.5rem_auto] items-center gap-1 sm:grid-cols-[7rem_1fr_8.5rem_auto]"
-						: "grid grid-cols-[1fr_8.5rem] items-center gap-1 sm:grid-cols-[7rem_1fr_8.5rem]"
-				}
+						? "grid-cols-[1fr_1fr_auto] sm:grid-cols-[7rem_1fr_7rem_auto]"
+						: "grid-cols-2 sm:grid-cols-[7rem_1fr_7rem]",
+				)}
 			>
 				<FilterSelect<ChangeLogSearchType>
 					name="searchType"
@@ -178,6 +181,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					value={searchType}
 					ariaLabel="Search type"
 					placeholder="Query"
+					triggerClassName="order-1"
 					onValueChange={(value) => {
 						handleValueChange(inputRef.current?.value, value, action);
 					}}
@@ -189,6 +193,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					inputRef={inputRef}
 					placeholder="Search changelog..."
 					defaultValue={search}
+					className="order-last col-span-full sm:order-2 sm:col-span-1"
 					onChange={(value) => queueSearchPreload.maybeExecute(value)}
 				/>
 

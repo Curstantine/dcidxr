@@ -3,8 +3,6 @@ import { LucideSearch } from "lucide-react";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group";
 import { Kbd } from "@/components/kbd";
 
-import { cn } from "@/utils/index";
-
 import type { ChangeEvent, RefObject } from "react";
 
 import { useSearchShortcut } from "@/hooks/use-search-shortcut";
