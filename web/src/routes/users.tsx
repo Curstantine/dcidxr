@@ -1,55 +1,69 @@
-import { useAsyncDebouncer } from "@tanstack/react-pacer";
 import { noop, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { LucideUserPlus } from "lucide-react";
-import { type SubmitEvent, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { requireAdmin } from "@/auth/func";
 
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell } from "@/components/page-shell";
+import { SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 import { UserCard } from "@/components/users/user-card";
-import {
-	CreateUserDialog,
-	DeleteUserDialog,
-	ResetPasswordDialog,
-	RevokeSessionsDialog,
-	ToggleAdminRoleDialog,
-} from "@/components/users/user-dialogs";
 
-import { fetchUsersInput, usersQueryOptions } from "@/queries/users";
+import { usersQueryOptions, usersSearchInput } from "@/queries/users";
 
 import { USER_PROVIDER_ITEMS } from "@/utils/grammar";
 
 import type { UserItem, UserProviderFilter } from "@/types/users";
 
+import { useSearchNavigation } from "@/hooks/use-search-navigation";
+
+const CreateUserDialog = lazy(() =>
+	import("@/components/users/user-dialogs").then((m) => ({
+		default: m.CreateUserDialog,
+	})),
+);
+const ResetPasswordDialog = lazy(() =>
+	import("@/components/users/user-dialogs").then((m) => ({
+		default: m.ResetPasswordDialog,
+	})),
+);
+const ToggleAdminRoleDialog = lazy(() =>
+	import("@/components/users/user-dialogs").then((m) => ({
+		default: m.ToggleAdminRoleDialog,
+	})),
+);
+const RevokeSessionsDialog = lazy(() =>
+	import("@/components/users/user-dialogs").then((m) => ({
+		default: m.RevokeSessionsDialog,
+	})),
+);
+const DeleteUserDialog = lazy(() =>
+	import("@/components/users/user-dialogs").then((m) => ({
+		default: m.DeleteUserDialog,
+	})),
+);
+
 export const Route = createFileRoute("/users")({
 	head: () => ({
 		meta: [{ title: "Users | Doujin Cafe Indexer" }],
 	}),
-	validateSearch: fetchUsersInput,
-	loaderDeps: ({ search }) => ({
-		search: search.search,
-		provider: search.provider,
-	}),
-	loader: async ({ context, deps }) => {
-		return context.queryClient
-			.query(
-				usersQueryOptions({
-					search: deps.search,
-					provider: deps.provider,
-				}),
-			)
-			.catch(noop);
+	validateSearch: usersSearchInput,
+	loader: async ({ context }) => {
+		return context.queryClient.query(usersQueryOptions()).catch(noop);
 	},
-	beforeLoad: () => requireAdmin(),
+	beforeLoad: requireAdmin,
 	component: RouteComponent,
 });
 
 function RouteComponent() {
 	const [createOpen, setCreateOpen] = useState(false);
+	const [resetTarget, setResetTarget] = useState<UserItem | null>(null);
+	const [roleTarget, setRoleTarget] = useState<UserItem | null>(null);
+	const [revokeTarget, setRevokeTarget] = useState<UserItem | null>(null);
+	const [deleteTarget, setDeleteTarget] = useState<UserItem | null>(null);
 
 	return (
 		<PageShell
@@ -66,20 +80,59 @@ function RouteComponent() {
 		>
 			<Toolbar onOpenCreate={() => setCreateOpen(true)} />
 
-			<Suspense fallback={<span>Loading...</span>}>
-				<UsersList />
+			<Suspense
+				fallback={
+					<div
+						role="status"
+						aria-live="polite"
+						className="py-8 text-center text-sm text-muted-foreground"
+					>
+						Loading...
+					</div>
+				}
+			>
+				<UsersList
+					onResetPassword={setResetTarget}
+					onToggleRole={setRoleTarget}
+					onRevokeSessions={setRevokeTarget}
+					onDelete={setDeleteTarget}
+				/>
 			</Suspense>
 
-			<CreateUserDialog open={createOpen} onClose={() => setCreateOpen(false)} />
+			{createOpen && (
+				<Suspense fallback={null}>
+					<CreateUserDialog open onClose={() => setCreateOpen(false)} />
+				</Suspense>
+			)}
+			{resetTarget !== null && (
+				<Suspense fallback={null}>
+					<ResetPasswordDialog user={resetTarget} onClose={() => setResetTarget(null)} />
+				</Suspense>
+			)}
+			{roleTarget !== null && (
+				<Suspense fallback={null}>
+					<ToggleAdminRoleDialog user={roleTarget} onClose={() => setRoleTarget(null)} />
+				</Suspense>
+			)}
+			{revokeTarget !== null && (
+				<Suspense fallback={null}>
+					<RevokeSessionsDialog
+						user={revokeTarget}
+						onClose={() => setRevokeTarget(null)}
+					/>
+				</Suspense>
+			)}
+			{deleteTarget !== null && (
+				<Suspense fallback={null}>
+					<DeleteUserDialog user={deleteTarget} onClose={() => setDeleteTarget(null)} />
+				</Suspense>
+			)}
 		</PageShell>
 	);
 }
 
 function FooterSummary() {
-	const { search, provider } = Route.useSearch({
-		select: ({ search, provider }) => ({ search, provider }),
-	});
-	const { data } = useSuspenseQuery(usersQueryOptions({ search, provider }));
+	const { data } = useSuspenseQuery(usersQueryOptions());
 
 	return (
 		<section className="flex flex-col">
@@ -99,113 +152,101 @@ function FooterSummary() {
 }
 
 function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
-	const router = useRouter();
 	const { search, provider } = Route.useSearch({
 		select: ({ search, provider }) => ({ search, provider }),
 	});
 
-	const inputRef = useRef<HTMLInputElement>(null);
-
-	const queueSearchPreload = useAsyncDebouncer(
-		(searchValue: string) =>
-			router.preloadRoute({
-				to: "/users",
-				search: {
-					search: searchValue || undefined,
-					provider,
-				},
-			}),
-		{ wait: 350, key: "HandleUsersSearchChange" },
-	);
-
-	const handleValueChange = async (
-		searchValue: string | undefined,
-		currentProvider: UserProviderFilter,
-	) => {
-		await queueSearchPreload.flush();
-		router.navigate({
-			to: "/users",
-			search: {
-				search: searchValue || undefined,
-				provider: currentProvider,
-			},
-		});
-	};
-
-	const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
-		e.preventDefault();
-		await handleValueChange(inputRef.current?.value, provider);
-	};
+	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
+		to: "/users",
+		debouncerKey: "HandleUsersSearchChange",
+		buildPreloadSearch: (searchValue) => ({
+			search: searchValue || undefined,
+			provider,
+		}),
+		buildNavigateSearch: (searchValue) => ({
+			search: searchValue || undefined,
+			provider,
+		}),
+	});
 
 	return (
-		<search className="sticky top-18 z-40 bg-background pt-1">
-			<form
-				onSubmit={handleSubmit}
-				className="grid grid-cols-[7rem_1fr_auto] items-center gap-1"
+		<SearchBar onSubmit={handleSubmit} className="grid-cols-[7rem_1fr_auto] items-center gap-1">
+			<FilterSelect<UserProviderFilter>
+				name="provider"
+				items={USER_PROVIDER_ITEMS}
+				value={provider}
+				ariaLabel="Account provider"
+				placeholder="Provider"
+				triggerClassName="order-1"
+				onValueChange={(value) => {
+					navigateWithSearch(inputRef.current?.value, {
+						search: inputRef.current?.value || undefined,
+						provider: value,
+					});
+				}}
+			/>
+
+			<SearchInput
+				id="users-search-input"
+				label="Search users"
+				inputRef={inputRef}
+				placeholder="Search by name or email..."
+				defaultValue={search}
+				className="order-last col-span-full sm:order-2 sm:col-span-1"
+				onChange={(value) => queueSearchPreload.maybeExecute(value)}
+			/>
+
+			<Button
+				type="button"
+				size="default"
+				onClick={onOpenCreate}
+				className="order-2 justify-self-end sm:order-3"
 			>
-				<FilterSelect<UserProviderFilter>
-					name="provider"
-					items={USER_PROVIDER_ITEMS}
-					value={provider}
-					ariaLabel="Account provider"
-					placeholder="Provider"
-					triggerClassName="order-1"
-					onValueChange={(value) => {
-						handleValueChange(inputRef.current?.value, value);
-					}}
-				/>
-
-				<SearchInput
-					id="users-search-input"
-					label="Search users"
-					inputRef={inputRef}
-					placeholder="Search by name or email..."
-					defaultValue={search}
-					className="order-last col-span-full sm:order-2 sm:col-span-1"
-					onChange={(value) => queueSearchPreload.maybeExecute(value)}
-				/>
-
-				<Button
-					type="button"
-					size="default"
-					onClick={onOpenCreate}
-					className="order-2 justify-self-end sm:order-3"
-				>
-					<LucideUserPlus className="size-3.5" aria-hidden="true" />
-					Create user
-				</Button>
-
-				<button type="submit" className="sr-only">
-					Search
-				</button>
-			</form>
-		</search>
+				<LucideUserPlus className="size-3.5" aria-hidden="true" />
+				Create user
+			</Button>
+		</SearchBar>
 	);
 }
 
-function UsersList() {
+function UsersList({
+	onResetPassword,
+	onToggleRole,
+	onRevokeSessions,
+	onDelete,
+}: {
+	onResetPassword: (user: UserItem) => void;
+	onToggleRole: (user: UserItem) => void;
+	onRevokeSessions: (user: UserItem) => void;
+	onDelete: (user: UserItem) => void;
+}) {
 	const { search, provider } = Route.useSearch({
 		select: ({ search, provider }) => ({ search, provider }),
 	});
-	const { data } = useSuspenseQuery(usersQueryOptions({ search, provider }));
-
-	const [resetTarget, setResetTarget] = useState<UserItem | null>(null);
-	const [roleTarget, setRoleTarget] = useState<UserItem | null>(null);
-	const [revokeTarget, setRevokeTarget] = useState<UserItem | null>(null);
-	const [deleteTarget, setDeleteTarget] = useState<UserItem | null>(null);
+	const { data } = useSuspenseQuery(usersQueryOptions());
+	const normalizedSearch = search?.toLowerCase() ?? "";
+	const filteredUsers = data.users.filter((user) => {
+		const matchesProvider = provider === "all" || user.providers.includes(provider);
+		const matchesSearch =
+			normalizedSearch.length === 0 ||
+			user.name.toLowerCase().includes(normalizedSearch) ||
+			user.email.toLowerCase().includes(normalizedSearch);
+		return matchesProvider && matchesSearch;
+	});
 
 	return (
 		<section id="users" tabIndex={-1} className="mt-2 flex flex-col gap-2">
-			{data.users.length > 0 ? (
+			{filteredUsers.length > 0 ? (
 				<ul>
-					{data.users.map((user) => (
+					{filteredUsers.map((user, idx) => (
 						<UserCard
 							key={user.id}
 							user={user}
-							onResetPassword={() => setResetTarget(user)}
-							onToggleRole={() => setRoleTarget(user)}
-							onRevokeSessions={() => setRevokeTarget(user)}
-							onDelete={() => setDeleteTarget(user)}
+							deferred={idx >= 10}
+							onResetPassword={onResetPassword}
+							onToggleRole={onToggleRole}
+							onRevokeSessions={onRevokeSessions}
+							onDelete={onDelete}
 						/>
 					))}
 				</ul>
@@ -214,11 +255,6 @@ function UsersList() {
 					<span className="text-sm text-muted-foreground">No users found</span>
 				</div>
 			)}
-
-			<ResetPasswordDialog user={resetTarget} onClose={() => setResetTarget(null)} />
-			<ToggleAdminRoleDialog user={roleTarget} onClose={() => setRoleTarget(null)} />
-			<RevokeSessionsDialog user={revokeTarget} onClose={() => setRevokeTarget(null)} />
-			<DeleteUserDialog user={deleteTarget} onClose={() => setDeleteTarget(null)} />
 		</section>
 	);
 }

@@ -61,7 +61,6 @@ function normalizeStatus(rawStatus: string): string | null {
 function parseStatusLine(line: string): {
 	status: string | null;
 	statusMeta: string | null;
-	lastUpdated: string | null;
 } | null {
 	const match = line.match(STATUS_LINE_REGEX);
 	if (!match) {
@@ -70,7 +69,6 @@ function parseStatusLine(line: string): {
 
 	const value = match[1].trim();
 	const updatedMatch = value.match(STATUS_UPDATE_REGEX) ?? value.match(TRAILING_DATE_REGEX);
-	const lastUpdated = updatedMatch?.[1].trim() ?? null;
 
 	const withoutUpdate = updatedMatch
 		? value.slice(0, Math.max(0, updatedMatch.index ?? value.length)).trim()
@@ -82,7 +80,7 @@ function parseStatusLine(line: string): {
 	const withoutMeta = withoutUpdate.replace(/\[[^\]]+\]/g, " ");
 	const status = normalizeStatus(withoutMeta.replace(/_/g, " "));
 
-	return { status, statusMeta, lastUpdated };
+	return { status, statusMeta };
 }
 
 function getOrCreateGroup(groups: Map<string, MutableGroup>, circle: string): MutableGroup {
@@ -123,14 +121,7 @@ function collectGroups(messages: DiscordMessage[]): GroupBase[] {
 			const circleMatch = line.match(CIRCLE_REGEX);
 			if (circleMatch) {
 				const normalized = normalizeCircleName(circleMatch[1]);
-				currentCircle = normalized.length > 0 && normalized !== " " ? normalized : null;
-
-				if (currentCircle) {
-					const created = getOrCreateGroup(groups, currentCircle);
-					if (created.messageId === null && messageId !== null) {
-						created.messageId = messageId;
-					}
-				}
+				currentCircle = normalized.length > 0 ? normalized : null;
 			}
 
 			if (!currentCircle) {

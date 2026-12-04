@@ -43,6 +43,7 @@ export const serverMetaQueryOptions = (keys: readonly ServerMetaKey[]) =>
 	queryOptions({
 		queryKey: ["serverMeta", ...keys],
 		queryFn: () => fetchServerMeta({ data: { keys: [...keys] } }),
+		staleTime: 5 * 60_000,
 		refetchOnWindowFocus: false,
 		refetchInterval: false,
 	});
@@ -92,6 +93,7 @@ export const statusAnnouncementQueryOptions = () =>
 	queryOptions({
 		queryKey: ["statusAnnouncement"],
 		queryFn: () => fetchStatusAnnouncement(),
+		staleTime: 5 * 60_000,
 		refetchOnWindowFocus: false,
 		refetchInterval: false,
 	});

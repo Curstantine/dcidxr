@@ -1,17 +1,17 @@
 import { collectionCircle, collectionRelease, collectionTrack } from "db/schema";
 import { eq, inArray } from "drizzle-orm";
 
-import "../utils/prelude.ts";
 import {
 	buildWeightedSearchVector,
 	deleteByIdsInChunks,
+	type SyncDb,
 	updateServerMeta,
 	withSyncDb,
 } from "../utils/db.ts";
 import { readJsonFile, resolvePath } from "../utils/files.ts";
 import { bToMB, chunkIter, dedupeByKey, mapWithConcurrency } from "../utils/index.ts";
 import { buildStatusText, normalizeStatus, normalizeString } from "../utils/strings.ts";
-import type { FetchGroup, SyncInputPayload } from "../utils/types.ts";
+import type { DbCircleStatus, FetchGroup, Release, SyncInputPayload } from "../utils/types.ts";
 
 const SYNC_CONCURRENCY = 5;
 const CHUNK_SIZE = 1000;
@@ -21,16 +21,25 @@ type ExistingCircleRow = {
 	id: number;
 	name: string;
 	megaLinks: string[];
-	status: typeof collectionCircle.$inferSelect.status;
+	status: DbCircleStatus;
 	statusText: string;
 	messageId: string | null;
 };
+
+type ExistingReleaseRow = typeof collectionRelease.$inferSelect;
 
 function arraysEqual(a: string[], b: string[]): boolean {
 	return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
-export async function sync(inputArg?: string): Promise<void> {
+function sameSortedStrings(a: string[], b: string[]): boolean {
+	if (a.length !== b.length) return false;
+	const sa = [...a].sort();
+	const sb = [...b].sort();
+	return sa.every((v, i) => v === sb[i]);
+}
+
+export async function sync(inputArg?: string, existingDb?: SyncDb): Promise<void> {
 	const inputPath = resolvePath(inputArg, "dist/collections/releases.json");
 	const input = await readJsonFile<SyncInputPayload>(inputPath);
 
@@ -88,48 +97,91 @@ export async function sync(inputArg?: string): Promise<void> {
 			}
 		}
 
-		let dCount = 0;
-		let iCount = 0;
-		let uCount = 0;
 		let processedCount = 0;
-
 		const circleChunks = Array.from(chunkIter(circles, CIRCLE_TX_CHUNK_SIZE));
 
-		await mapWithConcurrency(circleChunks, SYNC_CONCURRENCY, 3, async (circleChunk) => {
-			await db.transaction(async (tx) => {
-				for (const group of circleChunk) {
-					const currentCircle = existingByName.get(group.circle);
-					if (currentCircle === undefined) {
-						throw new Error(`Couldn't find id for ${group.circle}`);
-					}
+		const chunkStats = await mapWithConcurrency(
+			circleChunks,
+			SYNC_CONCURRENCY,
+			3,
+			async (circleChunk) => {
+				const chunkCircleIds = circleChunk.map((group) => {
+					const row = existingByName.get(group.circle);
+					if (!row) throw new Error(`Couldn't find id for ${group.circle}`);
+					return row.id;
+				});
 
+				const chunkReleases = await db
+					.select()
+					.from(collectionRelease)
+					.where(inArray(collectionRelease.circleId, chunkCircleIds));
+
+				const releasesByCircle = new Map<number, ExistingReleaseRow[]>();
+				const existingReleaseIds: number[] = [];
+				for (const rel of chunkReleases) {
+					const list = releasesByCircle.get(rel.circleId) ?? [];
+					list.push(rel);
+					releasesByCircle.set(rel.circleId, list);
+					existingReleaseIds.push(rel.id);
+				}
+
+				const tracksByRelease = new Map<number, string[]>();
+				for (const idChunk of chunkIter(existingReleaseIds, CHUNK_SIZE)) {
+					const rows = await db
+						.select({
+							releaseId: collectionTrack.releaseId,
+							name: collectionTrack.name,
+						})
+						.from(collectionTrack)
+						.where(inArray(collectionTrack.releaseId, idChunk));
+
+					for (const t of rows) {
+						const list = tracksByRelease.get(t.releaseId) ?? [];
+						list.push(t.name);
+						tracksByRelease.set(t.releaseId, list);
+					}
+				}
+
+				type PreparedCirclePlan = {
+					circleId: number;
+					circleName: string;
+					toDeleteIds: number[];
+					releasesToInsert: Array<Release & { sizeMb: number }>;
+					releasesToUpdate: Array<{ id: number; name: string; sizeMb: number }>;
+					releaseIdsToClearTracks: number[];
+					tracksForUpdatedReleases: Array<{
+						name: string;
+						circleId: number;
+						releaseId: number;
+					}>;
+					nextMeta: typeof collectionCircle.$inferInsert;
+					metaChanged: boolean;
+					searchVector: Awaited<ReturnType<typeof buildWeightedSearchVector>>;
+				};
+
+				const plans: PreparedCirclePlan[] = [];
+
+				for (const group of circleChunk) {
+					const currentCircle = existingByName.get(group.circle)!;
 					const id = currentCircle.id;
-					const existing = await tx
-						.select()
-						.from(collectionRelease)
-						.where(eq(collectionRelease.circleId, id));
+					const existing = releasesByCircle.get(id) ?? [];
 
 					const existingLinks = new Map(existing.map((x) => [x.megaLink, x]));
 					const incoming = new Set(group.releases.map((x) => x.link));
 
-					const toDelete = existing
+					const toDeleteIds = existing
 						.filter((x) => !incoming.has(x.megaLink))
 						.map((r) => r.id);
-					if (toDelete.length > 0) {
-						dCount += toDelete.length;
-						await deleteByIdsInChunks(
-							tx,
-							collectionRelease,
-							collectionRelease.id,
-							toDelete,
-							CHUNK_SIZE,
-						);
-					}
 
-					const releasesToInsert = [];
-					const releasesToUpdate = [];
-					const tracksToInsert = [];
-					const releaseIdsToClearTracks = [];
+					const releasesToInsert: Array<Release & { sizeMb: number }> = [];
+					const releasesToUpdate: Array<{ id: number; name: string; sizeMb: number }> =
+						[];
+					const releaseIdsToClearTracks: number[] = [];
+					const tracksForUpdatedReleases: Array<{
+						name: string;
+						circleId: number;
+						releaseId: number;
+					}> = [];
 
 					for (const item of group.releases) {
 						const current = existingLinks.get(item.link);
@@ -137,84 +189,47 @@ export async function sync(inputArg?: string): Promise<void> {
 
 						if (!current) {
 							releasesToInsert.push({ ...item, sizeMb });
-						} else if (current.name !== item.name || current.sizeMb !== sizeMb) {
-							uCount += 1;
+							continue;
+						}
+
+						const releaseMetaChanged =
+							current.name !== item.name || current.sizeMb !== sizeMb;
+						const prevTracks = tracksByRelease.get(current.id) ?? [];
+						const nextTrackNames = item.files.map((f) => f.name);
+						const tracksChanged = !sameSortedStrings(prevTracks, nextTrackNames);
+
+						if (releaseMetaChanged) {
 							releasesToUpdate.push({ id: current.id, name: item.name, sizeMb });
+						}
+
+						if (releaseMetaChanged || tracksChanged) {
 							releaseIdsToClearTracks.push(current.id);
-							if (item.files.length > 0) {
-								iCount += item.files.length;
-								tracksToInsert.push(
-									...item.files.map((f) => ({
-										name: f.name,
-										circleId: id,
-										releaseId: current.id,
-									})),
-								);
-							}
-						}
-					}
-
-					for (const updateChunk of chunkIter(releasesToUpdate, CHUNK_SIZE)) {
-						await Promise.all(
-							updateChunk.map((updateItem) =>
-								tx
-									.update(collectionRelease)
-									.set({ name: updateItem.name, sizeMb: updateItem.sizeMb })
-									.where(eq(collectionRelease.id, updateItem.id)),
-							),
-						);
-					}
-
-					if (releaseIdsToClearTracks.length > 0) {
-						await deleteByIdsInChunks(
-							tx,
-							collectionTrack,
-							collectionTrack.releaseId,
-							releaseIdsToClearTracks,
-							CHUNK_SIZE,
-						);
-					}
-
-					if (releasesToInsert.length > 0) {
-						for (const chunk of chunkIter(releasesToInsert, CHUNK_SIZE)) {
-							const dbPayload = chunk.map((r) => ({
-								circleId: id,
-								name: r.name,
-								megaLink: r.link,
-								sizeMb: r.sizeMb,
-							}));
-
-							const inserted = await tx
-								.insert(collectionRelease)
-								.values(dbPayload)
-								.returning({
-									id: collectionRelease.id,
-									megaLink: collectionRelease.megaLink,
+							for (const f of item.files) {
+								tracksForUpdatedReleases.push({
+									name: f.name,
+									circleId: id,
+									releaseId: current.id,
 								});
-
-							iCount += inserted.length;
-							const idMap = new Map(inserted.map((i) => [i.megaLink, i.id]));
-
-							for (const r of chunk) {
-								const rId = idMap.get(r.link);
-								if (rId && r.files.length > 0) {
-									iCount += r.files.length;
-									tracksToInsert.push(
-										...r.files.map((f) => ({
-											name: f.name,
-											circleId: id,
-											releaseId: rId,
-										})),
-									);
-								}
 							}
 						}
 					}
 
-					if (tracksToInsert.length > 0) {
-						for (const chunk of chunkIter(tracksToInsert, CHUNK_SIZE)) {
-							await tx.insert(collectionTrack).values(chunk);
-						}
+					const nextMeta = fetchGroupToCircleInsert(group);
+					const metaChanged =
+						currentCircle.status !== nextMeta.status ||
+						currentCircle.statusText !== nextMeta.statusText ||
+						currentCircle.messageId !== nextMeta.messageId ||
+						!arraysEqual(currentCircle.megaLinks, nextMeta.megaLinks ?? []);
+
+					const hasReleaseChanges =
+						toDeleteIds.length > 0 ||
+						releasesToInsert.length > 0 ||
+						releasesToUpdate.length > 0 ||
+						releaseIdsToClearTracks.length > 0;
+
+					if (!metaChanged && !hasReleaseChanges) {
+						processedCount += 1;
+						continue;
 					}
 
 					const releaseNames = group.releases.map((r) => r.name);
@@ -225,35 +240,135 @@ export async function sync(inputArg?: string): Promise<void> {
 						c: trackNames,
 					});
 
-					const nextMeta = fetchGroupToCircleInsert(group);
-					const metaChanged =
-						currentCircle.status !== nextMeta.status ||
-						currentCircle.statusText !== nextMeta.statusText ||
-						currentCircle.messageId !== nextMeta.messageId ||
-						!arraysEqual(currentCircle.megaLinks, nextMeta.megaLinks ?? []);
+					plans.push({
+						circleId: id,
+						circleName: group.circle,
+						toDeleteIds,
+						releasesToInsert,
+						releasesToUpdate,
+						releaseIdsToClearTracks,
+						tracksForUpdatedReleases,
+						nextMeta,
+						metaChanged,
+						searchVector,
+					});
+				}
 
-					if (metaChanged) {
-						uCount += 1;
+				if (plans.length === 0) {
+					return { inserted: 0, updated: 0, deleted: 0 };
+				}
+
+				const result = await db.transaction(async (tx) => {
+					let inserted = 0;
+					let updated = 0;
+					let deleted = 0;
+
+					for (const plan of plans) {
+						if (plan.toDeleteIds.length > 0) {
+							deleted += plan.toDeleteIds.length;
+							await deleteByIdsInChunks(
+								tx,
+								collectionRelease,
+								collectionRelease.id,
+								plan.toDeleteIds,
+								CHUNK_SIZE,
+							);
+						}
+
+						for (const updateItem of plan.releasesToUpdate) {
+							updated += 1;
+							await tx
+								.update(collectionRelease)
+								.set({ name: updateItem.name, sizeMb: updateItem.sizeMb })
+								.where(eq(collectionRelease.id, updateItem.id));
+						}
+
+						if (plan.releaseIdsToClearTracks.length > 0) {
+							await deleteByIdsInChunks(
+								tx,
+								collectionTrack,
+								collectionTrack.releaseId,
+								plan.releaseIdsToClearTracks,
+								CHUNK_SIZE,
+							);
+						}
+
+						const tracksToInsert = [...plan.tracksForUpdatedReleases];
+						inserted += plan.tracksForUpdatedReleases.length;
+
+						if (plan.releasesToInsert.length > 0) {
+							for (const chunk of chunkIter(plan.releasesToInsert, CHUNK_SIZE)) {
+								const insertedReleases = await tx
+									.insert(collectionRelease)
+									.values(
+										chunk.map((r) => ({
+											circleId: plan.circleId,
+											name: r.name,
+											megaLink: r.link,
+											sizeMb: r.sizeMb,
+										})),
+									)
+									.returning({
+										id: collectionRelease.id,
+										megaLink: collectionRelease.megaLink,
+									});
+
+								inserted += insertedReleases.length;
+								const idMap = new Map(
+									insertedReleases.map((i) => [i.megaLink, i.id]),
+								);
+
+								for (const r of chunk) {
+									const rId = idMap.get(r.link);
+									if (rId && r.files.length > 0) {
+										inserted += r.files.length;
+										for (const f of r.files) {
+											tracksToInsert.push({
+												name: f.name,
+												circleId: plan.circleId,
+												releaseId: rId,
+											});
+										}
+									}
+								}
+							}
+						}
+
+						for (const chunk of chunkIter(tracksToInsert, CHUNK_SIZE)) {
+							await tx.insert(collectionTrack).values(chunk);
+						}
+
+						if (plan.metaChanged) {
+							updated += 1;
+						}
+
+						await tx
+							.update(collectionCircle)
+							.set({
+								megaLinks: plan.nextMeta.megaLinks,
+								status: plan.nextMeta.status,
+								statusText: plan.nextMeta.statusText,
+								messageId: plan.nextMeta.messageId,
+								searchVector: plan.searchVector,
+							})
+							.where(eq(collectionCircle.id, plan.circleId));
+
+						processedCount += 1;
+						console.log(
+							`[${processedCount}/${circles.length}] Synchronized ${plan.circleName}`,
+						);
 					}
 
-					await tx
-						.update(collectionCircle)
-						.set({
-							megaLinks: nextMeta.megaLinks,
-							status: nextMeta.status,
-							statusText: nextMeta.statusText,
-							messageId: nextMeta.messageId,
-							searchVector,
-						})
-						.where(eq(collectionCircle.id, id));
+					return { inserted, updated, deleted };
+				});
 
-					processedCount += 1;
-					console.log(
-						`[${processedCount}/${circles.length}] Synchronized ${group.circle}`,
-					);
-				}
-			});
-		});
+				return result;
+			},
+		);
+
+		const iCount = chunkStats.reduce((sum, s) => sum + s.inserted, 0);
+		const uCount = chunkStats.reduce((sum, s) => sum + s.updated, 0);
+		const dCount = chunkStats.reduce((sum, s) => sum + s.deleted, 0);
 
 		await updateServerMeta(db, "last_indexed");
 
@@ -273,7 +388,7 @@ export async function sync(inputArg?: string): Promise<void> {
 			`  - updates: ${uCount}\n`,
 			`  - deletions: ${dCount}`,
 		);
-	});
+	}, existingDb);
 }
 
 const fetchGroupToCircleInsert = (x: FetchGroup): typeof collectionCircle.$inferInsert => {
@@ -295,7 +410,7 @@ const normalizeCircle = (c: FetchGroup): FetchGroup => {
 		c.links.map(normalizeString).filter((x) => x !== null),
 		(l) => l,
 	);
-	const releases = dedupeByKey(c.releases, (x) => `${x.name}::${x.link}`);
+	const releases = dedupeByKey(c.releases, (x) => x.link);
 
 	return {
 		...c,

@@ -1,5 +1,7 @@
 import { wait } from "@jabascript/core";
 
+import { normalizeString } from "./strings.ts";
+
 export function formatError(error: unknown): string {
 	if (error instanceof Error && error.message.trim().length > 0) {
 		return error.message;
@@ -26,8 +28,38 @@ export function formatDuration(ms: number): string {
 }
 
 export function normalizeNodeName(name: string | null | undefined, fallback = "Unknown"): string {
-	const normalized = typeof name === "string" ? name.trim() : "";
-	return normalized.length > 0 ? normalized : fallback;
+	return normalizeString(name) ?? fallback;
+}
+
+export function parsePositiveIntEnv(name: string, fallback: number): number {
+	const raw = Number(process.env[name]);
+	return Number.isInteger(raw) && raw > 0 ? raw : fallback;
+}
+
+export async function withRetry<T>(
+	fn: () => Promise<T>,
+	options: {
+		maxAttempts: number;
+		baseDelayMs?: number;
+		isRetryable?: (error: unknown) => boolean;
+		onRetry?: (error: unknown, nextAttempt: number, delayMs: number) => void;
+	},
+): Promise<T> {
+	const { maxAttempts, baseDelayMs = 750, isRetryable = () => true, onRetry } = options;
+
+	for (let attempt = 1; ; attempt += 1) {
+		try {
+			return await fn();
+		} catch (error: unknown) {
+			if (attempt >= maxAttempts || !isRetryable(error)) {
+				throw error;
+			}
+			const jitter = Math.floor(Math.random() * 250);
+			const delayMs = baseDelayMs * 2 ** (attempt - 1) + jitter;
+			onRetry?.(error, attempt + 1, delayMs);
+			await wait(delayMs);
+		}
+	}
 }
 
 export async function mapWithConcurrency<TInput, TOutput>(
@@ -35,6 +67,7 @@ export async function mapWithConcurrency<TInput, TOutput>(
 	concurrency: number,
 	retryCount: number,
 	mapper: (value: TInput, index: number) => Promise<TOutput>,
+	isRetryable: (error: unknown) => boolean = () => true,
 ): Promise<TOutput[]> {
 	if (values.length === 0) return [];
 
@@ -58,7 +91,7 @@ export async function mapWithConcurrency<TInput, TOutput>(
 				} catch (error) {
 					const message = formatError(error);
 
-					if (attempts < retryCount && !hasFailed) {
+					if (attempts < retryCount && !hasFailed && isRetryable(error)) {
 						attempts += 1;
 						console.warn(
 							`[mapWithConcurrency] Mapper failed at index ${currentIndex}. Retrying (attempt ${attempts}/${retryCount})...\n` +
@@ -68,17 +101,10 @@ export async function mapWithConcurrency<TInput, TOutput>(
 						await wait(1000);
 					} else {
 						hasFailed = true;
-						const contextError = new Error(
-							`[mapWithConcurrency] Failed at index ${currentIndex}.\n` +
-								`Item context:\n${JSON.stringify(values[currentIndex], undefined, 2)}\n` +
-								`Original Error: ${message}`,
+						throw new Error(
+							`[mapWithConcurrency] Failed at index ${currentIndex}: ${message}`,
+							{ cause: error },
 						);
-
-						if (error instanceof Error && error.stack) {
-							contextError.stack = error.stack;
-						}
-
-						throw contextError;
 					}
 				}
 			}

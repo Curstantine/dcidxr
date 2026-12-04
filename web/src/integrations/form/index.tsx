@@ -61,8 +61,21 @@ export function FormFieldError({ errors, show }: { errors: readonly unknown[]; s
 	);
 }
 
+function useFormFieldState<T>() {
+	const id = useId();
+	const field = useFieldContext<T>();
+	const submissionAttempts = useStore(field.form.store, (state) => state.submissionAttempts);
+	const showError = shouldShowFieldError(
+		field.state.meta.isBlurred,
+		submissionAttempts,
+		field.state.meta.isValid,
+	);
+	return { id, field, showError };
+}
+
 type TextFieldProps = {
 	label: string;
+	srOnlyLabel?: boolean;
 	description?: string;
 	placeholder?: string;
 	type?: ComponentProps<typeof Input>["type"];
@@ -77,6 +90,7 @@ type TextFieldProps = {
 
 function TextField({
 	label,
+	srOnlyLabel = false,
 	description,
 	placeholder,
 	type = "text",
@@ -88,18 +102,13 @@ function TextField({
 	spellCheck,
 	enterKeyHint,
 }: TextFieldProps) {
-	const id = useId();
-	const field = useFieldContext<string>();
-	const submissionAttempts = useStore(field.form.store, (state) => state.submissionAttempts);
-	const showError = shouldShowFieldError(
-		field.state.meta.isBlurred,
-		submissionAttempts,
-		field.state.meta.isValid,
-	);
+	const { id, field, showError } = useFormFieldState<string>();
 
 	return (
 		<Field data-invalid={showError || undefined}>
-			<FieldLabel htmlFor={id}>{label}</FieldLabel>
+			<FieldLabel htmlFor={id} className={srOnlyLabel ? "sr-only" : undefined}>
+				{label}
+			</FieldLabel>
 			<Input
 				id={id}
 				name={field.name}
@@ -144,14 +153,7 @@ function TextareaField({
 	autoCapitalize,
 	spellCheck,
 }: TextareaFieldProps) {
-	const id = useId();
-	const field = useFieldContext<string>();
-	const submissionAttempts = useStore(field.form.store, (state) => state.submissionAttempts);
-	const showError = shouldShowFieldError(
-		field.state.meta.isBlurred,
-		submissionAttempts,
-		field.state.meta.isValid,
-	);
+	const { id, field, showError } = useFormFieldState<string>();
 
 	return (
 		<Field data-invalid={showError || undefined}>
@@ -178,24 +180,26 @@ function TextareaField({
 
 type SelectFieldProps = {
 	label: string;
+	srOnlyLabel?: boolean;
 	items: readonly SelectOption<string>[];
 	placeholder?: string;
 	description?: string;
 };
 
-function SelectField({ label, items, placeholder, description }: SelectFieldProps) {
-	const id = useId();
-	const field = useFieldContext<string>();
-	const submissionAttempts = useStore(field.form.store, (state) => state.submissionAttempts);
-	const showError = shouldShowFieldError(
-		field.state.meta.isBlurred,
-		submissionAttempts,
-		field.state.meta.isValid,
-	);
+function SelectField({
+	label,
+	srOnlyLabel = false,
+	items,
+	placeholder,
+	description,
+}: SelectFieldProps) {
+	const { id, field, showError } = useFormFieldState<string>();
 
 	return (
 		<Field data-invalid={showError || undefined}>
-			<FieldLabel htmlFor={id}>{label}</FieldLabel>
+			<FieldLabel htmlFor={id} className={srOnlyLabel ? "sr-only" : undefined}>
+				{label}
+			</FieldLabel>
 			<Select<string>
 				name={field.name}
 				items={items}

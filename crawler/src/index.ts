@@ -9,6 +9,7 @@ import { downloadSharingImages } from "./sharing/download-images.ts";
 import { syncSharing } from "./sharing/sync.ts";
 import { transformSharing } from "./sharing/transform.ts";
 import { uploadSharingImages } from "./sharing/upload-images.ts";
+import { withSyncDb } from "./utils/db.ts";
 import { formatDuration, formatError } from "./utils/index.ts";
 import { hasR2Config } from "./utils/r2.ts";
 
@@ -19,12 +20,13 @@ type CommandHandler = (inputArg?: string, outputArg?: string) => Promise<void>;
 function createSharingCommands(channel: "misc" | "ost" | "upload"): Record<string, CommandHandler> {
 	return {
 		transform: (inputArg, outputArg) => transformSharing(channel, inputArg, outputArg),
-		"download-images": (inputArg, outputArg) =>
-			downloadSharingImages(channel, inputArg, outputArg),
+		"download-images": async (inputArg, outputArg) => {
+			await downloadSharingImages(channel, inputArg, outputArg);
+		},
 		"upload-images": (inputArg, outputArg) => uploadSharingImages(channel, inputArg, outputArg),
 		images: async (inputArg, outputArg) => {
-			await downloadSharingImages(channel, inputArg);
-			await uploadSharingImages(channel, inputArg, outputArg);
+			const manifestPath = await downloadSharingImages(channel, inputArg);
+			await uploadSharingImages(channel, inputArg, outputArg, manifestPath);
 		},
 		sync: (inputArg) => syncSharing(channel, inputArg),
 	};
@@ -38,7 +40,7 @@ const COMMANDS: Record<string, Record<string, CommandHandler>> = {
 	},
 	missing: {
 		transform: (inputArg, outputArg) => transformMissing(inputArg, outputArg),
-		sync: (inputArg) => syncMissing(inputArg),
+		sync: (inputArg, outputArg) => syncMissing(inputArg, outputArg),
 	},
 	misc: createSharingCommands("misc"),
 	ost: createSharingCommands("ost"),
@@ -53,39 +55,46 @@ async function runAll(): Promise<void> {
 	const r2Configured = hasR2Config();
 	const sharingChannels = ["misc", "ost", "upload"] as const;
 
-	const steps: Array<{ label: string; run: () => Promise<void> }> = [
-		{ label: "collections transform", run: () => transform() },
-		{ label: "collections fetch", run: () => fetchReleases() },
-		{ label: "collections sync", run: () => sync() },
-		{ label: "missing transform", run: () => transformMissing() },
-		{ label: "missing sync", run: () => syncMissing() },
-		...sharingChannels.flatMap((ch) => [
-			{ label: `${ch} transform`, run: () => transformSharing(ch) },
-			...(r2Configured
-				? [
-						{ label: `${ch} download-images`, run: () => downloadSharingImages(ch) },
-						{ label: `${ch} upload-images`, run: () => uploadSharingImages(ch) },
-					]
-				: [
-						{
-							label: `${ch} images (skipped)`,
-							run: async () => {
-								console.log(
-									`[all] Skipping ${ch} image download/upload (R2 env vars not configured).`,
-								);
+	await withSyncDb(async (sharedDb) => {
+		const steps: Array<{ label: string; run: () => Promise<void> }> = [
+			{ label: "collections transform", run: () => transform() },
+			{ label: "collections fetch", run: () => fetchReleases() },
+			{ label: "collections sync", run: () => sync(undefined, sharedDb) },
+			{ label: "missing transform", run: () => transformMissing() },
+			{ label: "missing sync", run: () => syncMissing(undefined, undefined, sharedDb) },
+			...sharingChannels.flatMap((ch) => [
+				{ label: `${ch} transform`, run: () => transformSharing(ch) },
+				...(r2Configured
+					? [
+							{
+								label: `${ch} download-images`,
+								run: async () => {
+									await downloadSharingImages(ch);
+								},
 							},
-						},
-					]),
-			{ label: `${ch} sync`, run: () => syncSharing(ch) },
-		]),
-		{ label: "change-log transform", run: () => transformChangeLog() },
-		{ label: "change-log sync", run: () => syncChangeLog() },
-	];
+							{ label: `${ch} upload-images`, run: () => uploadSharingImages(ch) },
+						]
+					: [
+							{
+								label: `${ch} images (skipped)`,
+								run: async () => {
+									console.log(
+										`[all] Skipping ${ch} image download/upload (R2 env vars not configured).`,
+									);
+								},
+							},
+						]),
+				{ label: `${ch} sync`, run: () => syncSharing(ch, undefined, sharedDb) },
+			]),
+			{ label: "change-log transform", run: () => transformChangeLog() },
+			{ label: "change-log sync", run: () => syncChangeLog(undefined, sharedDb) },
+		];
 
-	for (const step of steps) {
-		console.log(`\n=== [all] ${step.label} ===`);
-		await step.run();
-	}
+		for (const step of steps) {
+			console.log(`\n=== [all] ${step.label} ===`);
+			await step.run();
+		}
+	});
 }
 
 function isHelpFlag(value: string | undefined): boolean {

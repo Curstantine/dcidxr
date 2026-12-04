@@ -4,7 +4,7 @@ import { betterAuth } from "better-auth/minimal";
 import { admin } from "better-auth/plugins/admin";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 
-import { checkDiscordAccess } from "@/auth/func";
+import { checkDiscordAccess, isAdminRole } from "@/auth/func";
 
 import * as schema from "db/schema";
 
@@ -14,6 +14,12 @@ import { env } from "@/env";
 export const auth = betterAuth({
 	rateLimit: {
 		enabled: true,
+	},
+	session: {
+		cookieCache: {
+			enabled: true,
+			maxAge: 300,
+		},
 	},
 	database: drizzleAdapter(db, { provider: "pg", schema }),
 	emailAndPassword: {
@@ -48,18 +54,30 @@ export const auth = betterAuth({
 				throw new APIError("UNAUTHORIZED", { message: "No linked Discord account" });
 			}
 
-			const discordAccessToken = await auth.api.getAccessToken({
-				body: { accountId: discordAccount.id, userId },
-			});
-
-			const accessToken = discordAccessToken.accessToken;
+			const accessToken =
+				discordAccount.accessToken ??
+				(
+					await auth.api.getAccessToken({
+						body: { accountId: discordAccount.id, userId },
+					})
+				).accessToken;
 			if (!accessToken) throw new APIError("UNAUTHORIZED", { message: "No access token" });
 
 			try {
 				await checkDiscordAccess(accessToken);
 			} catch (e) {
 				if (e instanceof APIError && e.status === "FORBIDDEN") {
-					await ctx.context.internalAdapter.deleteUser(userId);
+					const createdAtMs = new Date(newSession.user.createdAt).getTime();
+					const isNewlyCreatedUser =
+						!isAdminRole(newSession.user.role) &&
+						Number.isFinite(createdAtMs) &&
+						Date.now() - createdAtMs < 60_000;
+
+					if (isNewlyCreatedUser) {
+						await ctx.context.internalAdapter.deleteUser(userId);
+					} else {
+						await ctx.context.internalAdapter.deleteSession(newSession.session.token);
+					}
 					throw ctx.redirect("/auth/login?hasAccess=false");
 				}
 

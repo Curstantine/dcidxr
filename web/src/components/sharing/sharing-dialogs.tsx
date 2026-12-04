@@ -1,15 +1,7 @@
 import { useStore } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-	LucideChevronLeft,
-	LucideChevronRight,
-	LucideImagePlus,
-	LucidePlus,
-	LucideTrash2,
-	LucideX,
-} from "lucide-react";
+import { LucidePlus, LucideTrash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import * as z from "zod/mini";
 
 import { Button } from "@/components/button";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
@@ -24,6 +16,11 @@ import {
 import { DownloadHostIcon } from "@/components/download-host-icon";
 import { FieldLegend, FieldSet } from "@/components/field";
 import { Input } from "@/components/input";
+import {
+	type ImageDraftItem,
+	MAX_SHARING_IMAGES,
+	SharingCoverManager,
+} from "@/components/sharing/sharing-cover-manager";
 import { toast } from "@/components/toast";
 
 import {
@@ -39,10 +36,14 @@ import {
 
 import { FormFieldError, shouldShowFieldError, useAppForm } from "@/integrations/form";
 import { fromDateTimeLocalValue, toDateTimeLocalValue } from "@/utils/date";
+import { validateHttpUrl } from "@/utils/form-validators";
 import { getShareChannelTag, SHARE_FORMAT_VALUE_ITEMS } from "@/utils/grammar";
 import { extractUrlHost, isManualMessageId } from "@/utils/links";
 
 import type { ShareChannel, ShareFormatKind } from "@/types/sharing";
+import type * as z from "zod/mini";
+
+import { useConfirmActionMutation } from "@/hooks/use-confirm-action-mutation";
 
 type SharingItem = FetchSharingShape["releases"][number];
 
@@ -58,19 +59,7 @@ type InfoLinkDraft = {
 	url: string;
 };
 
-type ImageDraft =
-	| {
-			kind: "existing";
-			id: string;
-			key: string;
-			url: string;
-	  }
-	| {
-			kind: "staged";
-			id: string;
-			file: File;
-			previewUrl: string;
-	  };
+type ImageDraft = ImageDraftItem;
 
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
 	"image/jpeg",
@@ -81,12 +70,11 @@ const ALLOWED_IMAGE_MIME_TYPES = new Set([
 ]);
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const MAX_IMAGES = 10;
-const urlSchema = z.url();
+const MAX_IMAGES = MAX_SHARING_IMAGES;
 
 function revokeStagedUrls(items: ImageDraft[]) {
 	for (const item of items) {
-		if (item.kind === "staged") {
+		if (item.kind === "pending") {
 			URL.revokeObjectURL(item.previewUrl);
 		}
 	}
@@ -213,7 +201,7 @@ function SharedReleaseFormInner({
 				return;
 			}
 			nextItems.push({
-				kind: "staged",
+				kind: "pending",
 				id: crypto.randomUUID(),
 				file,
 				previewUrl: URL.createObjectURL(file),
@@ -238,7 +226,7 @@ function SharedReleaseFormInner({
 	const removeImage = (id: string) => {
 		setImages((prev) => {
 			const target = prev.find((img) => img.id === id);
-			if (target?.kind === "staged") {
+			if (target?.kind === "pending") {
 				URL.revokeObjectURL(target.previewUrl);
 			}
 			return prev.filter((img) => img.id !== id);
@@ -293,7 +281,7 @@ function SharedReleaseFormInner({
 				}));
 
 			const stagedFiles = images.filter(
-				(img): img is Extract<ImageDraft, { kind: "staged" }> => img.kind === "staged",
+				(img): img is Extract<ImageDraft, { kind: "pending" }> => img.kind === "pending",
 			);
 			let newlyUploadedKeys: string[] = [];
 
@@ -559,23 +547,16 @@ function SharedReleaseFormInner({
 													name={`downloadLinks[${idx}].url`}
 													validators={{
 														onChange: ({ value }) => {
-															const trimmed = value.trim();
 															const rowLabel =
 																form.getFieldValue(
 																	`downloadLinks[${idx}].label`,
 																) ?? "";
-															if (!trimmed) {
-																return rowLabel.trim().length > 0
+															return validateHttpUrl(
+																value,
+																rowLabel.trim().length > 0
 																	? "Download URL is required"
-																	: "Enter a download URL or remove this row";
-															}
-															if (
-																!urlSchema.safeParse(trimmed)
-																	.success
-															) {
-																return "Enter a valid download URL";
-															}
-															return undefined;
+																	: "Enter a download URL or remove this row",
+															);
 														},
 													}}
 												>
@@ -705,16 +686,11 @@ function SharedReleaseFormInner({
 											<form.Field
 												name={`infoLinks[${idx}].url`}
 												validators={{
-													onChange: ({ value }) => {
-														const trimmed = value.trim();
-														if (!trimmed) {
-															return "Enter an info URL or remove this row";
-														}
-														if (!urlSchema.safeParse(trimmed).success) {
-															return "Enter a valid info URL";
-														}
-														return undefined;
-													},
+													onChange: ({ value }) =>
+														validateHttpUrl(
+															value,
+															"Enter an info URL or remove this row",
+														),
 												}}
 											>
 												{(urlField) => {
@@ -772,104 +748,21 @@ function SharedReleaseFormInner({
 					)}
 				</form.Field>
 
-				<FieldSet className="gap-2 rounded-md border border-border p-3">
-					<div className="flex items-center justify-between gap-2">
-						<FieldLegend variant="label" className="mb-0">
-							Cover images ({images.length}/{MAX_IMAGES})
-						</FieldLegend>
-						<div>
-							<form.Subscribe selector={(s) => s.isSubmitting}>
-								{(isSubmitting) => (
-									<input
-										id={fileInputId}
-										type="file"
-										accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
-										multiple
-										disabled={
-											images.length >= MAX_IMAGES ||
-											isSubmitting ||
-											isUploading
-										}
-										onChange={(e) => {
-											handleFilesSelected(e.target.files);
-											e.target.value = "";
-										}}
-										className="sr-only"
-									/>
-								)}
-							</form.Subscribe>
-							<label
-								htmlFor={fileInputId}
-								className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border px-2 text-xs font-medium transition-colors hover:bg-input/50"
-							>
-								<LucideImagePlus className="size-3" aria-hidden="true" />
-								Upload images
-							</label>
-						</div>
-					</div>
-
-					<p className="text-xs/relaxed font-normal text-muted-foreground">
-						JPEG, PNG, WebP, GIF, or AVIF up to 10 MB each.
-					</p>
-
-					{images.length > 0 && (
-						<div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-							{images.map((img, idx) => {
-								const src = img.kind === "existing" ? img.url : img.previewUrl;
-								return (
-									<div
-										key={img.id}
-										className="relative flex flex-col gap-1 rounded border border-border bg-muted/20 p-1"
-									>
-										<div className="aspect-square w-full overflow-hidden bg-muted">
-											<img
-												src={src}
-												alt={`Cover ${idx + 1}`}
-												className="size-full object-cover"
-											/>
-										</div>
-										<div className="flex items-center justify-between gap-0.5">
-											<div className="flex items-center gap-0.5">
-												<Button
-													type="button"
-													size="icon-xs"
-													variant="ghost"
-													disabled={idx === 0}
-													aria-label={`Move cover ${idx + 1} left`}
-													title="Move left"
-													onClick={() => moveImage(idx, -1)}
-												>
-													<LucideChevronLeft aria-hidden="true" />
-												</Button>
-												<Button
-													type="button"
-													size="icon-xs"
-													variant="ghost"
-													disabled={idx === images.length - 1}
-													aria-label={`Move cover ${idx + 1} right`}
-													title="Move right"
-													onClick={() => moveImage(idx, 1)}
-												>
-													<LucideChevronRight aria-hidden="true" />
-												</Button>
-											</div>
-											<Button
-												type="button"
-												size="icon-xs"
-												variant="ghost"
-												aria-label={`Remove cover ${idx + 1}`}
-												title="Remove image"
-												onClick={() => removeImage(img.id)}
-											>
-												<LucideX aria-hidden="true" />
-											</Button>
-										</div>
-									</div>
-								);
-							})}
-						</div>
+				<form.Subscribe selector={(s) => s.isSubmitting}>
+					{(isSubmitting) => (
+						<SharingCoverManager
+							fileInputId={fileInputId}
+							images={images}
+							disabled={isSubmitting || isUploading}
+							onFilesSelected={handleFilesSelected}
+							onMoveImage={moveImage}
+							onRemoveImage={(idx) => {
+								const target = images[idx];
+								if (target) removeImage(target.id);
+							}}
+						/>
 					)}
-				</FieldSet>
+				</form.Subscribe>
 
 				<form.AppField name="notes">
 					{(field) => (
@@ -922,21 +815,12 @@ export function DeleteSharedReleaseDialog({
 	item: SharingItem | null;
 	onClose: () => void;
 }) {
-	const queryClient = useQueryClient();
-
-	const deleteMutation = useMutation({
+	const deleteMutation = useConfirmActionMutation({
 		mutationFn: async (id: number) => deleteSharedRelease({ data: { id, channel } }),
-		onSuccess: async () => {
-			await queryClient.invalidateQueries({ queryKey: ["sharedReleases", channel] });
-			toast.add({ type: "success", title: `Deleted ${item?.title ?? "release"}` });
-			onClose();
-		},
-		onError: (err) => {
-			toast.add({
-				type: "error",
-				title: err instanceof Error ? err.message : "Failed to delete release.",
-			});
-		},
+		invalidateKeys: [["sharedReleases", channel]],
+		successMessage: () => `Deleted ${item?.title ?? "release"}`,
+		errorMessage: "Failed to delete release.",
+		onClose,
 	});
 
 	return (

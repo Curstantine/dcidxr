@@ -1,18 +1,16 @@
-import { existsSync } from "node:fs";
+import { missingDiscography, missingRelease } from "db/schema";
+import { eq, inArray } from "drizzle-orm";
 
-import { collectionCircle, missingDiscography, missingRelease } from "db/schema";
-import { eq } from "drizzle-orm";
-
-import "../utils/prelude.ts";
 import {
 	buildWeightedSearchVector,
-	deleteByIdsInChunks,
+	deleteStaleNonManualRows,
 	entryKey,
-	isManualMessageId,
+	loadCircleIdLookup,
+	type SyncDb,
 	updateServerMeta,
 	withSyncDb,
 } from "../utils/db.ts";
-import { readJsonFile, resolvePath } from "../utils/files.ts";
+import { readJsonFile, readOptionalJsonFile, resolvePath } from "../utils/files.ts";
 import { chunkIter, mapWithConcurrency } from "../utils/index.ts";
 import type {
 	MissingDiscographyEntry,
@@ -32,7 +30,11 @@ function buildReleasesSignature(
 		.join("\n");
 }
 
-export async function syncMissing(inputArg?: string, collectionsArg?: string): Promise<void> {
+export async function syncMissing(
+	inputArg?: string,
+	collectionsArg?: string,
+	existingDb?: SyncDb,
+): Promise<void> {
 	const inputPath = resolvePath(inputArg, "dist/missing/transformed.json");
 	const collectionsPath = resolvePath(collectionsArg, "dist/collections/transformed.json");
 	const input = await readJsonFile<MissingTransformOutputPayload>(inputPath);
@@ -47,29 +49,17 @@ export async function syncMissing(inputArg?: string, collectionsArg?: string): P
 		return;
 	}
 
-	const collections = existsSync(collectionsPath)
-		? await readJsonFile<TransformOutputPayload>(collectionsPath)
-		: null;
+	const collections = await readOptionalJsonFile<TransformOutputPayload>(collectionsPath);
 
 	await withSyncDb(async (db) => {
-		const existingCircles = await db
-			.select({
-				id: collectionCircle.id,
-				name: collectionCircle.name,
-			})
-			.from(collectionCircle);
-
-		const circleIdByLowerName = new Map<string, number>();
-		for (const c of existingCircles) {
-			circleIdByLowerName.set(c.name.trim().toLowerCase(), c.id);
-		}
+		const lookupCircleId = await loadCircleIdLookup(db);
 
 		const circleIdByMessageId = new Map<string, number>();
 		if (collections && Array.isArray(collections.groups)) {
 			for (const group of collections.groups) {
 				if (!group.missingMessageId) continue;
-				const circleId = circleIdByLowerName.get(group.circle.trim().toLowerCase());
-				if (circleId !== undefined) {
+				const circleId = lookupCircleId(group.circle);
+				if (circleId !== null) {
 					circleIdByMessageId.set(group.missingMessageId, circleId);
 				}
 			}
@@ -84,8 +74,8 @@ export async function syncMissing(inputArg?: string, collectionsArg?: string): P
 		}
 
 		const resolveCircleId = (entry: MissingDiscographyEntry): number | null => {
-			const byName = circleIdByLowerName.get(entry.circleName.trim().toLowerCase());
-			if (byName !== undefined) return byName;
+			const byName = lookupCircleId(entry.circleName);
+			if (byName !== null) return byName;
 
 			if ((countPerMessageId.get(entry.messageId) ?? 0) === 1) {
 				for (const msgId of entry.messageIds) {
@@ -116,126 +106,208 @@ export async function syncMissing(inputArg?: string, collectionsArg?: string): P
 			entries.map((entry) => entryKey(entry.messageId, entry.messageIndex)),
 		);
 
-		const staleIds = existingRows
-			.filter(
-				(row) =>
-					!isManualMessageId(row.messageId) &&
-					!incomingKeys.has(entryKey(row.messageId, row.messageIndex)),
-			)
-			.map((row) => row.id);
+		const dCount = await deleteStaleNonManualRows(
+			db,
+			missingDiscography,
+			missingDiscography.id,
+			existingRows,
+			(row) => incomingKeys.has(entryKey(row.messageId, row.messageIndex)),
+			CHUNK_SIZE,
+		);
 
-		let dCount = 0;
-		if (staleIds.length > 0) {
-			dCount = staleIds.length;
-			await deleteByIdsInChunks(
-				db,
-				missingDiscography,
-				missingDiscography.id,
-				staleIds,
-				CHUNK_SIZE,
-			);
-		}
-
-		let iCount = 0;
-		let uCount = 0;
 		let processedCount = 0;
-
 		const entryChunks = Array.from(chunkIter(entries, TX_CHUNK_SIZE));
 
-		await mapWithConcurrency(entryChunks, SYNC_CONCURRENCY, 3, async (entryChunk) => {
-			await db.transaction(async (tx) => {
+		const chunkStats = await mapWithConcurrency(
+			entryChunks,
+			SYNC_CONCURRENCY,
+			3,
+			async (entryChunk) => {
+				const existingIds = entryChunk
+					.map(
+						(entry) =>
+							existingByKey.get(entryKey(entry.messageId, entry.messageIndex))?.id,
+					)
+					.filter((id): id is number => id !== undefined);
+
+				const existingReleasesByDiscography = new Map<
+					number,
+					Array<{
+						format: string;
+						formatLabel: string;
+						content: string;
+						position: number;
+					}>
+				>();
+
+				if (existingIds.length > 0) {
+					const rows = await db
+						.select({
+							discographyId: missingRelease.discographyId,
+							format: missingRelease.format,
+							formatLabel: missingRelease.formatLabel,
+							content: missingRelease.content,
+							position: missingRelease.position,
+						})
+						.from(missingRelease)
+						.where(inArray(missingRelease.discographyId, existingIds))
+						.orderBy(missingRelease.position);
+
+					for (const r of rows) {
+						const list = existingReleasesByDiscography.get(r.discographyId) ?? [];
+						list.push(r);
+						existingReleasesByDiscography.set(r.discographyId, list);
+					}
+				}
+
+				type PreparedEntry = {
+					entry: MissingDiscographyEntry;
+					resolvedCircleId: number | null;
+					existingId?: number;
+					releasesChanged: boolean;
+					searchVector: Awaited<ReturnType<typeof buildWeightedSearchVector>>;
+				};
+
+				const plans: PreparedEntry[] = [];
+
 				for (const entry of entryChunk) {
 					const resolvedCircleId = resolveCircleId(entry);
-					const searchVectorExpr = await buildWeightedSearchVector({
+					const existing = existingByKey.get(
+						entryKey(entry.messageId, entry.messageIndex),
+					);
+
+					if (!existing) {
+						const searchVector = await buildWeightedSearchVector({
+							a: entry.circleName,
+							b: entry.releases.map((r) => r.content),
+							c: entry.notes ?? "",
+						});
+						plans.push({
+							entry,
+							resolvedCircleId,
+							releasesChanged: entry.releases.length > 0,
+							searchVector,
+						});
+						continue;
+					}
+
+					const existingReleases = existingReleasesByDiscography.get(existing.id) ?? [];
+					const releasesChanged =
+						buildReleasesSignature(entry.releases) !==
+						buildReleasesSignature(existingReleases);
+					const metaChanged =
+						existing.circleName !== entry.circleName ||
+						existing.circleId !== resolvedCircleId ||
+						existing.notes !== entry.notes;
+
+					if (!releasesChanged && !metaChanged) {
+						continue;
+					}
+
+					const searchVector = await buildWeightedSearchVector({
 						a: entry.circleName,
 						b: entry.releases.map((r) => r.content),
 						c: entry.notes ?? "",
 					});
 
-					const key = entryKey(entry.messageId, entry.messageIndex);
-					const existing = existingByKey.get(key);
-
-					let discographyId: number;
-					let shouldReplaceReleases = false;
-
-					if (!existing) {
-						const [inserted] = await tx
-							.insert(missingDiscography)
-							.values({
-								circleName: entry.circleName,
-								circleId: resolvedCircleId,
-								messageId: entry.messageId,
-								messageIndex: entry.messageIndex,
-								notes: entry.notes,
-								searchVector: searchVectorExpr,
-							})
-							.returning({ id: missingDiscography.id });
-
-						discographyId = inserted.id;
-						iCount += 1;
-						shouldReplaceReleases = entry.releases.length > 0;
-					} else {
-						discographyId = existing.id;
-
-						await tx
-							.update(missingDiscography)
-							.set({
-								circleName: entry.circleName,
-								circleId: resolvedCircleId,
-								notes: entry.notes,
-								searchVector: searchVectorExpr,
-							})
-							.where(eq(missingDiscography.id, existing.id));
-
-						const existingReleases = await tx
-							.select({
-								format: missingRelease.format,
-								formatLabel: missingRelease.formatLabel,
-								content: missingRelease.content,
-								position: missingRelease.position,
-							})
-							.from(missingRelease)
-							.where(eq(missingRelease.discographyId, existing.id))
-							.orderBy(missingRelease.position);
-
-						const incomingSig = buildReleasesSignature(entry.releases);
-						const existingSig = buildReleasesSignature(existingReleases);
-
-						if (incomingSig !== existingSig) {
-							await tx
-								.delete(missingRelease)
-								.where(eq(missingRelease.discographyId, existing.id));
-							shouldReplaceReleases = entry.releases.length > 0;
-							uCount += 1;
-						} else if (
-							existing.circleName !== entry.circleName ||
-							existing.circleId !== resolvedCircleId ||
-							existing.notes !== entry.notes
-						) {
-							uCount += 1;
-						}
-					}
-
-					if (shouldReplaceReleases && entry.releases.length > 0) {
-						for (const releaseChunk of chunkIter(entry.releases, CHUNK_SIZE)) {
-							await tx.insert(missingRelease).values(
-								releaseChunk.map((r) => ({
-									discographyId,
-									format: r.format,
-									formatLabel: r.formatLabel,
-									content: r.content,
-									position: r.position,
-								})),
-							);
-						}
-					}
-
-					processedCount += 1;
+					plans.push({
+						entry,
+						resolvedCircleId,
+						existingId: existing.id,
+						releasesChanged,
+						searchVector,
+					});
 				}
-			});
 
-			console.log(`[${processedCount}/${entries.length}] Synchronized missing discographies`);
-		});
+				if (plans.length === 0) {
+					processedCount += entryChunk.length;
+					console.log(
+						`[${processedCount}/${entries.length}] Synchronized missing discographies`,
+					);
+					return { inserted: 0, updated: 0 };
+				}
+
+				const result = await db.transaction(async (tx) => {
+					let inserted = 0;
+					let updated = 0;
+
+					for (const plan of plans) {
+						const {
+							entry,
+							resolvedCircleId,
+							existingId,
+							releasesChanged,
+							searchVector,
+						} = plan;
+						let discographyId: number;
+						let shouldReplaceReleases = false;
+
+						if (existingId === undefined) {
+							const [row] = await tx
+								.insert(missingDiscography)
+								.values({
+									circleName: entry.circleName,
+									circleId: resolvedCircleId,
+									messageId: entry.messageId,
+									messageIndex: entry.messageIndex,
+									notes: entry.notes,
+									searchVector,
+								})
+								.returning({ id: missingDiscography.id });
+
+							discographyId = row.id;
+							inserted += 1;
+							shouldReplaceReleases = entry.releases.length > 0;
+						} else {
+							discographyId = existingId;
+							updated += 1;
+
+							await tx
+								.update(missingDiscography)
+								.set({
+									circleName: entry.circleName,
+									circleId: resolvedCircleId,
+									notes: entry.notes,
+									searchVector,
+								})
+								.where(eq(missingDiscography.id, existingId));
+
+							if (releasesChanged) {
+								await tx
+									.delete(missingRelease)
+									.where(eq(missingRelease.discographyId, existingId));
+								shouldReplaceReleases = entry.releases.length > 0;
+							}
+						}
+
+						if (shouldReplaceReleases && entry.releases.length > 0) {
+							for (const releaseChunk of chunkIter(entry.releases, CHUNK_SIZE)) {
+								await tx.insert(missingRelease).values(
+									releaseChunk.map((r) => ({
+										discographyId,
+										format: r.format,
+										formatLabel: r.formatLabel,
+										content: r.content,
+										position: r.position,
+									})),
+								);
+							}
+						}
+					}
+
+					return { inserted, updated };
+				});
+
+				processedCount += entryChunk.length;
+				console.log(
+					`[${processedCount}/${entries.length}] Synchronized missing discographies`,
+				);
+				return result;
+			},
+		);
+
+		const iCount = chunkStats.reduce((sum, s) => sum + s.inserted, 0);
+		const uCount = chunkStats.reduce((sum, s) => sum + s.updated, 0);
 
 		await updateServerMeta(db, "last_missing_indexed");
 
@@ -246,5 +318,5 @@ export async function syncMissing(inputArg?: string, collectionsArg?: string): P
 				`  - updates: ${uCount}\n` +
 				`  - deletions: ${dCount}`,
 		);
-	});
+	}, existingDb);
 }

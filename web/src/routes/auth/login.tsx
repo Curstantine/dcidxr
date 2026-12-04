@@ -1,10 +1,11 @@
 import { Form } from "@base-ui/react/form";
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import * as z from "zod/mini";
 
 import { authClient } from "@/auth/client";
-import { getSession } from "@/auth/func";
+import { sessionQueryOptions } from "@/auth/func";
 
 import { Button } from "@/components/button";
 import { Field, FieldError, FieldLabel, FieldSeparator } from "@/components/field";
@@ -17,8 +18,8 @@ export const Route = createFileRoute("/auth/login")({
 		hasAccess: z.optional(z.boolean()),
 		error: z.optional(z.string()),
 	}),
-	beforeLoad: async () => {
-		const session = await getSession();
+	beforeLoad: async ({ context }) => {
+		const session = await context.queryClient.ensureQueryData(sessionQueryOptions());
 		if (session) throw redirect({ to: "/" });
 		return null;
 	},
@@ -34,14 +35,32 @@ type FieldErrors = Partial<Record<keyof z.infer<typeof loginSchema>, string[] | 
 
 function RouteComponent() {
 	const { hasAccess, error } = Route.useSearch();
+	const queryClient = useQueryClient();
 	const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 	const [isLoading, setIsLoading] = useState(false);
 
 	const handleDiscordLogin = async () => {
-		await authClient.signIn.social({
-			provider: "discord",
-			callbackURL: "/",
-		});
+		if (isLoading) return;
+		setIsLoading(true);
+		setFieldErrors({});
+		try {
+			queryClient.removeQueries({ queryKey: ["session"] });
+			const result = await authClient.signIn.social({
+				provider: "discord",
+				callbackURL: "/",
+			});
+			if (result.error) {
+				setFieldErrors({
+					password: [result.error.message ?? "Failed to sign in with Discord."],
+				});
+			}
+		} catch (err) {
+			setFieldErrors({
+				password: [err instanceof Error ? err.message : "Failed to sign in with Discord."],
+			});
+		} finally {
+			setIsLoading(false);
+		}
 	};
 
 	const handleEmailLogin = async (formValues: Form.Values) => {
@@ -65,6 +84,8 @@ function RouteComponent() {
 				setFieldErrors({
 					password: [result.error.message ?? "Invalid email or password."],
 				});
+			} else {
+				queryClient.removeQueries({ queryKey: ["session"] });
 			}
 		} catch (err) {
 			setFieldErrors({

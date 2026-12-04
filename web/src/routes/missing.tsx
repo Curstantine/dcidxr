@@ -1,17 +1,16 @@
-import { useAsyncDebouncer } from "@tanstack/react-pacer";
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { LucideCopy, LucidePencil, LucidePlus, LucideTrash2, LucideX } from "lucide-react";
-import { type SubmitEvent, Suspense, useRef, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { LucideCopy, LucidePlus } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
 
 import { requireSession } from "@/auth/func";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
-import { DeleteMissingDialog, MissingFormDialog } from "@/components/missing/missing-dialogs";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
+import { ActiveFilterBanner, AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 
 import { MISSING_META_KEYS, serverMetaQueryOptions } from "@/queries/meta";
@@ -27,7 +26,19 @@ import { buildDiscordMessageLink, isDiscordMessageId, renderTextWithLinks } from
 
 import type { MissingFormat, MissingFormatFilter, MissingSearchType } from "@/types/missing";
 
+import { useSearchNavigation } from "@/hooks/use-search-navigation";
 import { cn } from "@/utils";
+
+const MissingFormDialog = lazy(() =>
+	import("@/components/missing/missing-dialogs").then((m) => ({
+		default: m.MissingFormDialog,
+	})),
+);
+const DeleteMissingDialog = lazy(() =>
+	import("@/components/missing/missing-dialogs").then((m) => ({
+		default: m.DeleteMissingDialog,
+	})),
+);
 
 export const Route = createFileRoute("/missing")({
 	head: () => ({
@@ -55,7 +66,7 @@ export const Route = createFileRoute("/missing")({
 			)
 			.catch(noop);
 	},
-	beforeLoad: () => requireSession(),
+	beforeLoad: requireSession,
 	component: RouteComponent,
 });
 
@@ -80,9 +91,18 @@ function RouteComponent() {
 			footer={<ServerMetaFooter keys={MISSING_META_KEYS} />}
 		>
 			<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />
-			<MessageFilterBanner />
 
-			<Suspense fallback={<span>Loading...</span>}>
+			<Suspense
+				fallback={
+					<div
+						role="status"
+						aria-live="polite"
+						className="py-8 text-center text-sm text-muted-foreground"
+					>
+						Loading...
+					</div>
+				}
+			>
 				<Results
 					isAdmin={isAdmin}
 					onEdit={(id) => setEditId(id)}
@@ -90,28 +110,32 @@ function RouteComponent() {
 				/>
 			</Suspense>
 
-			{isAdmin && (
-				<>
+			{isAdmin && (createOpen || editId !== null) && (
+				<Suspense fallback={null}>
 					<MissingFormDialog
-						open={createOpen || editId !== null}
+						open
 						discographyId={editId}
 						onClose={() => {
 							setCreateOpen(false);
 							setEditId(null);
 						}}
 					/>
+				</Suspense>
+			)}
+
+			{isAdmin && deleteTarget !== null && (
+				<Suspense fallback={null}>
 					<DeleteMissingDialog
 						discography={deleteTarget}
 						onClose={() => setDeleteTarget(null)}
 					/>
-				</>
+				</Suspense>
 			)}
 		</PageShell>
 	);
 }
 
 function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
-	const router = useRouter();
 	const { search, searchType, format, messageId, circleId } = Route.useSearch({
 		select: ({ search, searchType, format, messageId, circleId }) => ({
 			search,
@@ -122,53 +146,32 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 		}),
 	});
 
-	const inputRef = useRef<HTMLInputElement>(null);
-
-	const queueSearchPreload = useAsyncDebouncer(
-		(searchValue: string) =>
-			router.preloadRoute({
-				to: "/missing",
-				search: {
-					search: searchValue || undefined,
-					searchType,
-					format,
-					messageId,
-					circleId,
-				},
-			}),
-		{ wait: 350, key: "HandleMissingSearchChange" },
-	);
-
-	const handleValueChange = async (
-		searchValue: string | undefined,
-		currentType: MissingSearchType,
-		currentFormat: MissingFormatFilter,
-	) => {
-		await queueSearchPreload.flush();
-		router.navigate({
-			to: "/missing",
-			search: {
-				search: searchValue || undefined,
-				searchType: currentType,
-				format: currentFormat,
-				messageId,
-				circleId,
-				cursor: undefined,
-			},
-		});
-	};
-
-	const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
-		e.preventDefault();
-		await handleValueChange(inputRef.current?.value, searchType, format);
-	};
+	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
+		to: "/missing",
+		debouncerKey: "HandleMissingSearchChange",
+		buildPreloadSearch: (searchValue) => ({
+			search: searchValue || undefined,
+			searchType,
+			format,
+			messageId,
+			circleId,
+		}),
+		buildNavigateSearch: (searchValue) => ({
+			search: searchValue || undefined,
+			searchType,
+			format,
+			messageId,
+			circleId,
+			cursor: undefined,
+		}),
+	});
 
 	return (
-		<search className="sticky top-18 z-50 bg-background pt-1">
-			<form
+		<>
+			<SearchBar
 				onSubmit={handleSubmit}
 				className={cn(
-					"grid items-center gap-1",
+					"items-center gap-1",
 					isAdmin
 						? "grid-cols-[1fr_1fr_auto] sm:grid-cols-[7rem_1fr_7rem_auto]"
 						: "grid-cols-2 sm:grid-cols-[7rem_1fr_7rem]",
@@ -182,7 +185,14 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					placeholder="Query"
 					triggerClassName="order-1"
 					onValueChange={(value) => {
-						handleValueChange(inputRef.current?.value, value, format);
+						navigateWithSearch(inputRef.current?.value, {
+							search: inputRef.current?.value || undefined,
+							searchType: value,
+							format,
+							messageId,
+							circleId,
+							cursor: undefined,
+						});
 					}}
 				/>
 
@@ -204,7 +214,14 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					placeholder="Format"
 					triggerClassName="order-2 sm:order-3"
 					onValueChange={(value) => {
-						handleValueChange(inputRef.current?.value, searchType, value);
+						navigateWithSearch(inputRef.current?.value, {
+							search: inputRef.current?.value || undefined,
+							searchType,
+							format: value,
+							messageId,
+							circleId,
+							cursor: undefined,
+						});
 					}}
 				/>
 
@@ -220,70 +237,28 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 						<LucidePlus aria-hidden="true" />
 					</Button>
 				)}
+			</SearchBar>
 
-				<button type="submit" className="sr-only">
-					Search
-				</button>
-			</form>
-		</search>
-	);
-}
-
-function MessageFilterBanner() {
-	const router = useRouter();
-	const { search, searchType, format, messageId, circleId } = Route.useSearch({
-		select: ({ search, searchType, format, messageId, circleId }) => ({
-			search,
-			searchType,
-			format,
-			messageId,
-			circleId,
-		}),
-	});
-
-	if (!messageId && circleId === undefined) return null;
-
-	return (
-		<div className="mt-1 flex items-center justify-between rounded-md border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
-			<span>
-				{messageId ? (
-					<>
-						Filtered to Discord message{" "}
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-							{messageId}
-						</code>
-					</>
-				) : (
-					<>
-						Filtered to circle ID{" "}
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-							{circleId}
-						</code>
-					</>
-				)}
-			</span>
-			<Button
-				type="button"
-				size="xs"
-				variant="ghost"
-				onClick={() =>
-					router.navigate({
-						to: "/missing",
-						search: {
-							search,
-							searchType,
-							format,
-							messageId: undefined,
-							circleId: undefined,
-							cursor: undefined,
-						},
-					})
-				}
-			>
-				<LucideX className="size-3" aria-hidden="true" />
-				Clear filter
-			</Button>
-		</div>
+			{(messageId || circleId !== undefined) && (
+				<ActiveFilterBanner
+					message={
+						messageId
+							? `Filtered to Discord message ${messageId}`
+							: `Filtered to circle ID ${circleId}`
+					}
+					clearTo="/missing"
+					clearSearch={{
+						search,
+						searchType,
+						format,
+						messageId: undefined,
+						circleId: undefined,
+						cursor: undefined,
+					}}
+					clearLabel="Clear filter"
+				/>
+			)}
+		</>
 	);
 }
 
@@ -437,50 +412,39 @@ function MissingDiscographyCard({
 				</div>
 
 				<div className="flex shrink-0 items-center gap-1">
-					{isDiscordMessageId(item.messageId) && (
-						<Button
-							type="button"
-							size="sm"
-							variant="link"
-							nativeButton={false}
-							render={
-								<a
-									href={buildDiscordMessageLink("missing", item.messageId)}
-									target="_blank"
-									rel="noopener noreferrer"
-								/>
-							}
-						>
-							Discord
-						</Button>
-					)}
 					<Button type="button" size="sm" variant="outline" onClick={copyMissingList}>
-						<LucideCopy className="size-3" />
+						<LucideCopy className="size-3" aria-hidden="true" />
 						Copy
 					</Button>
-					{isAdmin && (
-						<>
+					{isAdmin ? (
+						<AdminCardActions
+							discordUrl={
+								isDiscordMessageId(item.messageId)
+									? buildDiscordMessageLink("missing", item.messageId)
+									: undefined
+							}
+							onEdit={onEdit}
+							editLabel={`Edit ${item.circleName}`}
+							onDelete={onDelete}
+							deleteLabel={`Delete ${item.circleName}`}
+						/>
+					) : (
+						isDiscordMessageId(item.messageId) && (
 							<Button
-								type="button"
-								size="icon-sm"
-								variant="outline"
-								aria-label={`Edit ${item.circleName}`}
-								title="Edit missing entry"
-								onClick={onEdit}
+								size="sm"
+								variant="link"
+								nativeButton={false}
+								render={
+									<a
+										href={buildDiscordMessageLink("missing", item.messageId)}
+										target="_blank"
+										rel="noopener noreferrer"
+									/>
+								}
 							>
-								<LucidePencil aria-hidden="true" />
+								Discord
 							</Button>
-							<Button
-								type="button"
-								size="icon-sm"
-								variant="destructive"
-								aria-label={`Delete ${item.circleName}`}
-								title="Delete missing entry"
-								onClick={onDelete}
-							>
-								<LucideTrash2 aria-hidden="true" />
-							</Button>
-						</>
+						)
 					)}
 				</div>
 			</div>

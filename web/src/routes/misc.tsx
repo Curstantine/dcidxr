@@ -17,7 +17,7 @@ export const Route = createFileRoute("/misc")({
 		format: search.format,
 	}),
 	loader: ({ context, deps }) => loadSharingRoute("misc", context, deps),
-	beforeLoad: () => requireSession(),
+	beforeLoad: requireSession,
 	component: RouteComponent,
 });
 

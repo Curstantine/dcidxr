@@ -31,18 +31,19 @@ export function buildFtsConfig<T extends FtsTable>(
 	return {
 		rawWhere: (t: T): SQL => {
 			const match = sql`${t.searchVector} @@ ${matchQuery}`;
-			const rank = sql`ts_rank(${t.searchVector}, ${matchQuery})`;
+			const rank = sql`ts_rank(${t.searchVector}, ${matchQuery})::float8`;
 			const afterCursor =
 				cursor !== undefined && cursorRank !== undefined
-					? sql`(${rank}, ${t.id}) < (${cursorRank}, ${cursor})`
+					? sql`(${rank}, ${t.id}) < (${cursorRank}::float8, ${cursor})`
 					: sql`true`;
 
 			return sql`${match} AND ${afterCursor}`;
 		},
 		extras: {
-			rank: (t: T) => sql<number>`ts_rank(${t.searchVector}, ${matchQuery})`,
+			rank: (t: T) => sql<number>`ts_rank(${t.searchVector}, ${matchQuery})::float8`,
 		},
-		orderBy: (t: T): SQL => sql`ts_rank(${t.searchVector}, ${matchQuery}) desc, ${t.id} desc`,
+		orderBy: (t: T): SQL =>
+			sql`ts_rank(${t.searchVector}, ${matchQuery})::float8 desc, ${t.id} desc`,
 	};
 }
 
@@ -57,6 +58,9 @@ export function buildPostedAtCursorSql<T extends PostedAtTable>(
 	cursorPostedAt: string,
 ): SQL {
 	const cursorDate = new Date(cursorPostedAt);
+	if (Number.isNaN(cursorDate.getTime())) {
+		throw new Error("Invalid pagination cursor timestamp.");
+	}
 	return sql`(${t.postedAt}, ${t.id}) < (${cursorDate}, ${cursor})`;
 }
 

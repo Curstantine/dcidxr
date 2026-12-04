@@ -18,14 +18,6 @@ export function resolveDiscordIds(
 	return { guildId, channelId };
 }
 
-export function buildDiscordMessageLink(
-	guildId: string,
-	channelId: string,
-	messageId: string,
-): string {
-	return `https://discord.com/channels/${guildId}/${channelId}/${messageId}`;
-}
-
 const INVISIBLE_CHARS_REGEX = /[\uFEFF\u2068\u2069\u200B]/g;
 const CLEARED_SLOT_REGEX = /^(?:\*\*\s*\*\*|\*{1,3}|▬+|-+|_+)$/;
 const URL_TOKEN_REGEX =
@@ -150,28 +142,44 @@ function isPureMentionLine(line: string): boolean {
 	return false;
 }
 
+const DEFAULT_MENTION_TOKENS = ["@Deleted User", "@unknown user", "@Unknown"] as const;
+const DEFAULT_MENTION_PATTERN = new RegExp(
+	`(?<!\\w)(?:${DEFAULT_MENTION_TOKENS.map(escapeRegex).join("|")})(?=$|\\s|@|[,.;:!?\\)\\]*\`~"\\|])`,
+	"gi",
+);
+
+function buildMentionPattern(mentions: DiscordMention[] | undefined): RegExp {
+	if (!Array.isArray(mentions) || mentions.length === 0) {
+		return DEFAULT_MENTION_PATTERN;
+	}
+
+	const tokenSet = new Set<string>(DEFAULT_MENTION_TOKENS);
+	for (const mention of mentions) {
+		if (typeof mention.nickname === "string" && mention.nickname.trim().length > 0) {
+			tokenSet.add(`@${mention.nickname.trim().replace(/\s+/g, " ")}`);
+		}
+		if (typeof mention.name === "string" && mention.name.trim().length > 0) {
+			tokenSet.add(`@${mention.name.trim().replace(/\s+/g, " ")}`);
+		}
+	}
+
+	if (tokenSet.size === DEFAULT_MENTION_TOKENS.length) {
+		return DEFAULT_MENTION_PATTERN;
+	}
+
+	const sortedTokens = [...tokenSet].sort((a, b) => b.length - a.length);
+	return new RegExp(
+		`(?<!\\w)(?:${sortedTokens.map(escapeRegex).join("|")})(?=$|\\s|@|[,.;:!?\\)\\]*\`~"\\|])`,
+		"gi",
+	);
+}
+
 export function stripMentionsFromContent(
 	content: string,
 	mentions: DiscordMention[] | undefined,
 ): string {
-	const tokenSet = new Set<string>(["@Deleted User", "@unknown user", "@Unknown"]);
-
-	if (Array.isArray(mentions)) {
-		for (const mention of mentions) {
-			if (typeof mention.nickname === "string" && mention.nickname.trim().length > 0) {
-				tokenSet.add(`@${mention.nickname.trim().replace(/\s+/g, " ")}`);
-			}
-			if (typeof mention.name === "string" && mention.name.trim().length > 0) {
-				tokenSet.add(`@${mention.name.trim().replace(/\s+/g, " ")}`);
-			}
-		}
-	}
-
-	const sortedTokens = [...tokenSet].sort((a, b) => b.length - a.length);
-	const mentionPattern = new RegExp(
-		`(?<!\\w)(?:${sortedTokens.map(escapeRegex).join("|")})(?=$|\\s|@|[,.;:!?\\)\\]*\`~"\\|])`,
-		"gi",
-	);
+	const hasAt = content.includes("@");
+	const mentionPattern = hasAt ? buildMentionPattern(mentions) : null;
 
 	const cleanedLines: string[] = [];
 
@@ -183,13 +191,16 @@ export function stripMentionsFromContent(
 			continue;
 		}
 
-		let prev: string;
-		do {
-			prev = line;
-			line = line.replace(mentionPattern, "");
-		} while (line !== prev);
+		if (mentionPattern && line.includes("@")) {
+			let prev: string;
+			do {
+				prev = line;
+				line = line.replace(mentionPattern, "");
+			} while (line !== prev);
+			line = line.replace(/\s{2,}/g, " ");
+		}
 
-		line = line.replace(/\s{2,}/g, " ").trim();
+		line = line.trim();
 
 		if (line.length === 0 || /^[\s,]+$/.test(line) || isPureMentionLine(line)) {
 			continue;
@@ -245,26 +256,29 @@ export function extractUrlsWithContext(line: string): ExtractedUrl[] {
 	return results;
 }
 
+export function parseUrlParts(url: string): { hostname: string; pathname: string } {
+	try {
+		const parsed = new URL(url);
+		return {
+			hostname: parsed.hostname.replace(/^www\./i, "").toLowerCase(),
+			pathname: parsed.pathname.toLowerCase(),
+		};
+	} catch {
+		const hostMatch = url.match(/^https?:\/\/(?:www\.)?([^/?#\s]+)/i);
+		const pathMatch = url.match(/^https?:\/\/[^/?#\s]+(\/[^?#\s]*)?/i);
+		return {
+			hostname: (hostMatch?.[1] ?? "").toLowerCase(),
+			pathname: (pathMatch?.[1] ?? "/").toLowerCase(),
+		};
+	}
+}
+
 export function getHostname(url: string): string {
-	try {
-		return new URL(url).hostname.replace(/^www\./i, "").toLowerCase();
-	} catch {
-		const match = url.match(/^https?:\/\/(?:www\.)?([^/?#\s]+)/i);
-		return (match?.[1] ?? "").toLowerCase();
-	}
+	return parseUrlParts(url).hostname;
 }
 
-function getPathname(url: string): string {
-	try {
-		return new URL(url).pathname.toLowerCase();
-	} catch {
-		const match = url.match(/^https?:\/\/[^/?#\s]+(\/[^?#\s]*)?/i);
-		return (match?.[1] ?? "/").toLowerCase();
-	}
-}
-
-export function isDownloadHost(url: string): boolean {
-	const host = getHostname(url);
+export function isDownloadHost(url: string, parsed = parseUrlParts(url)): boolean {
+	const { hostname: host, pathname } = parsed;
 	if (!host) return false;
 
 	if (DOWNLOAD_EXACT_HOSTS.has(host)) {
@@ -279,7 +293,6 @@ export function isDownloadHost(url: string): boolean {
 		return true;
 	}
 
-	const pathname = getPathname(url);
 	if ((host === "vk.com" || host === "vk.ru") && /^\/(?:doc|s\/)/.test(pathname)) {
 		return true;
 	}
@@ -291,8 +304,8 @@ export function isDownloadHost(url: string): boolean {
 	return false;
 }
 
-export function isInfoOnlyHost(url: string): boolean {
-	const host = getHostname(url);
+export function isInfoOnlyHost(url: string, parsed = parseUrlParts(url)): boolean {
+	const { hostname: host } = parsed;
 	if (!host) return false;
 
 	if (INFO_EXACT_HOSTS.has(host)) {

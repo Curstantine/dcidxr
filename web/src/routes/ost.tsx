@@ -17,7 +17,7 @@ export const Route = createFileRoute("/ost")({
 		format: search.format,
 	}),
 	loader: ({ context, deps }) => loadSharingRoute("ost", context, deps),
-	beforeLoad: () => requireSession(),
+	beforeLoad: requireSession,
 	component: RouteComponent,
 });
 

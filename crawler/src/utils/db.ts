@@ -1,13 +1,13 @@
 import { wait } from "@jabascript/core";
 import { Pool } from "@neondatabase/serverless";
 import { relations } from "db/relations";
-import { serverMeta, type serverMetaKeyEnum } from "db/schema";
-import { inArray, sql } from "drizzle-orm";
+import { collectionCircle, serverMeta, type serverMetaKeyEnum } from "db/schema";
+import { inArray, sql, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
-import { chunkIter } from "./index.ts";
-import { clearRomajiCache, getRomaji, initRomaji } from "./romaji.ts";
+import { chunkIter, formatError } from "./index.ts";
+import { clearRomajiCache, getRomaji, hasJapanese, initRomaji } from "./romaji.ts";
 
 function createSyncDb(pool: Pool) {
 	return drizzle({ client: pool, relations });
@@ -33,9 +33,9 @@ export async function wakeupDatabase(db: SyncDb, retries = 3): Promise<void> {
 			await db.execute(sql`SELECT 1`);
 			console.log("Database is awake and ready!");
 			return;
-		} catch {
+		} catch (error) {
 			console.warn(
-				`Connection failed (Attempt ${i + 1}/${retries}). Retrying in 1 second...`,
+				`Connection failed (Attempt ${i + 1}/${retries}): ${formatError(error)}. Retrying in 1 second...`,
 			);
 			await wait(1000);
 		}
@@ -43,7 +43,14 @@ export async function wakeupDatabase(db: SyncDb, retries = 3): Promise<void> {
 	throw new Error("Failed to wake up the database after multiple attempts.");
 }
 
-export async function withSyncDb<T>(fn: (db: SyncDb) => Promise<T>): Promise<T> {
+export async function withSyncDb<T>(
+	fn: (db: SyncDb) => Promise<T>,
+	existingDb?: SyncDb,
+): Promise<T> {
+	if (existingDb) {
+		return await fn(existingDb);
+	}
+
 	if (!process.env.DATABASE_URL) {
 		throw new Error("[drizzle]: DATABASE_URL is not set");
 	}
@@ -76,14 +83,20 @@ async function toSearchTextAndRomaji(input: string | string[] | undefined): Prom
 	if (input === undefined) return { text: "", romaji: "" };
 
 	if (Array.isArray(input)) {
-		const nonEmpty = input.filter((t) => t.length > 0);
-		if (nonEmpty.length === 0) return { text: "", romaji: "" };
-		const romajiParts = await Promise.all(nonEmpty.map((t) => getRomaji(t)));
-		return { text: nonEmpty.join(" "), romaji: romajiParts.join(" ") };
+		const unique = Array.from(new Set(input.filter((t) => t.length > 0)));
+		if (unique.length === 0) return { text: "", romaji: "" };
+
+		const japaneseOnly = unique.filter(hasJapanese);
+		const romajiParts =
+			japaneseOnly.length > 0 ? await Promise.all(japaneseOnly.map((t) => getRomaji(t))) : [];
+		return { text: unique.join(" "), romaji: romajiParts.join(" ") };
 	}
 
 	if (input.length === 0) return { text: "", romaji: "" };
-	return { text: input, romaji: await getRomaji(input) };
+	return {
+		text: input,
+		romaji: hasJapanese(input) ? await getRomaji(input) : "",
+	};
 }
 
 export async function buildWeightedSearchVector({
@@ -94,19 +107,38 @@ export async function buildWeightedSearchVector({
 	a?: string | string[];
 	b?: string | string[];
 	c?: string | string[];
-}) {
+}): Promise<SQL> {
 	const [wa, wb, wc] = await Promise.all([
 		toSearchTextAndRomaji(a),
 		toSearchTextAndRomaji(b),
 		toSearchTextAndRomaji(c),
 	]);
 
-	return sql`setweight(to_tsvector('simple', ${wa.text}), 'A')
-		|| setweight(to_tsvector('simple', ${wa.romaji}), 'A')
-		|| setweight(to_tsvector('simple', ${wb.text}), 'B')
-		|| setweight(to_tsvector('simple', ${wb.romaji}), 'B')
-		|| setweight(to_tsvector('simple', ${wc.text}), 'C')
-		|| setweight(to_tsvector('simple', ${wc.romaji}), 'C')`;
+	const parts: SQL[] = [];
+	const entries = [
+		{ weight: "A", data: wa },
+		{ weight: "B", data: wb },
+		{ weight: "C", data: wc },
+	] as const;
+
+	for (const { weight, data } of entries) {
+		if (data.text.length > 0) {
+			parts.push(
+				sql`setweight(to_tsvector('simple', ${data.text}), ${sql.raw(`'${weight}'`)})`,
+			);
+		}
+		if (data.romaji.length > 0 && data.romaji !== data.text) {
+			parts.push(
+				sql`setweight(to_tsvector('simple', ${data.romaji}), ${sql.raw(`'${weight}'`)})`,
+			);
+		}
+	}
+
+	if (parts.length === 0) {
+		return sql`''::tsvector`;
+	}
+
+	return sql.join(parts, sql` || `);
 }
 
 export async function deleteByIdsInChunks<TId>(
@@ -119,4 +151,53 @@ export async function deleteByIdsInChunks<TId>(
 	for (const chunk of chunkIter(ids, chunkSize)) {
 		await dbOrTx.delete(table).where(inArray(idColumn, chunk));
 	}
+}
+
+export async function deleteStaleNonManualRows<TRow extends { id: TId; messageId: string }, TId>(
+	db: SyncDb,
+	table: PgTable,
+	idColumn: PgColumn,
+	existingRows: TRow[],
+	shouldKeep: (row: TRow) => boolean,
+	chunkSize = 1000,
+): Promise<number> {
+	const staleIds = existingRows
+		.filter((row) => !isManualMessageId(row.messageId) && !shouldKeep(row))
+		.map((row) => row.id);
+
+	if (staleIds.length > 0) {
+		await deleteByIdsInChunks(db, table, idColumn, staleIds, chunkSize);
+	}
+
+	return staleIds.length;
+}
+
+export async function loadCircleIdLookup(
+	db: SyncDb,
+): Promise<(circleName: string | null | undefined) => number | null> {
+	const circles = await db
+		.select({ id: collectionCircle.id, name: collectionCircle.name })
+		.from(collectionCircle);
+
+	const circleIdByName = new Map<string, number>();
+	for (const circle of circles) {
+		circleIdByName.set(circle.name.trim().toLowerCase(), circle.id);
+	}
+
+	return (circleName: string | null | undefined): number | null => {
+		if (!circleName) return null;
+		const normalized = circleName.trim().toLowerCase();
+		if (!normalized) return null;
+
+		const exact = circleIdByName.get(normalized);
+		if (exact !== undefined) return exact;
+
+		const parenIdx = normalized.indexOf(" (");
+		if (parenIdx > 0) {
+			const baseName = normalized.slice(0, parenIdx).trim();
+			return circleIdByName.get(baseName) ?? null;
+		}
+
+		return null;
+	};
 }

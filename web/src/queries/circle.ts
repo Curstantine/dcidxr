@@ -14,7 +14,6 @@ import {
 	buildWeightedSearchVector,
 	linkUnlinkedCircleReferences,
 	normalizeNullableText,
-	rethrowDbConstraintError,
 } from "./mutation-helpers";
 import {
 	buildFtsConfig,
@@ -22,6 +21,7 @@ import {
 	type IdRankPageParam,
 	normalizeSearch,
 } from "./search-helpers";
+import { httpUrlSchema, nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
 
 import { db } from "@/db";
 
@@ -44,16 +44,18 @@ export const fetchCircles = createServerFn({ method: "GET" })
 			const { sv, svs } = normalizeSearch(search);
 			const msgId = takeIf(messageId, (x) => x !== undefined && x !== "") ?? undefined;
 
+			const isFts = searchType === "all" && sv !== undefined;
+			let releaseWhere: { name: { ilike: string } } | undefined;
+
 			type CircleQueryArgs = NonNullable<
 				Parameters<typeof db.query.collectionCircle.findMany>["0"]
 			>;
 			const clause: CircleQueryArgs = {
 				orderBy: { id: "asc" },
 				where: {
-					...(cursor !== undefined ? { id: { gt: cursor } } : {}),
+					...(cursor !== undefined && !isFts ? { id: { gt: cursor } } : {}),
 					...(msgId !== undefined ? { messageId: msgId } : {}),
 				},
-				with: {},
 			};
 
 			switch (searchType) {
@@ -65,7 +67,7 @@ export const fetchCircles = createServerFn({ method: "GET" })
 				case "release":
 					if (svs !== undefined) {
 						clause.where = { ...clause.where, releases: { name: { ilike: svs } } };
-						clause.with!.releases = { where: { name: { ilike: svs } } };
+						releaseWhere = { name: { ilike: svs } };
 					}
 					break;
 				case "all": {
@@ -92,13 +94,13 @@ export const fetchCircles = createServerFn({ method: "GET" })
 				where: Object.keys(clause.where ?? {}).length > 0 ? clause.where : undefined,
 				with: {
 					releases: {
-						columns: { id: true, name: true, sizeMb: true, megaLink: true },
+						columns: { id: true, name: true, megaLink: true },
+						...(releaseWhere ? { where: releaseWhere } : {}),
 						with: {
 							tracks: !includeTracks
 								? undefined
 								: { columns: { id: true, name: true }, orderBy: { name: "asc" } },
 						},
-						...(clause.with?.releases ?? ({} as unknown as {})),
 					},
 					missingDiscographies: {
 						columns: { id: true },
@@ -142,10 +144,8 @@ export const circlesInfiniteQueryOptions = ({
 			),
 	});
 
-const circleIdSchema = z.number().check(z.int(), z.gte(1));
-
 export const fetchCircleForEditInput = z.object({
-	id: circleIdSchema,
+	id: positiveIdSchema,
 });
 
 export const fetchCircleForEdit = createServerFn({ method: "GET" })
@@ -195,10 +195,10 @@ export const circleForEditQueryOptions = (id: number) =>
 	});
 
 export const circleReleaseMutationInput = z.object({
-	id: z.optional(circleIdSchema),
+	id: z.optional(positiveIdSchema),
 	name: z.string().check(z.trim(), z.minLength(1, "Release name is required")),
 	sizeMb: z.number().check(z.int(), z.gte(0)),
-	megaLink: z.pipe(z.string().check(z.trim()), z.url("Enter a valid release URL")),
+	megaLink: httpUrlSchema("Enter a valid release URL"),
 	tracks: z.array(z.string().check(z.trim())),
 });
 
@@ -206,21 +206,51 @@ const circleMutationFields = {
 	name: z.string().check(z.trim(), z.minLength(1, "Circle name is required")),
 	status: z.enum(circleStatusEnum.enumValues),
 	statusText: z.optional(z.string().check(z.trim())),
-	megaLinks: z.array(z.pipe(z.string().check(z.trim()), z.url("Enter a valid MEGA URL"))),
-	messageId: z.optional(z.nullable(z.string().check(z.trim()))),
+	megaLinks: z.array(httpUrlSchema("Enter a valid MEGA URL")),
+	messageId: nullableTrimmedStringSchema,
 	releases: z.array(circleReleaseMutationInput),
 };
 
 export const createCircleInput = z.object(circleMutationFields);
 
 export const updateCircleInput = z.object({
-	id: circleIdSchema,
+	id: positiveIdSchema,
 	...circleMutationFields,
 });
 
 export const deleteCircleInput = z.object({
-	id: circleIdSchema,
+	id: positiveIdSchema,
 });
+
+const TRACK_INSERT_CHUNK_SIZE = 500;
+
+function prepareCirclePayload(data: z.infer<typeof createCircleInput>) {
+	const megaLinks = Array.from(new Set(data.megaLinks.filter((l) => l.length > 0)));
+	const normalizedReleases = data.releases.map((rel) => ({
+		...rel,
+		tracks: rel.tracks.filter((t) => t.length > 0),
+	}));
+	const statusText = resolveStatusText(data.status, data.statusText);
+	const messageId = normalizeNullableText(data.messageId);
+
+	return { megaLinks, normalizedReleases, statusText, messageId };
+}
+
+function sameSortedStrings(a: string[], b: string[]): boolean {
+	if (a.length !== b.length) return false;
+	const sa = [...a].sort();
+	const sb = [...b].sort();
+	return sa.every((v, i) => v === sb[i]);
+}
+
+async function insertTracksInChunks(
+	tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+	rows: { circleId: number; releaseId: number; name: string }[],
+) {
+	for (let i = 0; i < rows.length; i += TRACK_INSERT_CHUNK_SIZE) {
+		await tx.insert(collectionTrack).values(rows.slice(i, i + TRACK_INSERT_CHUNK_SIZE));
+	}
+}
 
 function resolveStatusText(
 	status: (typeof circleStatusEnum.enumValues)[number],
@@ -242,13 +272,7 @@ export const createCircle = createServerFn({ method: "POST" })
 	.validator(createCircleInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
-		const megaLinks = Array.from(new Set(data.megaLinks.filter((l) => l.length > 0)));
-		const normalizedReleases = data.releases.map((rel) => ({
-			...rel,
-			tracks: rel.tracks.filter((t) => t.length > 0),
-		}));
-		const statusText = resolveStatusText(data.status, data.statusText);
-		const messageId = normalizeNullableText(data.messageId);
+		const { megaLinks, normalizedReleases, statusText, messageId } = prepareCirclePayload(data);
 
 		const searchVector = buildWeightedSearchVector({
 			a: data.name,
@@ -256,106 +280,126 @@ export const createCircle = createServerFn({ method: "POST" })
 			c: normalizedReleases.flatMap((r) => r.tracks),
 		});
 
-		try {
-			return await db.transaction(async (tx) => {
-				const [insertedCircle] = await tx
-					.insert(collectionCircle)
-					.values({
-						name: data.name,
-						status: data.status,
-						statusText,
-						megaLinks,
-						messageId,
-						searchVector,
-					})
-					.returning({ id: collectionCircle.id, name: collectionCircle.name });
+		return await db.transaction(async (tx) => {
+			const [insertedCircle] = await tx
+				.insert(collectionCircle)
+				.values({
+					name: data.name,
+					status: data.status,
+					statusText,
+					megaLinks,
+					messageId,
+					searchVector,
+				})
+				.returning({ id: collectionCircle.id, name: collectionCircle.name });
 
-				for (const rel of normalizedReleases) {
-					const [insertedRelease] = await tx
-						.insert(collectionRelease)
-						.values({
+			if (normalizedReleases.length > 0) {
+				const insertedReleases = await tx
+					.insert(collectionRelease)
+					.values(
+						normalizedReleases.map((rel) => ({
 							circleId: insertedCircle.id,
 							name: rel.name,
 							sizeMb: rel.sizeMb,
 							megaLink: rel.megaLink,
-						})
-						.returning({ id: collectionRelease.id });
+						})),
+					)
+					.returning({ id: collectionRelease.id });
 
-					if (rel.tracks.length > 0) {
-						await tx.insert(collectionTrack).values(
-							rel.tracks.map((trackName) => ({
-								circleId: insertedCircle.id,
-								releaseId: insertedRelease.id,
-								name: trackName,
-							})),
-						);
-					}
+				const trackRows = normalizedReleases.flatMap((rel, idx) =>
+					rel.tracks.map((trackName) => ({
+						circleId: insertedCircle.id,
+						releaseId: insertedReleases[idx].id,
+						name: trackName,
+					})),
+				);
+
+				if (trackRows.length > 0) {
+					await insertTracksInChunks(tx, trackRows);
 				}
+			}
 
-				await linkUnlinkedCircleReferences(tx, insertedCircle.id, insertedCircle.name);
+			await linkUnlinkedCircleReferences(tx, insertedCircle.id, insertedCircle.name);
 
-				return insertedCircle;
-			});
-		} catch (error) {
-			rethrowDbConstraintError(error, "A circle with these identifiers already exists.");
-		}
+			return insertedCircle;
+		});
 	});
 
 export const updateCircle = createServerFn({ method: "POST" })
 	.validator(updateCircleInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
-		const megaLinks = Array.from(new Set(data.megaLinks.filter((l) => l.length > 0)));
-		const normalizedReleases = data.releases.map((rel) => ({
-			...rel,
-			tracks: rel.tracks.filter((t) => t.length > 0),
-		}));
-		const statusText = resolveStatusText(data.status, data.statusText);
-		const messageId = normalizeNullableText(data.messageId);
+		const { megaLinks, normalizedReleases, statusText, messageId } = prepareCirclePayload(data);
 
-		const searchVector = buildWeightedSearchVector({
-			a: data.name,
-			b: normalizedReleases.map((r) => r.name),
-			c: normalizedReleases.flatMap((r) => r.tracks),
-		});
+		return await db.transaction(async (tx) => {
+			const [existing] = await tx
+				.select({ id: collectionCircle.id, name: collectionCircle.name })
+				.from(collectionCircle)
+				.where(eq(collectionCircle.id, data.id))
+				.limit(1);
 
-		try {
-			return await db.transaction(async (tx) => {
-				const [existing] = await tx
-					.select({ id: collectionCircle.id })
-					.from(collectionCircle)
-					.where(eq(collectionCircle.id, data.id))
-					.limit(1);
+			if (!existing) {
+				setResponseStatus(404);
+				throw new Error("Circle not found.");
+			}
 
-				if (!existing) {
-					setResponseStatus(404);
-					throw new Error("Circle not found.");
-				}
+			const existingReleases = await tx
+				.select({
+					id: collectionRelease.id,
+					name: collectionRelease.name,
+					sizeMb: collectionRelease.sizeMb,
+					megaLink: collectionRelease.megaLink,
+				})
+				.from(collectionRelease)
+				.where(eq(collectionRelease.circleId, data.id));
 
-				const existingReleases = await tx
-					.select({ id: collectionRelease.id })
-					.from(collectionRelease)
-					.where(eq(collectionRelease.circleId, data.id));
+			const existingTracks =
+				existingReleases.length > 0
+					? await tx
+							.select({
+								releaseId: collectionTrack.releaseId,
+								name: collectionTrack.name,
+							})
+							.from(collectionTrack)
+							.where(eq(collectionTrack.circleId, data.id))
+					: [];
 
-				const existingIds = new Set(existingReleases.map((r) => r.id));
-				const incomingIds = new Set(
-					normalizedReleases
-						.map((r) => r.id)
-						.filter((id): id is number => id !== undefined && existingIds.has(id)),
-				);
+			const existingTracksByRelease = new Map<number, string[]>();
+			for (const t of existingTracks) {
+				const list = existingTracksByRelease.get(t.releaseId) ?? [];
+				list.push(t.name);
+				existingTracksByRelease.set(t.releaseId, list);
+			}
 
-				const toDeleteIds = existingReleases
+			const existingById = new Map(existingReleases.map((r) => [r.id, r]));
+			const incomingIds = new Set(
+				normalizedReleases
 					.map((r) => r.id)
-					.filter((id) => !incomingIds.has(id));
+					.filter((id): id is number => id !== undefined && existingById.has(id)),
+			);
 
-				if (toDeleteIds.length > 0) {
-					await tx
-						.delete(collectionRelease)
-						.where(inArray(collectionRelease.id, toDeleteIds));
-				}
+			const toDeleteIds = existingReleases
+				.map((r) => r.id)
+				.filter((id) => !incomingIds.has(id));
 
-				for (const rel of normalizedReleases) {
-					if (rel.id !== undefined && existingIds.has(rel.id)) {
+			if (toDeleteIds.length > 0) {
+				await tx
+					.delete(collectionRelease)
+					.where(inArray(collectionRelease.id, toDeleteIds));
+			}
+
+			const releaseIdsToClearTracks: number[] = [];
+			const trackRowsToInsert: { circleId: number; releaseId: number; name: string }[] = [];
+			const newReleases: typeof normalizedReleases = [];
+
+			for (const rel of normalizedReleases) {
+				if (rel.id !== undefined && existingById.has(rel.id)) {
+					const prev = existingById.get(rel.id)!;
+					if (
+						prev.name !== rel.name ||
+						prev.sizeMb !== rel.sizeMb ||
+						prev.megaLink !== rel.megaLink
+					) {
 						await tx
 							.update(collectionRelease)
 							.set({
@@ -364,63 +408,95 @@ export const updateCircle = createServerFn({ method: "POST" })
 								megaLink: rel.megaLink,
 							})
 							.where(eq(collectionRelease.id, rel.id));
+					}
 
-						await tx
-							.delete(collectionTrack)
-							.where(eq(collectionTrack.releaseId, rel.id));
-
-						if (rel.tracks.length > 0) {
-							await tx.insert(collectionTrack).values(
-								rel.tracks.map((trackName) => ({
-									circleId: data.id,
-									releaseId: rel.id!,
-									name: trackName,
-								})),
-							);
-						}
-					} else {
-						const [insertedRelease] = await tx
-							.insert(collectionRelease)
-							.values({
+					const prevTracks = existingTracksByRelease.get(rel.id) ?? [];
+					if (!sameSortedStrings(prevTracks, rel.tracks)) {
+						releaseIdsToClearTracks.push(rel.id);
+						for (const trackName of rel.tracks) {
+							trackRowsToInsert.push({
 								circleId: data.id,
-								name: rel.name,
-								sizeMb: rel.sizeMb,
-								megaLink: rel.megaLink,
-							})
-							.returning({ id: collectionRelease.id });
-
-						if (rel.tracks.length > 0) {
-							await tx.insert(collectionTrack).values(
-								rel.tracks.map((trackName) => ({
-									circleId: data.id,
-									releaseId: insertedRelease.id,
-									name: trackName,
-								})),
-							);
+								releaseId: rel.id,
+								name: trackName,
+							});
 						}
 					}
+				} else {
+					newReleases.push(rel);
 				}
+			}
 
-				const [updatedCircle] = await tx
-					.update(collectionCircle)
-					.set({
-						name: data.name,
-						status: data.status,
-						statusText,
-						megaLinks,
-						messageId,
-						searchVector,
+			if (releaseIdsToClearTracks.length > 0) {
+				await tx
+					.delete(collectionTrack)
+					.where(inArray(collectionTrack.releaseId, releaseIdsToClearTracks));
+			}
+
+			if (newReleases.length > 0) {
+				const insertedNew = await tx
+					.insert(collectionRelease)
+					.values(
+						newReleases.map((rel) => ({
+							circleId: data.id,
+							name: rel.name,
+							sizeMb: rel.sizeMb,
+							megaLink: rel.megaLink,
+						})),
+					)
+					.returning({ id: collectionRelease.id });
+
+				for (let i = 0; i < newReleases.length; i++) {
+					const releaseId = insertedNew[i].id;
+					for (const trackName of newReleases[i].tracks) {
+						trackRowsToInsert.push({
+							circleId: data.id,
+							releaseId,
+							name: trackName,
+						});
+					}
+				}
+			}
+
+			if (trackRowsToInsert.length > 0) {
+				await insertTracksInChunks(tx, trackRowsToInsert);
+			}
+
+			const searchTextChanged =
+				existing.name !== data.name ||
+				!sameSortedStrings(
+					existingReleases.map((r) => r.name),
+					normalizedReleases.map((r) => r.name),
+				) ||
+				!sameSortedStrings(
+					existingTracks.map((t) => t.name),
+					normalizedReleases.flatMap((r) => r.tracks),
+				);
+
+			const searchVector = searchTextChanged
+				? buildWeightedSearchVector({
+						a: data.name,
+						b: normalizedReleases.map((r) => r.name),
+						c: normalizedReleases.flatMap((r) => r.tracks),
 					})
-					.where(eq(collectionCircle.id, data.id))
-					.returning({ id: collectionCircle.id, name: collectionCircle.name });
+				: undefined;
 
-				await linkUnlinkedCircleReferences(tx, updatedCircle.id, updatedCircle.name);
+			const [updatedCircle] = await tx
+				.update(collectionCircle)
+				.set({
+					name: data.name,
+					status: data.status,
+					statusText,
+					megaLinks,
+					messageId,
+					...(searchVector !== undefined ? { searchVector } : {}),
+				})
+				.where(eq(collectionCircle.id, data.id))
+				.returning({ id: collectionCircle.id, name: collectionCircle.name });
 
-				return updatedCircle;
-			});
-		} catch (error) {
-			rethrowDbConstraintError(error, "A circle with these identifiers already exists.");
-		}
+			await linkUnlinkedCircleReferences(tx, updatedCircle.id, updatedCircle.name);
+
+			return updatedCircle;
+		});
 	});
 
 export const deleteCircle = createServerFn({ method: "POST" })

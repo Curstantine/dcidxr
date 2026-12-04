@@ -66,7 +66,7 @@ export function PasswordInput({
 						title="Generate password"
 						onClick={handleGenerate}
 					>
-						<LucideRefreshCw />
+						<LucideRefreshCw aria-hidden="true" />
 					</InputGroupButton>
 				)}
 				{allowCopy && (
@@ -78,7 +78,7 @@ export function PasswordInput({
 						disabled={!value}
 						onClick={handleCopy}
 					>
-						<LucideCopy />
+						<LucideCopy aria-hidden="true" />
 					</InputGroupButton>
 				)}
 				<InputGroupButton
@@ -88,7 +88,11 @@ export function PasswordInput({
 					aria-label={showPassword ? "Hide password" : "Show password"}
 					onClick={() => setShowPassword((prev) => !prev)}
 				>
-					{showPassword ? <LucideEyeOff /> : <LucideEye />}
+					{showPassword ? (
+						<LucideEyeOff aria-hidden="true" />
+					) : (
+						<LucideEye aria-hidden="true" />
+					)}
 				</InputGroupButton>
 			</InputGroupAddon>
 		</InputGroup>

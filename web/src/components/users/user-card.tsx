@@ -16,14 +16,16 @@ import type { UserItem } from "@/types/users";
 
 type UserCardProps = {
 	user: UserItem;
-	onResetPassword: () => void;
-	onToggleRole: () => void;
-	onRevokeSessions: () => void;
-	onDelete: () => void;
+	deferred?: boolean;
+	onResetPassword: (user: UserItem) => void;
+	onToggleRole: (user: UserItem) => void;
+	onRevokeSessions: (user: UserItem) => void;
+	onDelete: (user: UserItem) => void;
 };
 
 export function UserCard({
 	user,
+	deferred,
 	onResetPassword,
 	onToggleRole,
 	onRevokeSessions,
@@ -37,7 +39,7 @@ export function UserCard({
 	const canDelete = !user.isCurrentUser && !user.isAdmin;
 
 	return (
-		<ResultListItem className="gap-2">
+		<ResultListItem deferred={deferred} className="gap-2">
 			<div className="flex flex-wrap items-center gap-1.5">
 				<h2 className="font-medium">{user.name}</h2>
 				<span className="font-mono text-xs text-muted-foreground">{user.email}</span>
@@ -50,7 +52,12 @@ export function UserCard({
 				<div className="flex-1" />
 
 				{hasCredential && (
-					<Button type="button" size="sm" variant="outline" onClick={onResetPassword}>
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						onClick={() => onResetPassword(user)}
+					>
 						<LucideKeyRound className="size-3" aria-hidden="true" />
 						Reset password
 					</Button>
@@ -60,7 +67,7 @@ export function UserCard({
 					size="sm"
 					variant="outline"
 					disabled={user.isCurrentUser}
-					onClick={onToggleRole}
+					onClick={() => onToggleRole(user)}
 				>
 					{user.isAdmin ? (
 						<>
@@ -79,7 +86,7 @@ export function UserCard({
 					size="sm"
 					variant="outline"
 					disabled={!canRevoke}
-					onClick={onRevokeSessions}
+					onClick={() => onRevokeSessions(user)}
 				>
 					<LucideShieldOff className="size-3" aria-hidden="true" />
 					{user.isCurrentUser ? "Revoke other sessions" : "Revoke sessions"}
@@ -89,7 +96,7 @@ export function UserCard({
 					size="sm"
 					variant="destructive"
 					disabled={!canDelete}
-					onClick={onDelete}
+					onClick={() => onDelete(user)}
 				>
 					<LucideTrash2 className="size-3" aria-hidden="true" />
 					Delete

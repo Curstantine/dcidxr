@@ -10,7 +10,7 @@ export const Route = createFileRoute("/help")({
 
 function RouteComponent() {
 	return (
-		<main className="mx-auto max-w-4xl px-2 pb-8">
+		<div className="mx-auto max-w-4xl px-2 pb-8">
 			<nav
 				aria-label="Primary"
 				className="sticky top-0 z-50 flex h-10 items-center justify-between bg-background py-2 text-sm"
@@ -19,6 +19,7 @@ function RouteComponent() {
 					<Button
 						size="sm"
 						variant="ghost"
+						nativeButton={false}
 						render={<Link to="/" />}
 						className="-ml-2 gap-1.5 text-muted-foreground hover:text-foreground"
 					>
@@ -30,7 +31,7 @@ function RouteComponent() {
 				<div className="flex-1" />
 			</nav>
 
-			<div className="mt-2 space-y-5 text-sm">
+			<main className="mt-2 space-y-5 text-sm">
 				<section aria-labelledby="how-to-search" className="space-y-2">
 					<h2 id="how-to-search" className="font-medium">
 						How to search
@@ -222,7 +223,7 @@ function RouteComponent() {
 						) and searchable by circle or release name.
 					</p>
 				</section>
-			</div>
-		</main>
+			</main>
+		</div>
 	);
 }

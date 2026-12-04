@@ -1,5 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { LucideGitBranch } from "lucide-react";
+import { type ReactNode, Suspense } from "react";
 
 import { SiteNav, type SiteNavCurrent } from "@/components/site-nav";
 import { StatusAnnouncementBanner } from "@/components/status-announcement";
@@ -9,7 +10,6 @@ import { serverMetaQueryOptions } from "@/queries/meta";
 import { getServerMetaLabel } from "@/utils/grammar";
 
 import type { ServerMetaKey } from "@/types/meta";
-import type { ReactNode } from "react";
 
 type PageShellProps = {
 	current: SiteNavCurrent;
@@ -18,7 +18,6 @@ type PageShellProps = {
 	skipTo?: string;
 	skipLabel?: string;
 	footer?: ReactNode;
-	footerActions?: ReactNode;
 	children: ReactNode;
 };
 
@@ -29,11 +28,10 @@ export function PageShell({
 	skipTo = "#results",
 	skipLabel = "Skip to results",
 	footer,
-	footerActions,
 	children,
 }: PageShellProps) {
 	return (
-		<main className="mx-auto max-w-4xl px-2">
+		<div className="mx-auto max-w-4xl px-2">
 			<a
 				href={skipTo}
 				className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-ring"
@@ -41,25 +39,26 @@ export function PageShell({
 				{skipLabel}
 			</a>
 			<SiteNav current={current} isAdmin={isAdmin} title={title} />
-			<StatusAnnouncementBanner className="mt-1" />
 
-			{children}
+			<main id="main-content">
+				<StatusAnnouncementBanner className="mt-1" />
+				{children}
+			</main>
 
 			<footer className="mt-8 flex flex-wrap items-center justify-end gap-4 border-t border-border py-4 text-sm">
-				{footer}
+				{footer ? <Suspense fallback={null}>{footer}</Suspense> : null}
 
 				<div className="flex-1" />
-				{footerActions}
 				<a
 					href={import.meta.env.VITE_SOURCE_URL}
 					target="_blank"
 					rel="noopener noreferrer"
 					aria-label="Source"
 				>
-					<LucideGitBranch className="size-4" />
+					<LucideGitBranch className="size-4" aria-hidden="true" />
 				</a>
 			</footer>
-		</main>
+		</div>
 	);
 }
 

@@ -50,10 +50,20 @@ const KANA_DIGRAPHS: Record<string, string> = {
 	うぃ: "wi",
 	うぇ: "we",
 	うぉ: "wo",
-	ヴぁ: "va",
-	ヴぃ: "vi",
-	ヴぇ: "ve",
-	ヴぉ: "vo",
+	ゔぁ: "va",
+	ゔぃ: "vi",
+	ゔぇ: "ve",
+	ゔぉ: "vo",
+	しぇ: "she",
+	ちぇ: "che",
+	じぇ: "je",
+	でゅ: "dyu",
+	とぅ: "tu",
+	どぅ: "du",
+	つぁ: "tsa",
+	つぃ: "tsi",
+	つぇ: "tse",
+	つぉ: "tso",
 };
 
 const KANA_MONOGRAPHS: Record<string, string> = {
@@ -317,18 +327,28 @@ function getPgErrorCode(error: unknown): string | undefined {
 }
 
 export function rethrowDbConstraintError(error: unknown, conflictMessage: string): never {
-	if (getPgErrorCode(error) === "23505") {
+	const code = getPgErrorCode(error);
+	if (code === "23505") {
 		setResponseStatus(409);
 		throw new Error(conflictMessage);
+	}
+	if (code === "23503") {
+		setResponseStatus(400);
+		throw new Error("Referenced record does not exist.");
+	}
+	if (code === "22P02") {
+		setResponseStatus(400);
+		throw new Error("Invalid input format.");
 	}
 	throw error;
 }
 
-export function isHttpUrl(value: string): boolean {
-	try {
-		const parsed = new URL(value);
-		return parsed.protocol === "http:" || parsed.protocol === "https:";
-	} catch {
-		return false;
+export function parsePostedAt(raw?: string): Date {
+	if (!raw || raw.trim().length === 0) return new Date();
+	const parsed = new Date(raw);
+	if (Number.isNaN(parsed.getTime())) {
+		setResponseStatus(400);
+		throw new Error("Invalid posted date.");
 	}
+	return parsed;
 }

@@ -12,6 +12,7 @@ import { loggingMiddleware } from "@/integrations/logging";
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
+	parsePostedAt,
 	resolveCircleIdByName,
 	resolveManualMessageId,
 	rethrowDbConstraintError,
@@ -23,6 +24,7 @@ import {
 	normalizeSearch,
 	type PostedAtRankPageParam,
 } from "./search-helpers";
+import { nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
 
 import { db } from "@/db";
 
@@ -141,18 +143,18 @@ export const changeLogInfiniteQueryOptions = ({
 			),
 	});
 
-const changeLogIdSchema = z.number().check(z.int(), z.gte(1));
+const changeLogIdSchema = positiveIdSchema;
 
 const changeLogMutationFields = {
 	action: z.enum(changeLogActionEnum.enumValues),
-	circleName: z.optional(z.nullable(z.string().check(z.trim()))),
+	circleName: nullableTrimmedStringSchema,
 	postedAt: z.optional(z.string().check(z.trim())),
 	releases: z.array(z.string().check(z.trim())),
-	previousFormat: z.optional(z.nullable(z.string().check(z.trim()))),
-	notes: z.optional(z.nullable(z.string().check(z.trim()))),
-	messageId: z.optional(z.nullable(z.string().check(z.trim()))),
+	previousFormat: nullableTrimmedStringSchema,
+	notes: nullableTrimmedStringSchema,
+	messageId: nullableTrimmedStringSchema,
 	messageIndex: z._default(z.optional(z.number().check(z.int(), z.gte(0))), 0),
-	collectionMessageId: z.optional(z.nullable(z.string().check(z.trim()))),
+	collectionMessageId: nullableTrimmedStringSchema,
 };
 
 export const createChangeLogInput = z.object(changeLogMutationFields);
@@ -165,16 +167,6 @@ export const updateChangeLogInput = z.object({
 export const deleteChangeLogInput = z.object({
 	id: changeLogIdSchema,
 });
-
-function parsePostedAt(raw?: string): Date {
-	if (!raw || raw.trim().length === 0) return new Date();
-	const parsed = new Date(raw);
-	if (Number.isNaN(parsed.getTime())) {
-		setResponseStatus(400);
-		throw new Error("Invalid posted date.");
-	}
-	return parsed;
-}
 
 export const createChangeLogEntry = createServerFn({ method: "POST" })
 	.validator(createChangeLogInput)
@@ -228,7 +220,14 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
 		const [existing] = await db
-			.select({ id: changeLog.id, messageId: changeLog.messageId })
+			.select({
+				id: changeLog.id,
+				messageId: changeLog.messageId,
+				circleName: changeLog.circleName,
+				releases: changeLog.releases,
+				previousFormat: changeLog.previousFormat,
+				notes: changeLog.notes,
+			})
 			.from(changeLog)
 			.where(eq(changeLog.id, data.id))
 			.limit(1);
@@ -247,12 +246,21 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 		const releases = data.releases.filter((r) => r.length > 0);
 		const circleId = await resolveCircleIdByName(circleName, { stripParenthetical: true });
 
+		const searchChanged =
+			(existing.circleName ?? null) !== circleName ||
+			(existing.previousFormat ?? null) !== previousFormat ||
+			(existing.notes ?? null) !== notes ||
+			existing.releases.length !== releases.length ||
+			existing.releases.some((r, idx) => r !== releases[idx]);
+
 		const extraText = [previousFormat, notes].filter(Boolean).join(" ");
-		const searchVector = buildWeightedSearchVector({
-			a: circleName ?? "",
-			b: releases,
-			c: extraText,
-		});
+		const searchVector = searchChanged
+			? buildWeightedSearchVector({
+					a: circleName ?? "",
+					b: releases,
+					c: extraText,
+				})
+			: undefined;
 
 		try {
 			const [updated] = await db
@@ -268,7 +276,7 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 					releases,
 					previousFormat,
 					notes,
-					searchVector,
+					...(searchVector !== undefined ? { searchVector } : {}),
 				})
 				.where(eq(changeLog.id, data.id))
 				.returning({ id: changeLog.id });

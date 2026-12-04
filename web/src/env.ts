@@ -10,7 +10,12 @@ export const env = createEnv({
 		DISCORD_GUILD_ID: z.string(),
 		DISCORD_ROLE_IDS: z.pipe(
 			z.string(),
-			z.transform((x) => x.split(";")),
+			z.transform((x) =>
+				x
+					.split(";")
+					.map((s) => s.trim())
+					.filter(Boolean),
+			),
 		),
 		R2_PUBLIC_URL: z.optional(z.string().check(z.url())),
 	},

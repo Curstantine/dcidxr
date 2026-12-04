@@ -14,6 +14,7 @@ import { extractUrlHost } from "@/utils/links";
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
+	parsePostedAt,
 	resolveManualMessageId,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
@@ -24,6 +25,7 @@ import {
 	normalizeSearch,
 	type PostedAtRankPageParam,
 } from "./search-helpers";
+import { httpUrlSchema, nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
 
 import { db } from "@/db";
 import { env } from "@/env";
@@ -241,12 +243,21 @@ const optimizeUploadedImage = createServerOnlyFn(
 	},
 );
 
-const deleteR2Keys = createServerOnlyFn(async (keys: string[]) => {
+const deleteUnreferencedR2Keys = createServerOnlyFn(async (keys: string[]) => {
 	const uniqueKeys = Array.from(new Set(keys.filter((k) => k.length > 0)));
 	if (uniqueKeys.length === 0) return;
 
 	try {
-		await cfEnv.ASSETS.delete(uniqueKeys);
+		const referencedRows = await db
+			.select({ images: sharedRelease.images })
+			.from(sharedRelease)
+			.where(sql`${sharedRelease.images} && ${uniqueKeys}::text[]`);
+
+		const stillReferenced = new Set(referencedRows.flatMap((row) => row.images));
+		const unreferenced = uniqueKeys.filter((k) => !stillReferenced.has(k));
+		if (unreferenced.length === 0) return;
+
+		await cfEnv.ASSETS.delete(unreferenced);
 	} catch (error) {
 		console.warn("[sharing] Failed to delete R2 objects:", uniqueKeys, error);
 	}
@@ -290,23 +301,42 @@ export const uploadSharingImages = createServerFn({ method: "POST" })
 		}
 
 		const r2PublicUrl = env.R2_PUBLIC_URL?.replace(/\/+$/, "");
-		const keys: string[] = [];
-		const urls: string[] = [];
+		const keys = Array.from<string>({ length: files.length });
+		const urls = Array.from<string>({ length: files.length });
+		const uploadedKeys: string[] = [];
 
-		for (const file of files) {
-			const rawBytes = new Uint8Array(await file.arrayBuffer());
-			const optimized = await optimizeUploadedImage(rawBytes);
-			const key = `${channel}/manual/${crypto.randomUUID()}.webp`;
+		const UPLOAD_CONCURRENCY = 3;
+		let nextIdx = 0;
 
-			await cfEnv.ASSETS.put(key, optimized, {
-				httpMetadata: {
-					contentType: "image/webp",
-					cacheControl: "public, max-age=31536000, immutable",
-				},
-			});
+		try {
+			await Promise.all(
+				Array.from({ length: Math.min(UPLOAD_CONCURRENCY, files.length) }, async () => {
+					while (true) {
+						const current = nextIdx++;
+						if (current >= files.length) return;
+						const file = files[current];
+						const rawBytes = new Uint8Array(await file.arrayBuffer());
+						const optimized = await optimizeUploadedImage(rawBytes);
+						const key = `${channel}/manual/${crypto.randomUUID()}.webp`;
 
-			keys.push(key);
-			urls.push(r2PublicUrl ? `${r2PublicUrl}/${key}` : key);
+						await cfEnv.ASSETS.put(key, optimized, {
+							httpMetadata: {
+								contentType: "image/webp",
+								cacheControl: "public, max-age=31536000, immutable",
+							},
+						});
+
+						uploadedKeys.push(key);
+						keys[current] = key;
+						urls[current] = r2PublicUrl ? `${r2PublicUrl}/${key}` : key;
+					}
+				}),
+			);
+		} catch (error) {
+			if (uploadedKeys.length > 0) {
+				await deleteUnreferencedR2Keys(uploadedKeys);
+			}
+			throw error;
 		}
 
 		return { keys, urls };
@@ -324,39 +354,39 @@ export const cleanupSharingImages = createServerFn({ method: "POST" })
 		const safeManualKeys = keys.filter(
 			(k) => k.startsWith(`${channel}/manual/`) && !k.includes(".."),
 		);
-		await deleteR2Keys(safeManualKeys);
+		await deleteUnreferencedR2Keys(safeManualKeys);
 		return { ok: true };
 	});
 
-const sharingIdSchema = z.number().check(z.int(), z.gte(1));
+const sharingIdSchema = positiveIdSchema;
 
 export const downloadLinkMutationInput = z.object({
-	label: z.optional(z.nullable(z.string().check(z.trim()))),
-	url: z.pipe(z.string().check(z.trim()), z.url("Enter a valid download URL")),
+	label: nullableTrimmedStringSchema,
+	url: httpUrlSchema("Enter a valid download URL"),
 });
 
 export const infoLinkMutationInput = z.object({
 	label: z.optional(z.string().check(z.trim())),
-	url: z.pipe(z.string().check(z.trim()), z.url("Enter a valid info URL")),
+	url: httpUrlSchema("Enter a valid info URL"),
 });
 
 const sharingMutationFields = {
 	channel: z.enum(shareChannelEnum.enumValues),
 	title: z.string().check(z.trim(), z.minLength(1, "Title is required")),
-	artist: z.optional(z.nullable(z.string().check(z.trim()))),
-	album: z.optional(z.nullable(z.string().check(z.trim()))),
-	event: z.optional(z.nullable(z.string().check(z.trim()))),
-	catalog: z.optional(z.nullable(z.string().check(z.trim()))),
-	format: z.optional(z.nullable(z.string().check(z.trim()))),
+	artist: nullableTrimmedStringSchema,
+	album: nullableTrimmedStringSchema,
+	event: nullableTrimmedStringSchema,
+	catalog: nullableTrimmedStringSchema,
+	format: nullableTrimmedStringSchema,
 	formatKind: z.enum(shareFormatKindEnum.enumValues),
-	genre: z.optional(z.nullable(z.string().check(z.trim()))),
-	authorName: z.optional(z.nullable(z.string().check(z.trim()))),
+	genre: nullableTrimmedStringSchema,
+	authorName: nullableTrimmedStringSchema,
 	postedAt: z.optional(z.string().check(z.trim())),
-	messageId: z.optional(z.nullable(z.string().check(z.trim()))),
+	messageId: nullableTrimmedStringSchema,
 	downloadLinks: z.array(downloadLinkMutationInput),
 	infoLinks: z.array(infoLinkMutationInput),
 	imageKeys: z.array(z.string().check(z.trim())),
-	notes: z.optional(z.nullable(z.string().check(z.trim()))),
+	notes: nullableTrimmedStringSchema,
 };
 
 export const createSharedReleaseInput = z.object(sharingMutationFields);
@@ -370,16 +400,6 @@ export const deleteSharedReleaseInput = z.object({
 	id: sharingIdSchema,
 	channel: z.enum(shareChannelEnum.enumValues),
 });
-
-function parseSharingPostedAt(raw?: string): Date {
-	if (!raw || raw.trim().length === 0) return new Date();
-	const parsed = new Date(raw);
-	if (Number.isNaN(parsed.getTime())) {
-		setResponseStatus(400);
-		throw new Error("Invalid posted date.");
-	}
-	return parsed;
-}
 
 function normalizeSharingLinks(data: z.infer<typeof createSharedReleaseInput>) {
 	const downloadLinks = data.downloadLinks.map((link) => ({
@@ -411,29 +431,53 @@ function validateImageKeys(channel: string, imageKeys: string[]): string[] {
 	return cleaned;
 }
 
+function prepareSharingPayload(
+	data: z.infer<typeof createSharedReleaseInput>,
+	existingMessageId?: string | null,
+) {
+	const postedAt = parsePostedAt(data.postedAt);
+	const messageId = resolveManualMessageId(data.messageId, existingMessageId);
+	const images = validateImageKeys(data.channel, data.imageKeys);
+	const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
+
+	const artist = normalizeNullableText(data.artist);
+	const album = normalizeNullableText(data.album);
+	const event = normalizeNullableText(data.event);
+	const catalog = normalizeNullableText(data.catalog);
+	const format = normalizeNullableText(data.format);
+	const genre = normalizeNullableText(data.genre);
+	const authorName = normalizeNullableText(data.authorName);
+	const notes = normalizeNullableText(data.notes);
+
+	const metaText = [artist, album, event, catalog, genre].filter(Boolean).join(" ");
+
+	return {
+		postedAt,
+		messageId,
+		images,
+		downloadLinks,
+		infoLinks,
+		artist,
+		album,
+		event,
+		catalog,
+		format,
+		genre,
+		authorName,
+		notes,
+		metaText,
+	};
+}
+
 export const createSharedRelease = createServerFn({ method: "POST" })
 	.validator(createSharedReleaseInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
-		const postedAt = parseSharingPostedAt(data.postedAt);
-		const messageId = resolveManualMessageId(data.messageId);
-		const images = validateImageKeys(data.channel, data.imageKeys);
-		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
-
-		const artist = normalizeNullableText(data.artist);
-		const album = normalizeNullableText(data.album);
-		const event = normalizeNullableText(data.event);
-		const catalog = normalizeNullableText(data.catalog);
-		const format = normalizeNullableText(data.format);
-		const genre = normalizeNullableText(data.genre);
-		const authorName = normalizeNullableText(data.authorName);
-		const notes = normalizeNullableText(data.notes);
-
-		const metaText = [artist, album, event, catalog, genre].filter(Boolean).join(" ");
+		const prepared = prepareSharingPayload(data);
 		const searchVector = buildWeightedSearchVector({
 			a: data.title,
-			b: metaText,
-			c: notes ?? "",
+			b: prepared.metaText,
+			c: prepared.notes ?? "",
 		});
 
 		try {
@@ -441,21 +485,21 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 				.insert(sharedRelease)
 				.values({
 					channel: data.channel,
-					messageId,
-					postedAt,
-					authorName,
+					messageId: prepared.messageId,
+					postedAt: prepared.postedAt,
+					authorName: prepared.authorName,
 					title: data.title,
-					event,
-					artist,
-					album,
-					catalog,
-					format,
+					event: prepared.event,
+					artist: prepared.artist,
+					album: prepared.album,
+					catalog: prepared.catalog,
+					format: prepared.format,
 					formatKind: data.formatKind,
-					genre,
-					downloadLinks,
-					infoLinks,
-					images,
-					notes,
+					genre: prepared.genre,
+					downloadLinks: prepared.downloadLinks,
+					infoLinks: prepared.infoLinks,
+					images: prepared.images,
+					notes: prepared.notes,
 					searchVector,
 				})
 				.returning({ id: sharedRelease.id, title: sharedRelease.title });
@@ -478,6 +522,13 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 				id: sharedRelease.id,
 				messageId: sharedRelease.messageId,
 				images: sharedRelease.images,
+				title: sharedRelease.title,
+				artist: sharedRelease.artist,
+				album: sharedRelease.album,
+				event: sharedRelease.event,
+				catalog: sharedRelease.catalog,
+				genre: sharedRelease.genre,
+				notes: sharedRelease.notes,
 			})
 			.from(sharedRelease)
 			.where(and(eq(sharedRelease.id, data.id), eq(sharedRelease.channel, data.channel)))
@@ -488,54 +539,56 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 			throw new Error("Release not found.");
 		}
 
-		const postedAt = parseSharingPostedAt(data.postedAt);
-		const messageId = resolveManualMessageId(data.messageId, existing.messageId);
-		const images = validateImageKeys(data.channel, data.imageKeys);
-		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
+		const prepared = prepareSharingPayload(data, existing.messageId);
+		const searchChanged =
+			existing.title !== data.title ||
+			(existing.artist ?? null) !== prepared.artist ||
+			(existing.album ?? null) !== prepared.album ||
+			(existing.event ?? null) !== prepared.event ||
+			(existing.catalog ?? null) !== prepared.catalog ||
+			(existing.genre ?? null) !== prepared.genre ||
+			(existing.notes ?? null) !== prepared.notes;
 
-		const artist = normalizeNullableText(data.artist);
-		const album = normalizeNullableText(data.album);
-		const event = normalizeNullableText(data.event);
-		const catalog = normalizeNullableText(data.catalog);
-		const format = normalizeNullableText(data.format);
-		const genre = normalizeNullableText(data.genre);
-		const authorName = normalizeNullableText(data.authorName);
-		const notes = normalizeNullableText(data.notes);
-
-		const metaText = [artist, album, event, catalog, genre].filter(Boolean).join(" ");
-		const searchVector = buildWeightedSearchVector({
-			a: data.title,
-			b: metaText,
-			c: notes ?? "",
-		});
+		const searchVector = searchChanged
+			? buildWeightedSearchVector({
+					a: data.title,
+					b: prepared.metaText,
+					c: prepared.notes ?? "",
+				})
+			: undefined;
 
 		try {
 			const [updated] = await db
 				.update(sharedRelease)
 				.set({
-					messageId,
-					postedAt,
-					authorName,
+					messageId: prepared.messageId,
+					postedAt: prepared.postedAt,
+					authorName: prepared.authorName,
 					title: data.title,
-					event,
-					artist,
-					album,
-					catalog,
-					format,
+					event: prepared.event,
+					artist: prepared.artist,
+					album: prepared.album,
+					catalog: prepared.catalog,
+					format: prepared.format,
 					formatKind: data.formatKind,
-					genre,
-					downloadLinks,
-					infoLinks,
-					images,
-					notes,
-					searchVector,
+					genre: prepared.genre,
+					downloadLinks: prepared.downloadLinks,
+					infoLinks: prepared.infoLinks,
+					images: prepared.images,
+					notes: prepared.notes,
+					...(searchVector !== undefined ? { searchVector } : {}),
 				})
 				.where(and(eq(sharedRelease.id, data.id), eq(sharedRelease.channel, data.channel)))
 				.returning({ id: sharedRelease.id, title: sharedRelease.title });
 
-			const removedKeys = existing.images.filter((key) => !images.includes(key));
+			if (!updated) {
+				setResponseStatus(404);
+				throw new Error("Release not found.");
+			}
+
+			const removedKeys = existing.images.filter((key) => !prepared.images.includes(key));
 			if (removedKeys.length > 0) {
-				await deleteR2Keys(removedKeys);
+				await deleteUnreferencedR2Keys(removedKeys);
 			}
 
 			return updated;
@@ -551,23 +604,18 @@ export const deleteSharedRelease = createServerFn({ method: "POST" })
 	.validator(deleteSharedReleaseInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id, channel } }) => {
-		const [existing] = await db
-			.select({ id: sharedRelease.id, images: sharedRelease.images })
-			.from(sharedRelease)
+		const [deleted] = await db
+			.delete(sharedRelease)
 			.where(and(eq(sharedRelease.id, id), eq(sharedRelease.channel, channel)))
-			.limit(1);
+			.returning({ id: sharedRelease.id, images: sharedRelease.images });
 
-		if (!existing) {
+		if (!deleted) {
 			setResponseStatus(404);
 			throw new Error("Release not found.");
 		}
 
-		await db
-			.delete(sharedRelease)
-			.where(and(eq(sharedRelease.id, id), eq(sharedRelease.channel, channel)));
-
-		if (existing.images.length > 0) {
-			await deleteR2Keys(existing.images);
+		if (deleted.images.length > 0) {
+			await deleteUnreferencedR2Keys(deleted.images);
 		}
 
 		return { ok: true };

@@ -59,17 +59,15 @@ async function revokeSessionsForTarget(
 	}
 }
 
-export const fetchUsersInput = z.object({
+export const usersSearchInput = z.object({
 	search: z.optional(z.string().check(z.trim())),
 	provider: z._default(z.optional(z.enum(["all", "credential", "discord"])), "all"),
 });
 
 export const fetchUsers = createServerFn({ method: "GET" })
-	.validator(fetchUsersInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
-	.handler(async ({ context, data: { search, provider } }) => {
+	.handler(async ({ context }) => {
 		const now = new Date();
-		const normalizedSearch = search?.toLowerCase() ?? "";
 
 		const rows = await db.query.user.findMany({
 			columns: {
@@ -85,7 +83,8 @@ export const fetchUsers = createServerFn({ method: "GET" })
 					columns: { providerId: true },
 				},
 				sessions: {
-					columns: { id: true, expiresAt: true },
+					columns: { id: true },
+					where: { expiresAt: { gt: now } },
 				},
 			},
 			orderBy: { createdAt: "desc" },
@@ -95,25 +94,17 @@ export const fetchUsers = createServerFn({ method: "GET" })
 		let discordCount = 0;
 		let activeSessions = 0;
 
-		const mapped: UserItem[] = [];
+		const users: UserItem[] = [];
 
 		for (const row of rows) {
 			const providers = Array.from(new Set(row.accounts.map((a) => a.providerId)));
-			const activeSessionCount = row.sessions.filter((s) => s.expiresAt > now).length;
+			const activeSessionCount = row.sessions.length;
 
 			if (providers.includes("credential")) emailCount += 1;
 			if (providers.includes("discord")) discordCount += 1;
 			activeSessions += activeSessionCount;
 
-			const matchesProvider = provider === "all" || providers.includes(provider);
-			const matchesSearch =
-				normalizedSearch.length === 0 ||
-				row.name.toLowerCase().includes(normalizedSearch) ||
-				row.email.toLowerCase().includes(normalizedSearch);
-
-			if (!matchesProvider || !matchesSearch) continue;
-
-			mapped.push({
+			users.push({
 				id: row.id,
 				name: row.name,
 				email: row.email,
@@ -127,7 +118,7 @@ export const fetchUsers = createServerFn({ method: "GET" })
 		}
 
 		return {
-			users: mapped,
+			users,
 			summary: {
 				total: rows.length,
 				emailCount,
@@ -139,16 +130,10 @@ export const fetchUsers = createServerFn({ method: "GET" })
 
 export type FetchUsersShape = Awaited<ReturnType<typeof fetchUsers>>;
 
-export const usersQueryOptions = ({ search, provider }: z.input<typeof fetchUsersInput>) =>
+export const usersQueryOptions = () =>
 	queryOptions({
-		queryKey: ["users", search, provider],
-		queryFn: () =>
-			fetchUsers({
-				data: {
-					search,
-					provider,
-				},
-			}),
+		queryKey: ["users"],
+		queryFn: () => fetchUsers(),
 	});
 
 export const createEmailUserInput = z.object({

@@ -1,19 +1,17 @@
-import { promises as fs } from "node:fs";
 import path from "node:path";
 
 import { sharedRelease } from "db/schema";
 import { eq, sql } from "drizzle-orm";
 
-import "../utils/prelude.ts";
 import {
 	buildWeightedSearchVector,
-	deleteByIdsInChunks,
-	isManualMessageId,
+	deleteStaleNonManualRows,
 	type ServerMetaKey,
+	type SyncDb,
 	updateServerMeta,
 	withSyncDb,
 } from "../utils/db.ts";
-import { readJsonFile, resolvePath } from "../utils/files.ts";
+import { readJsonFile, readOptionalJsonFile, resolvePath } from "../utils/files.ts";
 import { chunkIter, dedupeByKey, mapWithConcurrency } from "../utils/index.ts";
 import type {
 	ShareChannel,
@@ -34,20 +32,21 @@ const META_KEY_BY_CHANNEL: Record<ShareChannel, ServerMetaKey> = {
 async function loadOptionalImagesIndex(
 	imagesIndexPath: string,
 ): Promise<Record<string, string[]> | null> {
-	try {
-		await fs.access(imagesIndexPath);
-	} catch {
+	const payload = await readOptionalJsonFile<SharingImagesIndexPayload>(imagesIndexPath);
+	if (!payload) {
 		console.warn(
 			`No images.json found at ${imagesIndexPath}; preserving existing DB images for updated rows.`,
 		);
 		return null;
 	}
-
-	const payload = await readJsonFile<SharingImagesIndexPayload>(imagesIndexPath);
 	return payload.imagesByMessageId ?? {};
 }
 
-export async function syncSharing(channel: ShareChannel, inputArg?: string): Promise<void> {
+export async function syncSharing(
+	channel: ShareChannel,
+	inputArg?: string,
+	existingDb?: SyncDb,
+): Promise<void> {
 	const inputPath = resolvePath(inputArg, `dist/${channel}/transformed.json`);
 	const imagesIndexPath = path.join(path.dirname(inputPath), "images.json");
 	const input = await readJsonFile<SharingTransformOutputPayload>(inputPath);
@@ -68,30 +67,63 @@ export async function syncSharing(channel: ShareChannel, inputArg?: string): Pro
 			.select({
 				id: sharedRelease.id,
 				messageId: sharedRelease.messageId,
+				postedAt: sharedRelease.postedAt,
+				authorName: sharedRelease.authorName,
+				title: sharedRelease.title,
+				event: sharedRelease.event,
+				artist: sharedRelease.artist,
+				album: sharedRelease.album,
+				catalog: sharedRelease.catalog,
+				format: sharedRelease.format,
+				formatKind: sharedRelease.formatKind,
+				genre: sharedRelease.genre,
+				downloadLinks: sharedRelease.downloadLinks,
+				infoLinks: sharedRelease.infoLinks,
+				images: sharedRelease.images,
+				notes: sharedRelease.notes,
 			})
 			.from(sharedRelease)
 			.where(eq(sharedRelease.channel, channel));
 
+		const existingByMessageId = new Map(existingRows.map((row) => [row.messageId, row]));
 		const incomingMessageIds = new Set(entries.map((e) => e.messageId));
-		const staleIds = existingRows
-			.filter(
-				(row) =>
-					!isManualMessageId(row.messageId) && !incomingMessageIds.has(row.messageId),
-			)
-			.map((row) => row.id);
 
-		const deletedCount = staleIds.length;
-		if (deletedCount > 0) {
-			await deleteByIdsInChunks(
-				db,
-				sharedRelease,
-				sharedRelease.id,
-				staleIds,
-				DELETE_CHUNK_SIZE,
+		const deletedCount = await deleteStaleNonManualRows(
+			db,
+			sharedRelease,
+			sharedRelease.id,
+			existingRows,
+			(row) => incomingMessageIds.has(row.messageId),
+			DELETE_CHUNK_SIZE,
+		);
+
+		const changedEntries = entries.filter((entry) => {
+			const existing = existingByMessageId.get(entry.messageId);
+			if (!existing) return true;
+
+			const nextImages = imagesByMessageId
+				? (imagesByMessageId[entry.messageId] ?? [])
+				: existing.images;
+
+			return (
+				existing.postedAt.getTime() !== new Date(entry.postedAt).getTime() ||
+				existing.authorName !== entry.authorName ||
+				existing.title !== entry.title ||
+				existing.event !== entry.event ||
+				existing.artist !== entry.artist ||
+				existing.album !== entry.album ||
+				existing.catalog !== entry.catalog ||
+				existing.format !== entry.format ||
+				existing.formatKind !== entry.formatKind ||
+				existing.genre !== entry.genre ||
+				existing.notes !== entry.notes ||
+				JSON.stringify(existing.downloadLinks) !== JSON.stringify(entry.downloadLinks) ||
+				JSON.stringify(existing.infoLinks) !== JSON.stringify(entry.infoLinks) ||
+				JSON.stringify(existing.images) !== JSON.stringify(nextImages)
 			);
-		}
+		});
 
-		const batches = Array.from(chunkIter(entries, BATCH_SIZE));
+		const batches = Array.from(chunkIter(changedEntries, BATCH_SIZE));
 		let processedCount = 0;
 
 		await mapWithConcurrency(batches, SYNC_CONCURRENCY, 3, async (batch) => {
@@ -160,13 +192,15 @@ export async function syncSharing(channel: ShareChannel, inputArg?: string): Pro
 				});
 
 			processedCount += batch.length;
-			console.log(`[${processedCount}/${entries.length}] Synchronized ${channel} releases`);
+			console.log(
+				`[${processedCount}/${changedEntries.length}] Synchronized ${channel} releases`,
+			);
 		});
 
 		await updateServerMeta(db, META_KEY_BY_CHANNEL[channel]);
 
 		console.log(
-			`Synchronized ${entries.length} ${channel} releases (deleted ${deletedCount} stale rows).`,
+			`Synchronized ${entries.length} ${channel} releases (${changedEntries.length} changed, ${deletedCount} stale deleted).`,
 		);
-	});
+	}, existingDb);
 }

@@ -2,7 +2,6 @@ import { useStore } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LucideChevronRight, LucidePlus, LucideTrash2 } from "lucide-react";
 import { useId, useState } from "react";
-import * as z from "zod/mini";
 
 import { Button } from "@/components/button";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
@@ -30,9 +29,13 @@ import {
 } from "@/queries/circle";
 
 import { FormFieldError, shouldShowFieldError, useAppForm } from "@/integrations/form";
+import { splitLines, validateHttpUrl, validateNonNegativeInt } from "@/utils/form-validators";
 import { CIRCLE_STATUS_ITEMS } from "@/utils/grammar";
 
 import type { CircleStatus } from "@/types/circle";
+import type * as z from "zod/mini";
+
+import { useConfirmActionMutation } from "@/hooks/use-confirm-action-mutation";
 
 type ReleaseDraft = {
 	key: string;
@@ -43,8 +46,6 @@ type ReleaseDraft = {
 	tracksText: string;
 };
 
-const urlSchema = z.url();
-
 function createEmptyReleaseDraft(): ReleaseDraft {
 	return {
 		key: crypto.randomUUID(),
@@ -53,13 +54,6 @@ function createEmptyReleaseDraft(): ReleaseDraft {
 		sizeMb: "0",
 		tracksText: "",
 	};
-}
-
-function splitLines(text: string): string[] {
-	return text
-		.split(/\r?\n/)
-		.map((line) => line.trim())
-		.filter((line) => line.length > 0);
 }
 
 export function CircleFormDialog({
@@ -289,7 +283,8 @@ function CircleFormInner({
 					validators={{
 						onChange: ({ value }) => {
 							for (const line of splitLines(value)) {
-								if (!urlSchema.safeParse(line).success) {
+								const error = validateHttpUrl(line);
+								if (error) {
 									return `Invalid URL: ${line}`;
 								}
 							}
@@ -427,16 +422,8 @@ function CircleFormInner({
 													<form.Field
 														name={`releases[${idx}].sizeMb`}
 														validators={{
-															onChange: ({ value }) => {
-																const trimmed = value.trim();
-																if (
-																	trimmed.length > 0 &&
-																	!/^\d+$/.test(trimmed)
-																) {
-																	return "Must be >= 0";
-																}
-																return undefined;
-															},
+															onChange: ({ value }) =>
+																validateNonNegativeInt(value),
 														}}
 													>
 														{(sizeField) => {
@@ -483,19 +470,11 @@ function CircleFormInner({
 												<form.Field
 													name={`releases[${idx}].megaLink`}
 													validators={{
-														onChange: ({ value }) => {
-															const trimmed = value.trim();
-															if (!trimmed) {
-																return "Release URL is required";
-															}
-															if (
-																!urlSchema.safeParse(trimmed)
-																	.success
-															) {
-																return "Enter a valid release URL";
-															}
-															return undefined;
-														},
+														onChange: ({ value }) =>
+															validateHttpUrl(
+																value,
+																"Release URL is required",
+															),
 													}}
 												>
 													{(linkField) => {
@@ -606,25 +585,12 @@ export function DeleteCircleDialog({
 	circle: { id: number; name: string } | null;
 	onClose: () => void;
 }) {
-	const queryClient = useQueryClient();
-
-	const deleteMutation = useMutation({
+	const deleteMutation = useConfirmActionMutation({
 		mutationFn: async (id: number) => deleteCircle({ data: { id } }),
-		onSuccess: async () => {
-			await Promise.all([
-				queryClient.invalidateQueries({ queryKey: ["circles"] }),
-				queryClient.invalidateQueries({ queryKey: ["missingDiscographies"] }),
-				queryClient.invalidateQueries({ queryKey: ["changeLogEntries"] }),
-			]);
-			toast.add({ type: "success", title: `Deleted circle ${circle?.name ?? ""}` });
-			onClose();
-		},
-		onError: (err) => {
-			toast.add({
-				type: "error",
-				title: err instanceof Error ? err.message : "Failed to delete circle.",
-			});
-		},
+		invalidateKeys: [["circles"], ["missingDiscographies"], ["changeLogEntries"]],
+		successMessage: () => `Deleted circle ${circle?.name ?? ""}`,
+		errorMessage: "Failed to delete circle.",
+		onClose,
 	});
 
 	return (

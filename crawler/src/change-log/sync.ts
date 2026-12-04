@@ -1,12 +1,12 @@
-import { changeLog, collectionCircle } from "db/schema";
+import { changeLog } from "db/schema";
 import { sql } from "drizzle-orm";
 
-import "../utils/prelude.ts";
 import {
 	buildWeightedSearchVector,
-	deleteByIdsInChunks,
+	deleteStaleNonManualRows,
 	entryKey,
-	isManualMessageId,
+	loadCircleIdLookup,
+	type SyncDb,
 	updateServerMeta,
 	withSyncDb,
 } from "../utils/db.ts";
@@ -18,7 +18,11 @@ const SYNC_CONCURRENCY = 4;
 const BATCH_SIZE = 200;
 const DELETE_CHUNK_SIZE = 1000;
 
-export async function syncChangeLog(inputArg?: string): Promise<void> {
+function arraysEqual(a: string[], b: string[]): boolean {
+	return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+export async function syncChangeLog(inputArg?: string, existingDb?: SyncDb): Promise<void> {
 	const inputPath = resolvePath(inputArg, "dist/change-log/transformed.json");
 	const input = await readJsonFile<ChangeLogTransformOutputPayload>(inputPath);
 
@@ -33,57 +37,56 @@ export async function syncChangeLog(inputArg?: string): Promise<void> {
 	}
 
 	await withSyncDb(async (db) => {
-		const existingCircles = await db
-			.select({
-				id: collectionCircle.id,
-				name: collectionCircle.name,
-			})
-			.from(collectionCircle);
-
-		const circleIdByLowerName = new Map<string, number>();
-		for (const c of existingCircles) {
-			circleIdByLowerName.set(c.name.trim().toLowerCase(), c.id);
-		}
-
-		const resolveCircleId = (circleName: string | null): number | null => {
-			if (!circleName) return null;
-			const lower = circleName.trim().toLowerCase();
-			const exact = circleIdByLowerName.get(lower);
-			if (exact !== undefined) return exact;
-
-			const parenIdx = lower.indexOf(" (");
-			if (parenIdx > 0) {
-				const base = lower.slice(0, parenIdx).trim();
-				const byBase = circleIdByLowerName.get(base);
-				if (byBase !== undefined) return byBase;
-			}
-
-			return null;
-		};
+		const resolveCircleId = await loadCircleIdLookup(db);
 
 		const existingRows = await db
 			.select({
 				id: changeLog.id,
 				messageId: changeLog.messageId,
 				messageIndex: changeLog.messageIndex,
+				collectionMessageId: changeLog.collectionMessageId,
+				postedAt: changeLog.postedAt,
+				action: changeLog.action,
+				circleName: changeLog.circleName,
+				circleId: changeLog.circleId,
+				releases: changeLog.releases,
+				previousFormat: changeLog.previousFormat,
+				notes: changeLog.notes,
 			})
 			.from(changeLog);
 
+		const existingByKey = new Map(
+			existingRows.map((row) => [entryKey(row.messageId, row.messageIndex), row]),
+		);
+
 		const incomingKeys = new Set(entries.map((e) => entryKey(e.messageId, e.messageIndex)));
-		const staleIds = existingRows
-			.filter(
-				(row) =>
-					!isManualMessageId(row.messageId) &&
-					!incomingKeys.has(entryKey(row.messageId, row.messageIndex)),
-			)
-			.map((row) => row.id);
+		const deletedCount = await deleteStaleNonManualRows(
+			db,
+			changeLog,
+			changeLog.id,
+			existingRows,
+			(row) => incomingKeys.has(entryKey(row.messageId, row.messageIndex)),
+			DELETE_CHUNK_SIZE,
+		);
 
-		const deletedCount = staleIds.length;
-		if (deletedCount > 0) {
-			await deleteByIdsInChunks(db, changeLog, changeLog.id, staleIds, DELETE_CHUNK_SIZE);
-		}
+		const changedEntries = entries.filter((entry) => {
+			const existing = existingByKey.get(entryKey(entry.messageId, entry.messageIndex));
+			if (!existing) return true;
 
-		const batches = Array.from(chunkIter(entries, BATCH_SIZE));
+			const resolvedCircleId = resolveCircleId(entry.circleName);
+			return (
+				existing.collectionMessageId !== entry.collectionMessageId ||
+				existing.postedAt.getTime() !== new Date(entry.postedAt).getTime() ||
+				existing.action !== entry.action ||
+				existing.circleName !== entry.circleName ||
+				existing.circleId !== resolvedCircleId ||
+				existing.previousFormat !== entry.previousFormat ||
+				existing.notes !== entry.notes ||
+				!arraysEqual(existing.releases, entry.releases)
+			);
+		});
+
+		const batches = Array.from(chunkIter(changedEntries, BATCH_SIZE));
 		let processedCount = 0;
 
 		await mapWithConcurrency(batches, SYNC_CONCURRENCY, 3, async (batch) => {
@@ -131,13 +134,15 @@ export async function syncChangeLog(inputArg?: string): Promise<void> {
 				});
 
 			processedCount += batch.length;
-			console.log(`[${processedCount}/${entries.length}] Synchronized change-log entries`);
+			console.log(
+				`[${processedCount}/${changedEntries.length}] Synchronized change-log entries`,
+			);
 		});
 
 		await updateServerMeta(db, "last_change_log_indexed");
 
 		console.log(
-			`Synchronized ${entries.length} change-log entries (deleted ${deletedCount} stale rows).`,
+			`Synchronized ${entries.length} change-log entries (${changedEntries.length} changed, ${deletedCount} stale deleted).`,
 		);
-	});
+	}, existingDb);
 }

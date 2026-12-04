@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 
 const URL_TOKEN_REGEX = /<?(https?:\/\/[^\s<>]+)>?/g;
-const DISCORD_MESSAGE_LINK_REGEX = /\/channels\/\d+\/(\d+)\/(\d+)/;
 const DISCORD_SNOWFLAKE_REGEX = /^\d+$/;
 
 export const MANUAL_MESSAGE_ID_PREFIX = "manual-";
@@ -35,37 +34,8 @@ export const DISCORD_CHANNEL_IDS = {
 
 export type DiscordChannelKey = keyof typeof DISCORD_CHANNEL_IDS;
 
-export const DISCORD_CHANNEL_PAGES = {
-	[DISCORD_CHANNEL_IDS.collections]: "/",
-	[DISCORD_CHANNEL_IDS.missing]: "/missing",
-	[DISCORD_CHANNEL_IDS.upload]: "/upload",
-	[DISCORD_CHANNEL_IDS.ost]: "/ost",
-	[DISCORD_CHANNEL_IDS.misc]: "/misc",
-	[DISCORD_CHANNEL_IDS.changelog]: "/changelog",
-} as const;
-
 export function buildDiscordMessageLink(channel: DiscordChannelKey, messageId: string): string {
 	return `https://discord.com/channels/${DISCORD_GUILD_ID}/${DISCORD_CHANNEL_IDS[channel]}/${messageId}`;
-}
-
-export type DiscordChannelPage = (typeof DISCORD_CHANNEL_PAGES)[keyof typeof DISCORD_CHANNEL_PAGES];
-
-export function parseDiscordMessageLink(url: string): {
-	channelId: string;
-	messageId: string;
-	page: DiscordChannelPage | null;
-} | null {
-	const match = url.match(DISCORD_MESSAGE_LINK_REGEX);
-	if (!match) return null;
-
-	const channelId = match[1];
-	const messageId = match[2];
-	const page =
-		channelId in DISCORD_CHANNEL_PAGES
-			? DISCORD_CHANNEL_PAGES[channelId as keyof typeof DISCORD_CHANNEL_PAGES]
-			: null;
-
-	return { channelId, messageId, page };
 }
 
 export function renderTextWithLinks(text: string): ReactNode[] {

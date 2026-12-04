@@ -32,6 +32,8 @@ import { copyToClipboard } from "@/utils/clipboard";
 
 import type { UserItem } from "@/types/users";
 
+import { useConfirmActionMutation } from "@/hooks/use-confirm-action-mutation";
+
 type CreateFieldErrors = Partial<
 	Record<keyof z.infer<typeof createEmailUserInput>, string[] | undefined>
 >;
@@ -39,6 +41,9 @@ type CreateFieldErrors = Partial<
 export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
 	const queryClient = useQueryClient();
 	const titleId = useId();
+	const emailId = useId();
+	const nameId = useId();
+	const passwordId = useId();
 	const [fieldErrors, setFieldErrors] = useState<CreateFieldErrors>({});
 	const [email, setEmail] = useState("");
 	const [name, setName] = useState("");
@@ -106,9 +111,9 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
 					className="flex flex-col gap-3"
 				>
 					<Field name="email">
-						<FieldLabel htmlFor="create-user-email">Email</FieldLabel>
+						<FieldLabel htmlFor={emailId}>Email</FieldLabel>
 						<Input
-							id="create-user-email"
+							id={emailId}
 							name="email"
 							type="email"
 							value={email}
@@ -124,9 +129,9 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
 					</Field>
 
 					<Field name="name">
-						<FieldLabel htmlFor="create-user-name">Display name</FieldLabel>
+						<FieldLabel htmlFor={nameId}>Display name</FieldLabel>
 						<Input
-							id="create-user-name"
+							id={nameId}
 							name="name"
 							type="text"
 							value={name}
@@ -142,9 +147,9 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
 					</Field>
 
 					<Field name="password">
-						<FieldLabel htmlFor="create-user-password">Password</FieldLabel>
+						<FieldLabel htmlFor={passwordId}>Password</FieldLabel>
 						<PasswordInput
-							id="create-user-password"
+							id={passwordId}
 							name="password"
 							value={password}
 							onValueChange={setPassword}
@@ -160,7 +165,12 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
 					</Field>
 
 					<DialogFooter className="mt-1">
-						<Button type="button" variant="outline" onClick={handleClose}>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={createMutation.isPending}
+							onClick={handleClose}
+						>
 							Cancel
 						</Button>
 						<Button type="submit" disabled={createMutation.isPending}>
@@ -186,6 +196,8 @@ export function ResetPasswordDialog({
 }) {
 	const queryClient = useQueryClient();
 	const titleId = useId();
+	const newPasswordId = useId();
+	const revokeSessionsId = useId();
 	const [fieldErrors, setFieldErrors] = useState<ResetFieldErrors>({});
 	const [newPassword, setNewPassword] = useState("");
 	const [revokeSessions, setRevokeSessions] = useState(true);
@@ -257,9 +269,9 @@ export function ResetPasswordDialog({
 					className="flex flex-col gap-3"
 				>
 					<Field name="newPassword">
-						<FieldLabel htmlFor="reset-user-password">New password</FieldLabel>
+						<FieldLabel htmlFor={newPasswordId}>New password</FieldLabel>
 						<PasswordInput
-							id="reset-user-password"
+							id={newPasswordId}
 							name="newPassword"
 							value={newPassword}
 							onValueChange={setNewPassword}
@@ -277,14 +289,14 @@ export function ResetPasswordDialog({
 
 					<div className="flex items-center gap-2">
 						<input
-							id="reset-revoke-sessions"
+							id={revokeSessionsId}
 							name="revokeSessions"
 							type="checkbox"
 							checked={revokeSessions}
 							onChange={(e) => setRevokeSessions(e.target.checked)}
 							className="size-3.5 accent-primary"
 						/>
-						<label htmlFor="reset-revoke-sessions" className="text-xs text-foreground">
+						<label htmlFor={revokeSessionsId} className="text-xs text-foreground">
 							{user?.isCurrentUser
 								? "Revoke other active sessions"
 								: "Revoke active sessions"}
@@ -292,7 +304,12 @@ export function ResetPasswordDialog({
 					</div>
 
 					<DialogFooter className="mt-1">
-						<Button type="button" variant="outline" onClick={handleClose}>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={resetMutation.isPending}
+							onClick={handleClose}
+						>
 							Cancel
 						</Button>
 						<Button type="submit" disabled={resetMutation.isPending}>
@@ -312,29 +329,18 @@ export function ToggleAdminRoleDialog({
 	user: UserItem | null;
 	onClose: () => void;
 }) {
-	const queryClient = useQueryClient();
 	const nextRole = user?.isAdmin ? "user" : "admin";
 
-	const roleMutation = useMutation({
+	const roleMutation = useConfirmActionMutation({
 		mutationFn: async (input: { userId: string; role: "admin" | "user" }) =>
 			setUserRole({ data: input }),
-		onSuccess: async (_res, variables) => {
-			await queryClient.invalidateQueries({ queryKey: ["users"] });
-			toast.add({
-				type: "success",
-				title:
-					variables.role === "admin"
-						? `Granted admin role to ${user?.email ?? "user"}`
-						: `Removed admin role from ${user?.email ?? "user"}`,
-			});
-			onClose();
-		},
-		onError: (err) => {
-			toast.add({
-				type: "error",
-				title: err instanceof Error ? err.message : "Failed to update user role.",
-			});
-		},
+		invalidateKeys: [["users"]],
+		successMessage: (variables) =>
+			variables.role === "admin"
+				? `Granted admin role to ${user?.email ?? "user"}`
+				: `Removed admin role from ${user?.email ?? "user"}`,
+		errorMessage: "Failed to update user role.",
+		onClose,
 	});
 
 	return (
@@ -377,26 +383,15 @@ export function RevokeSessionsDialog({
 	user: UserItem | null;
 	onClose: () => void;
 }) {
-	const queryClient = useQueryClient();
-
-	const revokeMutation = useMutation({
+	const revokeMutation = useConfirmActionMutation({
 		mutationFn: async (userId: string) => revokeUserSessions({ data: { userId } }),
-		onSuccess: async () => {
-			await queryClient.invalidateQueries({ queryKey: ["users"] });
-			toast.add({
-				type: "success",
-				title: user?.isCurrentUser
-					? "Revoked other active sessions"
-					: `Revoked active sessions for ${user?.email ?? "user"}`,
-			});
-			onClose();
-		},
-		onError: (err) => {
-			toast.add({
-				type: "error",
-				title: err instanceof Error ? err.message : "Failed to revoke sessions.",
-			});
-		},
+		invalidateKeys: [["users"]],
+		successMessage: () =>
+			user?.isCurrentUser
+				? "Revoked other active sessions"
+				: `Revoked active sessions for ${user?.email ?? "user"}`,
+		errorMessage: "Failed to revoke sessions.",
+		onClose,
 	});
 
 	return (
@@ -439,21 +434,12 @@ export function DeleteUserDialog({
 	user: UserItem | null;
 	onClose: () => void;
 }) {
-	const queryClient = useQueryClient();
-
-	const deleteMutation = useMutation({
+	const deleteMutation = useConfirmActionMutation({
 		mutationFn: async (userId: string) => deleteUser({ data: { userId } }),
-		onSuccess: async () => {
-			await queryClient.invalidateQueries({ queryKey: ["users"] });
-			toast.add({ type: "success", title: `Deleted user ${user?.email ?? ""}` });
-			onClose();
-		},
-		onError: (err) => {
-			toast.add({
-				type: "error",
-				title: err instanceof Error ? err.message : "Failed to delete user.",
-			});
-		},
+		invalidateKeys: [["users"]],
+		successMessage: () => `Deleted user ${user?.email ?? ""}`,
+		errorMessage: "Failed to delete user.",
+		onClose,
 	});
 
 	return (

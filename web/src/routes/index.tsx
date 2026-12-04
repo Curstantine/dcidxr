@@ -1,23 +1,15 @@
-import { useAsyncDebouncer } from "@tanstack/react-pacer";
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import {
-	LucideCopy,
-	LucideMusic2,
-	LucidePencil,
-	LucidePlus,
-	LucideTrash2,
-	LucideX,
-} from "lucide-react";
-import { type SubmitEvent, Suspense, useRef, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { LucideCopy, LucideMusic2, LucidePlus } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
 
 import { requireSession } from "@/auth/func";
 
 import { Button } from "@/components/button";
-import { CircleFormDialog, DeleteCircleDialog } from "@/components/collections/circle-dialogs";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
+import { ActiveFilterBanner, AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 import { StatusIndicator } from "@/components/status-indicator";
 import { Toggle } from "@/components/toggle";
@@ -34,7 +26,19 @@ import { SEARCH_TYPE_ITEMS } from "@/utils/grammar";
 
 import type { SearchType } from "@/types/circle";
 
+import { useSearchNavigation } from "@/hooks/use-search-navigation";
 import { cn } from "@/utils";
+
+const CircleFormDialog = lazy(() =>
+	import("@/components/collections/circle-dialogs").then((m) => ({
+		default: m.CircleFormDialog,
+	})),
+);
+const DeleteCircleDialog = lazy(() =>
+	import("@/components/collections/circle-dialogs").then((m) => ({
+		default: m.DeleteCircleDialog,
+	})),
+);
 
 export const Route = createFileRoute("/")({
 	validateSearch: fetchCirclesInput,
@@ -60,7 +64,7 @@ export const Route = createFileRoute("/")({
 			)
 			.catch(noop);
 	},
-	beforeLoad: () => requireSession(),
+	beforeLoad: requireSession,
 	component: RouteComponent,
 });
 
@@ -84,7 +88,17 @@ function RouteComponent() {
 		>
 			<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />
 
-			<Suspense fallback={<span>Loading...</span>}>
+			<Suspense
+				fallback={
+					<div
+						role="status"
+						aria-live="polite"
+						className="py-8 text-center text-sm text-muted-foreground"
+					>
+						Loading...
+					</div>
+				}
+			>
 				<Results
 					isAdmin={isAdmin}
 					onEdit={(id) => setEditCircleId(id)}
@@ -92,79 +106,63 @@ function RouteComponent() {
 				/>
 			</Suspense>
 
-			{isAdmin && (
-				<>
+			{isAdmin && (createOpen || editCircleId !== null) && (
+				<Suspense fallback={null}>
 					<CircleFormDialog
-						open={createOpen || editCircleId !== null}
+						open
 						circleId={editCircleId}
 						onClose={() => {
 							setCreateOpen(false);
 							setEditCircleId(null);
 						}}
 					/>
+				</Suspense>
+			)}
+
+			{isAdmin && deleteTarget !== null && (
+				<Suspense fallback={null}>
 					<DeleteCircleDialog
 						circle={deleteTarget}
 						onClose={() => setDeleteTarget(null)}
 					/>
-				</>
+				</Suspense>
 			)}
 		</PageShell>
 	);
 }
 
 function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
-	const router = useRouter();
-	const { search, searchType, includeTracks } = Route.useSearch({
-		select: ({ search, searchType, includeTracks }) => ({
+	const { search, searchType, includeTracks, messageId } = Route.useSearch({
+		select: ({ search, searchType, includeTracks, messageId }) => ({
 			search,
 			searchType,
 			includeTracks,
+			messageId,
 		}),
 	});
 
-	const inputRef = useRef<HTMLInputElement>(null);
-
-	const queueSearchPreload = useAsyncDebouncer(
-		(searchValue: string) =>
-			router.preloadRoute({
-				to: "/",
-				search: {
-					search: searchValue,
-					searchType,
-					includeTracks,
-				},
-			}),
-		{ wait: 350, key: "HandleSearchChange" },
-	);
-
-	const handleValueChange = async (
-		searchValue: string | undefined,
-		currentType: SearchType,
-		currentIncludeTracks: boolean,
-	) => {
-		await queueSearchPreload.flush();
-		router.navigate({
-			to: "/",
-			search: {
-				search: searchValue || undefined,
-				searchType: currentType,
-				includeTracks: currentIncludeTracks,
-				cursor: undefined,
-			},
-		});
-	};
-
-	const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
-		e.preventDefault();
-		await handleValueChange(inputRef.current?.value, searchType, includeTracks);
-	};
+	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
+		to: "/",
+		debouncerKey: "HandleSearchChange",
+		buildPreloadSearch: (searchValue) => ({
+			search: searchValue || undefined,
+			searchType,
+			includeTracks,
+		}),
+		buildNavigateSearch: (searchValue) => ({
+			search: searchValue || undefined,
+			searchType,
+			includeTracks,
+			cursor: undefined,
+		}),
+	});
 
 	return (
-		<search className="sticky top-18 z-50 bg-background pt-1">
-			<form
+		<>
+			<SearchBar
 				onSubmit={handleSubmit}
 				className={cn(
-					"grid items-center gap-1",
+					"items-center gap-1",
 					isAdmin
 						? "grid-cols-[1fr_8rem_auto] sm:grid-cols-[7rem_1fr_8rem_auto]"
 						: "grid-cols-[1fr_8rem] sm:grid-cols-[7rem_1fr_8rem]",
@@ -178,7 +176,12 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					placeholder="Query"
 					triggerClassName="order-1"
 					onValueChange={(value) => {
-						handleValueChange(inputRef.current?.value, value, includeTracks);
+						navigateWithSearch(inputRef.current?.value, {
+							search: inputRef.current?.value || undefined,
+							searchType: value,
+							includeTracks,
+							cursor: undefined,
+						});
 					}}
 				/>
 
@@ -198,11 +201,16 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					pressed={includeTracks}
 					className="order-2 sm:order-3"
 					onPressedChange={(p) => {
-						handleValueChange(inputRef.current?.value, searchType, p);
+						navigateWithSearch(inputRef.current?.value, {
+							search: inputRef.current?.value || undefined,
+							searchType,
+							includeTracks: p,
+							cursor: undefined,
+						});
 					}}
 				>
 					<LucideMusic2 aria-hidden="true" />
-					{includeTracks ? "Include tracks" : "Exclude tracks"}
+					Include tracks
 				</Toggle>
 
 				{isAdmin && (
@@ -217,56 +225,23 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 						<LucidePlus aria-hidden="true" />
 					</Button>
 				)}
+			</SearchBar>
 
-				<button type="submit" className="sr-only">
-					Search
-				</button>
-			</form>
-			<MessageFilterBanner />
-		</search>
-	);
-}
-
-function MessageFilterBanner() {
-	const router = useRouter();
-	const { search, searchType, includeTracks, messageId } = Route.useSearch({
-		select: ({ search, searchType, includeTracks, messageId }) => ({
-			search,
-			searchType,
-			includeTracks,
-			messageId,
-		}),
-	});
-
-	if (!messageId) return null;
-
-	return (
-		<div className="mt-1 flex items-center justify-between rounded-md border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
-			<span>
-				Filtered to Discord message{" "}
-				<code className="rounded bg-accent px-1 py-0.5 text-foreground">{messageId}</code>
-			</span>
-			<Button
-				type="button"
-				size="xs"
-				variant="ghost"
-				onClick={() =>
-					router.navigate({
-						to: "/",
-						search: {
-							search,
-							searchType,
-							includeTracks,
-							messageId: undefined,
-							cursor: undefined,
-						},
-					})
-				}
-			>
-				<LucideX className="size-3" aria-hidden="true" />
-				Clear filter
-			</Button>
-		</div>
+			{messageId && (
+				<ActiveFilterBanner
+					message={`Filtered to Discord message ${messageId}`}
+					clearTo="/"
+					clearSearch={{
+						search,
+						searchType,
+						includeTracks,
+						messageId: undefined,
+						cursor: undefined,
+					}}
+					clearLabel="Clear filter"
+				/>
+			)}
+		</>
 	);
 }
 
@@ -350,7 +325,6 @@ function CircleLine({
 				<div className="flex shrink-0 items-center gap-1">
 					{missingDiscographies.length > 0 && (
 						<Button
-							type="button"
 							size="sm"
 							variant="link"
 							nativeButton={false}
@@ -370,32 +344,16 @@ function CircleLine({
 							)
 						}
 					>
-						<LucideCopy className="size-3" />
+						<LucideCopy className="size-3" aria-hidden="true" />
 						Copy Links
 					</Button>
 					{isAdmin && (
-						<>
-							<Button
-								type="button"
-								size="icon-sm"
-								variant="outline"
-								aria-label={`Edit ${name}`}
-								title="Edit circle"
-								onClick={onEdit}
-							>
-								<LucidePencil aria-hidden="true" />
-							</Button>
-							<Button
-								type="button"
-								size="icon-sm"
-								variant="destructive"
-								aria-label={`Delete ${name}`}
-								title="Delete circle"
-								onClick={onDelete}
-							>
-								<LucideTrash2 aria-hidden="true" />
-							</Button>
-						</>
+						<AdminCardActions
+							onEdit={onEdit}
+							editLabel={`Edit ${name}`}
+							onDelete={onDelete}
+							deleteLabel={`Delete ${name}`}
+						/>
 					)}
 				</div>
 			</div>
@@ -413,7 +371,7 @@ function ReleaseLine({
 }: {
 	release: FetchCirclesShape["circles"][number]["releases"][number];
 }) {
-	const tracks = (release as { tracks?: { id: number; name: string }[] }).tracks;
+	const tracks = release.tracks;
 
 	return (
 		<li className="flex flex-col gap-y-1 py-1">

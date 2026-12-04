@@ -20,7 +20,20 @@ export async function readJsonFile<T>(filePath: string): Promise<T> {
 	return parseJson<T>(raw, filePath);
 }
 
+export async function readOptionalJsonFile<T>(filePath: string): Promise<T | null> {
+	try {
+		return await readJsonFile<T>(filePath);
+	} catch (error: unknown) {
+		if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+			return null;
+		}
+		throw error;
+	}
+}
+
 export async function writeJsonFile(filePath: string, value: unknown): Promise<void> {
 	await fs.mkdir(path.dirname(filePath), { recursive: true });
-	await fs.writeFile(filePath, `${JSON.stringify(value)}\n`);
+	const tmpPath = `${filePath}.${process.pid}.tmp`;
+	await fs.writeFile(tmpPath, `${JSON.stringify(value)}\n`);
+	await fs.rename(tmpPath, filePath);
 }

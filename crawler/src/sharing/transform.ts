@@ -6,6 +6,7 @@ import {
 	isClearedSlot,
 	isDownloadHost,
 	isInfoOnlyHost,
+	parseUrlParts,
 	resolveDiscordIds,
 	stripInvisible,
 	stripMentionsFromContent,
@@ -58,14 +59,18 @@ const INFO_LABEL_REGEX =
 const GENRE_LABEL_REGEX = /^\s*genres?\s*[:：]\s*(.+)$/i;
 const LEGACY_FIELD_REGEX = /^\s*(name|artist|format)\s*[:：]\s*(.+)$/i;
 
-const AUDIO_FORMAT_KEYWORD_REGEX =
-	/\b(?:flac|wav|alac|ape|aiff|dsd|sacd|tta|wv|wavpack|pcm|lossless|hi-?res|24\s*-?\s*bit|16\s*-?\s*bit|mp3|aac|m4a|ogg|vorbis|opus|wma|320|v0|v2|256|192|160|128|cbr|vbr|lossy|cd|cdr|web|vinyl|dvd|bd)\b/i;
+const LOSSLESS_TOKENS =
+	"flac|wav|alac|ape|aiff|dsd|sacd|tta|wv|wavpack|pcm|lossless|hi-?res|24\\s*-?\\s*bit|16\\s*-?\\s*bit";
+const LOSSY_TOKENS = "mp3|aac|m4a|ogg|vorbis|opus|wma|320|v0|v2|256|192|160|128|cbr|vbr|lossy";
 
-const LOSSLESS_REGEX =
-	/\b(?:flac|wav|alac|ape|aiff|dsd|sacd|tta|wv|wavpack|pcm|lossless|hi-?res|24\s*-?\s*bit|16\s*-?\s*bit)\b/i;
+const AUDIO_FORMAT_KEYWORD_REGEX = new RegExp(
+	`\\b(?:${LOSSLESS_TOKENS}|${LOSSY_TOKENS}|cd|cdr|web|vinyl|dvd|bd)\\b`,
+	"i",
+);
 
-const LOSSY_REGEX =
-	/\b(?:mp3|aac|m4a|ogg|vorbis|opus|wma|320|v0|v2|256|192|160|128|cbr|vbr|lossy)\b/i;
+const LOSSLESS_REGEX = new RegExp(`\\b(?:${LOSSLESS_TOKENS})\\b`, "i");
+
+const LOSSY_REGEX = new RegExp(`\\b(?:${LOSSY_TOKENS})\\b`, "i");
 
 type PendingSection = {
 	kind: "dl" | "info";
@@ -276,6 +281,12 @@ function classifyFormatKind(
 	return "other";
 }
 
+function sliceOutMatch(value: string, match: RegExpMatchArray): string {
+	const start = match.index ?? 0;
+	const end = start + match[0].length;
+	return `${value.slice(0, start)} ${value.slice(end)}`.replace(/\s+/g, " ").trim();
+}
+
 function parseHeadlineMetadata(
 	title: string,
 	legacyArtist: string | null,
@@ -296,7 +307,7 @@ function parseHeadlineMetadata(
 	const catalogMatch = working.match(/\{([^{}]+)\}/);
 	if (catalogMatch) {
 		catalog = catalogMatch[1].trim() || null;
-		working = working.replace(catalogMatch[0], " ").replace(/\s+/g, " ").trim();
+		working = sliceOutMatch(working, catalogMatch);
 	}
 
 	let format: string | null = null;
@@ -305,7 +316,7 @@ function parseHeadlineMetadata(
 		const candidate = bracketMatches[i][1].trim();
 		if (AUDIO_FORMAT_KEYWORD_REGEX.test(candidate)) {
 			format = candidate;
-			working = working.replace(bracketMatches[i][0], " ").replace(/\s+/g, " ").trim();
+			working = sliceOutMatch(working, bracketMatches[i]);
 			break;
 		}
 	}
@@ -316,7 +327,7 @@ function parseHeadlineMetadata(
 			const candidate = parenMatches[i][1].trim();
 			if (AUDIO_FORMAT_KEYWORD_REGEX.test(candidate)) {
 				format = candidate;
-				working = working.replace(parenMatches[i][0], " ").replace(/\s+/g, " ").trim();
+				working = sliceOutMatch(working, parenMatches[i]);
 				break;
 			}
 		}
@@ -599,7 +610,8 @@ export function parseSharingMessages(messages: DiscordMessage[]): SharedReleaseE
 
 				pendingSection = null;
 				for (const extracted of urls) {
-					if (isDownloadHost(extracted.url)) {
+					const parsedUrl = parseUrlParts(extracted.url);
+					if (isDownloadHost(extracted.url, parsedUrl)) {
 						addDownloadLink(
 							downloadLinks,
 							seenDlUrls,
@@ -611,7 +623,7 @@ export function parseSharingMessages(messages: DiscordMessage[]): SharedReleaseE
 							infoLinks,
 							seenInfoUrls,
 							extracted.url,
-							extracted.label ?? (getHostname(extracted.url) || "Link"),
+							extracted.label ?? (parsedUrl.hostname || "Link"),
 						);
 					}
 				}

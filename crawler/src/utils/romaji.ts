@@ -21,6 +21,10 @@ export async function initRomaji(): Promise<void> {
 	kuroshiro = instance;
 }
 
+export function hasJapanese(text: string): boolean {
+	return Kuroshiro.Util.hasJapanese(text);
+}
+
 /**
  * Converts Japanese text to a compact (unspaced) ASCII romaji. Hepburn macrons
  * are mapped to the digraphs people actually type (ō -> ou), so "touhou"
@@ -28,7 +32,7 @@ export async function initRomaji(): Promise<void> {
  * already in the search vector via the original name.
  */
 export async function toRomaji(text: string): Promise<string> {
-	if (!Kuroshiro.Util.hasJapanese(text)) return text;
+	if (!hasJapanese(text)) return text;
 	if (!kuroshiro) throw new Error("initRomaji() must be called before toRomaji()");
 
 	const converted = await kuroshiro.convert(text, {
@@ -41,12 +45,21 @@ export async function toRomaji(text: string): Promise<string> {
 }
 
 /**
- * Memoizes romaji conversions across all circles in a sync run. Track names
- * repeat heavily between releases/circles, so this avoids re-converting them.
+ * Memoizes romaji conversions for Japanese strings across a sync run.
+ * Latin-only strings short-circuit without polluting the cache, and rejected
+ * conversions are evicted so transient failures don't poison the cache.
  */
 export function getRomaji(text: string): Promise<string> {
+	if (!hasJapanese(text)) return Promise.resolve(text);
+
 	let promise = CACHE.get(text);
-	if (!promise) CACHE.set(text, (promise = toRomaji(text)));
+	if (!promise) {
+		promise = toRomaji(text).catch((error) => {
+			CACHE.delete(text);
+			throw error;
+		});
+		CACHE.set(text, promise);
+	}
 
 	return promise;
 }

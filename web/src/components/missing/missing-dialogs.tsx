@@ -42,6 +42,8 @@ import { isManualMessageId } from "@/utils/links";
 import type { MissingFormat } from "@/types/missing";
 import type * as z from "zod/mini";
 
+import { useConfirmActionMutation } from "@/hooks/use-confirm-action-mutation";
+
 type MissingReleaseDraft = {
 	key: string;
 	format: MissingFormat;
@@ -188,7 +190,10 @@ function MissingFormInner({
 				if (isEdit && initial) {
 					const parsed = updateMissingInput.parse({ id: initial.id, ...payload });
 					const saved = await updateMutation.mutateAsync(parsed);
-					await queryClient.invalidateQueries({ queryKey: ["missingDiscographies"] });
+					await Promise.all([
+						queryClient.invalidateQueries({ queryKey: ["missingDiscographies"] }),
+						queryClient.invalidateQueries({ queryKey: ["circles"] }),
+					]);
 					toast.add({
 						type: "success",
 						title: `Updated missing entry for ${saved.circleName}`,
@@ -196,7 +201,10 @@ function MissingFormInner({
 				} else {
 					const parsed = createMissingInput.parse(payload);
 					const saved = await createMutation.mutateAsync(parsed);
-					await queryClient.invalidateQueries({ queryKey: ["missingDiscographies"] });
+					await Promise.all([
+						queryClient.invalidateQueries({ queryKey: ["missingDiscographies"] }),
+						queryClient.invalidateQueries({ queryKey: ["circles"] }),
+					]);
 					toast.add({
 						type: "success",
 						title: `Added missing entry for ${saved.circleName}`,
@@ -571,24 +579,12 @@ export function DeleteMissingDialog({
 	discography: { id: number; circleName: string } | null;
 	onClose: () => void;
 }) {
-	const queryClient = useQueryClient();
-
-	const deleteMutation = useMutation({
+	const deleteMutation = useConfirmActionMutation({
 		mutationFn: async (id: number) => deleteMissingDiscography({ data: { id } }),
-		onSuccess: async () => {
-			await queryClient.invalidateQueries({ queryKey: ["missingDiscographies"] });
-			toast.add({
-				type: "success",
-				title: `Deleted missing entry for ${discography?.circleName ?? ""}`,
-			});
-			onClose();
-		},
-		onError: (err) => {
-			toast.add({
-				type: "error",
-				title: err instanceof Error ? err.message : "Failed to delete missing entry.",
-			});
-		},
+		invalidateKeys: [["missingDiscographies"], ["circles"]],
+		successMessage: () => `Deleted missing entry for ${discography?.circleName ?? ""}`,
+		errorMessage: "Failed to delete missing entry.",
+		onClose,
 	});
 
 	return (

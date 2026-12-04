@@ -1,10 +1,15 @@
 import path from "node:path";
 
-import { wait } from "@jabascript/core";
 import { File as MegaFile } from "megajs";
 
 import { readJsonFile, resolvePath, writeJsonFile } from "../utils/files.ts";
-import { dedupeByKey, formatError, mapWithConcurrency, normalizeNodeName } from "../utils/index.ts";
+import {
+	dedupeByKey,
+	formatError,
+	mapWithConcurrency,
+	normalizeNodeName,
+	withRetry,
+} from "../utils/index.ts";
 import type {
 	FetchGroup,
 	FetchInputPayload,
@@ -91,15 +96,6 @@ function isRetryableMegaLoadError(error: unknown): boolean {
 	return RETRYABLE_MEGA_ERROR_MESSAGES.some((token) => message.includes(token));
 }
 
-function getRetryDelayMs(attempt: number): number {
-	const exponentialDelay = Math.min(
-		MEGA_LOAD_RETRY_MAX_DELAY_MS,
-		MEGA_LOAD_RETRY_BASE_DELAY_MS * 2 ** (attempt - 1),
-	);
-	const jitter = Math.floor(Math.random() * 250);
-	return Math.min(MEGA_LOAD_RETRY_MAX_DELAY_MS, exponentialDelay + jitter);
-}
-
 function isAudioFileName(name: string): boolean {
 	const extension = path.extname(name).toLowerCase();
 	return AUDIO_FILE_EXTENSIONS.has(extension);
@@ -136,14 +132,17 @@ function sumFileSizes(files: ReleaseFile[]): number {
 	return files.reduce((total, file) => total + file.sizeBytes, 0);
 }
 
-function buildRelease(node: MegaFile, rootLink: string): Release {
+function buildRelease(node: MegaFile, rootLink: string, isSingleFileRoot = false): Release {
 	const name = normalizeNodeName(node.name);
 	const files = node.directory
 		? collectLeafFiles(node)
 		: [{ name, sizeBytes: typeof node.size === "number" ? node.size : 0 }];
 
 	const sizeBytes = sumFileSizes(files);
-	const link = `${rootLink}/folder/${getDownloadId(node)}`;
+	const normalizedRootLink = rootLink.replace(/\/+$/, "");
+	const link = isSingleFileRoot
+		? normalizedRootLink
+		: `${normalizedRootLink}/${node.directory ? "folder" : "file"}/${getDownloadId(node)}`;
 
 	return {
 		name,
@@ -155,37 +154,31 @@ function buildRelease(node: MegaFile, rootLink: string): Release {
 }
 
 async function loadMegaFolder(link: string): Promise<MegaFile> {
-	let lastError: unknown = null;
-
-	for (let attempt = 1; attempt <= MEGA_LOAD_MAX_ATTEMPTS; attempt += 1) {
-		try {
-			const root = MegaFile.fromURL(link);
-			const loadedRoot = await root.loadAttributes();
-			return loadedRoot as MegaFile;
-		} catch (error: unknown) {
-			lastError = error;
-			const retryable = isRetryableMegaLoadError(error);
-			const hasRemainingAttempts = attempt < MEGA_LOAD_MAX_ATTEMPTS;
-
-			if (!retryable || !hasRemainingAttempts) {
-				const reason = formatError(error);
-				throw new Error(
-					`Failed to load MEGA folder after ${attempt} attempt${attempt === 1 ? "" : "s"} (${link}): ${reason}`,
-				);
-			}
-
-			const nextAttempt = attempt + 1;
-			const delayMs = getRetryDelayMs(attempt);
-			console.warn(
-				`[retry ${nextAttempt}/${MEGA_LOAD_MAX_ATTEMPTS}] Retrying MEGA load in ${delayMs}ms: ${link} (${formatError(error)})`,
-			);
-			await wait(delayMs);
-		}
+	let attempts = 0;
+	try {
+		return await withRetry(
+			async () => {
+				attempts += 1;
+				const root = MegaFile.fromURL(link);
+				return (await root.loadAttributes()) as MegaFile;
+			},
+			{
+				maxAttempts: MEGA_LOAD_MAX_ATTEMPTS,
+				baseDelayMs: MEGA_LOAD_RETRY_BASE_DELAY_MS,
+				isRetryable: isRetryableMegaLoadError,
+				onRetry: (error, nextAttempt, delayMs) => {
+					console.warn(
+						`[retry ${nextAttempt}/${MEGA_LOAD_MAX_ATTEMPTS}] Retrying MEGA load in ${Math.min(MEGA_LOAD_RETRY_MAX_DELAY_MS, delayMs)}ms: ${link} (${formatError(error)})`,
+					);
+				},
+			},
+		);
+	} catch (error: unknown) {
+		throw new Error(
+			`Failed to load MEGA folder after ${attempts} attempt${attempts === 1 ? "" : "s"} (${link}): ${formatError(error)}`,
+			{ cause: error },
+		);
 	}
-
-	throw new Error(
-		`Failed to load MEGA folder after ${MEGA_LOAD_MAX_ATTEMPTS} attempts (${link}): ${formatError(lastError)}`,
-	);
 }
 
 async function fetchReleasesFromLink(link: string): Promise<Release[]> {
@@ -193,7 +186,7 @@ async function fetchReleasesFromLink(link: string): Promise<Release[]> {
 	const name = normalizeNodeName(root.name, "Root");
 
 	if (!root.directory) {
-		return [buildRelease(root, link)];
+		return [buildRelease(root, link, true)];
 	}
 
 	if (root.children === undefined || root.children.length === 0) {
@@ -243,7 +236,7 @@ export async function fetchReleases(inputArg?: string, outputArg?: string): Prom
 					error: null,
 				};
 			} catch (error: unknown) {
-				const message = error instanceof Error ? error.message : String(error);
+				const message = formatError(error);
 				return {
 					groupIndex: task.groupIndex,
 					releases: [],

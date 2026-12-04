@@ -25,6 +25,7 @@ import {
 	type IdRankPageParam,
 	normalizeSearch,
 } from "./search-helpers";
+import { nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
 
 import { db } from "@/db";
 
@@ -50,6 +51,8 @@ export const fetchMissing = createServerFn({ method: "GET" })
 			const { sv, svs } = normalizeSearch(search);
 			const msgId = takeIf(messageId, (x) => x !== undefined && x !== "") ?? undefined;
 
+			const isFts = searchType === "all" && sv !== undefined;
+
 			type MissingQueryArgs = NonNullable<
 				Parameters<typeof db.query.missingDiscography.findMany>["0"]
 			>;
@@ -57,11 +60,10 @@ export const fetchMissing = createServerFn({ method: "GET" })
 			const clause: MissingQueryArgs = {
 				orderBy: { id: "asc" },
 				where: {
-					...(cursor !== undefined ? { id: { gt: cursor } } : {}),
+					...(cursor !== undefined && !isFts ? { id: { gt: cursor } } : {}),
 					...(msgId !== undefined ? { messageId: msgId } : {}),
 					...(circleId !== undefined ? { circleId } : {}),
 				},
-				with: {},
 			};
 
 			const releaseFilter: {
@@ -77,9 +79,9 @@ export const fetchMissing = createServerFn({ method: "GET" })
 				releaseFilter.content = { ilike: svs };
 			}
 
-			if (Object.keys(releaseFilter).length > 0) {
+			const hasReleaseFilter = Object.keys(releaseFilter).length > 0;
+			if (hasReleaseFilter) {
 				clause.where = { ...clause.where, releases: releaseFilter };
-				clause.with!.releases = { where: releaseFilter };
 			}
 
 			switch (searchType) {
@@ -124,7 +126,7 @@ export const fetchMissing = createServerFn({ method: "GET" })
 							position: true,
 						},
 						orderBy: { position: "asc" },
-						...(clause.with?.releases ?? ({} as unknown as {})),
+						...(hasReleaseFilter ? { where: releaseFilter } : {}),
 					},
 				},
 				extras: clause.extras,
@@ -168,7 +170,7 @@ export const missingInfiniteQueryOptions = ({
 			),
 	});
 
-const missingIdSchema = z.number().check(z.int(), z.gte(1));
+const missingIdSchema = positiveIdSchema;
 
 export const fetchMissingForEditInput = z.object({
 	id: missingIdSchema,
@@ -227,9 +229,9 @@ export const missingReleaseMutationInput = z.object({
 
 const missingMutationFields = {
 	circleName: z.string().check(z.trim(), z.minLength(1, "Circle name is required")),
-	messageId: z.optional(z.nullable(z.string().check(z.trim()))),
+	messageId: nullableTrimmedStringSchema,
 	messageIndex: z._default(z.optional(z.number().check(z.int(), z.gte(0))), 0),
-	notes: z.optional(z.nullable(z.string().check(z.trim()))),
+	notes: nullableTrimmedStringSchema,
 	releases: z.array(missingReleaseMutationInput),
 };
 
@@ -304,7 +306,9 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 		const [existing] = await db
 			.select({
 				id: missingDiscography.id,
+				circleName: missingDiscography.circleName,
 				messageId: missingDiscography.messageId,
+				notes: missingDiscography.notes,
 			})
 			.from(missingDiscography)
 			.where(eq(missingDiscography.id, data.id))
@@ -315,15 +319,28 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 			throw new Error("Missing discography not found.");
 		}
 
+		const existingReleases = await db
+			.select({ content: missingRelease.content })
+			.from(missingRelease)
+			.where(eq(missingRelease.discographyId, data.id));
+
 		const messageId = resolveManualMessageId(data.messageId, existing.messageId);
 		const notes = normalizeNullableText(data.notes);
 		const circleId = await resolveCircleIdByName(data.circleName);
 
-		const searchVector = buildWeightedSearchVector({
-			a: data.circleName,
-			b: data.releases.map((r) => r.content),
-			c: notes ?? "",
-		});
+		const searchChanged =
+			existing.circleName !== data.circleName ||
+			(existing.notes ?? null) !== notes ||
+			existingReleases.length !== data.releases.length ||
+			existingReleases.some((r, idx) => r.content !== data.releases[idx]?.content);
+
+		const searchVector = searchChanged
+			? buildWeightedSearchVector({
+					a: data.circleName,
+					b: data.releases.map((r) => r.content),
+					c: notes ?? "",
+				})
+			: undefined;
 
 		try {
 			return await db.transaction(async (tx) => {
@@ -335,7 +352,7 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 						messageId,
 						messageIndex: data.messageIndex,
 						notes,
-						searchVector,
+						...(searchVector !== undefined ? { searchVector } : {}),
 					})
 					.where(eq(missingDiscography.id, data.id))
 					.returning({

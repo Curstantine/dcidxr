@@ -54,21 +54,21 @@ function inferHeaderFormat(headerInner: string): FormatState {
 	return { format: "any", formatLabel: "Any Format" };
 }
 
+const BOLD_CIRCLE_PATTERNS: readonly RegExp[] = [
+	/discog\w*\s+of\s+(.+)$/i,
+	/^missin\w*\s+(?:[a-z]+\s+){0,2}(?:for|from)\s+(?:a\s+|the\s+)?discog\w*\s+(.+)$/i,
+	/^missin\w*\s+(?:[a-z]+\s+){0,2}for\s+(.+?)'s\s+discog\w*$/i,
+	/^missin\w*\s+(?:[a-z]+\s+){0,2}(?:from|of|for)\s+(.+?)\s+(?:to\s+complete|for\s+a)\b/i,
+	/^missin\w*\s+(.+?)\s+(?:releases?|albums?)\s+for\s+a\b/i,
+	/^missin\w*\s+(?:[a-z]+\s+)?for\s+(?:a\s+)?(.+)$/i,
+];
+
 function extractCircleFromBoldInner(inner: string, allowPlainBold: boolean): string | null {
 	const trimmed = stripInvisible(inner).trim();
 	if (!trimmed) return null;
 	if (/^(?:notes?|missing\s+commercial\s+releases)\b/i.test(trimmed)) return null;
 
-	const patterns: RegExp[] = [
-		/discog\w*\s+of\s+(.+)$/i,
-		/^missin\w*\s+(?:[a-z]+\s+){0,2}(?:for|from)\s+(?:a\s+|the\s+)?discog\w*\s+(.+)$/i,
-		/^missin\w*\s+(?:[a-z]+\s+){0,2}for\s+(.+?)'s\s+discog\w*$/i,
-		/^missin\w*\s+(?:[a-z]+\s+){0,2}(?:from|of|for)\s+(.+?)\s+(?:to\s+complete|for\s+a)\b/i,
-		/^missin\w*\s+(.+?)\s+(?:releases?|albums?)\s+for\s+a\b/i,
-		/^missin\w*\s+(?:[a-z]+\s+)?for\s+(?:a\s+)?(.+)$/i,
-	];
-
-	for (const pattern of patterns) {
+	for (const pattern of BOLD_CIRCLE_PATTERNS) {
 		const match = trimmed.match(pattern);
 		if (match?.[1]) {
 			const name = cleanCircleName(match[1]);

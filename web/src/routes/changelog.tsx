@@ -1,20 +1,16 @@
-import { useAsyncDebouncer } from "@tanstack/react-pacer";
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { LucidePencil, LucidePlus, LucideTrash2 } from "lucide-react";
-import { type SubmitEvent, Suspense, useRef, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { LucidePlus } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
 
 import { requireSession } from "@/auth/func";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
-import {
-	ChangeLogFormDialog,
-	DeleteChangeLogDialog,
-} from "@/components/changelog/changelog-dialogs";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
+import { AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 
 import {
@@ -38,7 +34,19 @@ import type {
 	ChangeLogSearchType,
 } from "@/types/change-log";
 
+import { useSearchNavigation } from "@/hooks/use-search-navigation";
 import { cn } from "@/utils";
+
+const ChangeLogFormDialog = lazy(() =>
+	import("@/components/changelog/changelog-dialogs").then((m) => ({
+		default: m.ChangeLogFormDialog,
+	})),
+);
+const DeleteChangeLogDialog = lazy(() =>
+	import("@/components/changelog/changelog-dialogs").then((m) => ({
+		default: m.DeleteChangeLogDialog,
+	})),
+);
 
 export const Route = createFileRoute("/changelog")({
 	head: () => ({
@@ -62,7 +70,7 @@ export const Route = createFileRoute("/changelog")({
 			)
 			.catch(noop);
 	},
-	beforeLoad: () => requireSession(),
+	beforeLoad: requireSession,
 	component: RouteComponent,
 });
 
@@ -89,7 +97,17 @@ function RouteComponent() {
 		>
 			<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />
 
-			<Suspense fallback={<span>Loading...</span>}>
+			<Suspense
+				fallback={
+					<div
+						role="status"
+						aria-live="polite"
+						className="py-8 text-center text-sm text-muted-foreground"
+					>
+						Loading...
+					</div>
+				}
+			>
 				<Results
 					isAdmin={isAdmin}
 					onEdit={(item) => setEditTarget(item)}
@@ -97,28 +115,32 @@ function RouteComponent() {
 				/>
 			</Suspense>
 
-			{isAdmin && (
-				<>
+			{isAdmin && (createOpen || editTarget !== null) && (
+				<Suspense fallback={null}>
 					<ChangeLogFormDialog
-						open={createOpen || editTarget !== null}
+						open
 						entry={editTarget}
 						onClose={() => {
 							setCreateOpen(false);
 							setEditTarget(null);
 						}}
 					/>
+				</Suspense>
+			)}
+
+			{isAdmin && deleteTarget !== null && (
+				<Suspense fallback={null}>
 					<DeleteChangeLogDialog
 						entry={deleteTarget}
 						onClose={() => setDeleteTarget(null)}
 					/>
-				</>
+				</Suspense>
 			)}
 		</PageShell>
 	);
 }
 
 function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
-	const router = useRouter();
 	const { search, searchType, action } = Route.useSearch({
 		select: ({ search, searchType, action }) => ({
 			search,
@@ -127,106 +149,89 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 		}),
 	});
 
-	const inputRef = useRef<HTMLInputElement>(null);
-
-	const queueSearchPreload = useAsyncDebouncer(
-		(searchValue: string) =>
-			router.preloadRoute({
-				to: "/changelog",
-				search: {
-					search: searchValue || undefined,
-					searchType,
-					action,
-				},
-			}),
-		{ wait: 350, key: "HandleChangeLogSearchChange" },
-	);
-
-	const handleValueChange = async (
-		searchValue: string | undefined,
-		currentType: ChangeLogSearchType,
-		currentAction: ChangeLogActionFilter,
-	) => {
-		await queueSearchPreload.flush();
-		router.navigate({
-			to: "/changelog",
-			search: {
-				search: searchValue || undefined,
-				searchType: currentType,
-				action: currentAction,
-				cursor: undefined,
-			},
-		});
-	};
-
-	const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
-		e.preventDefault();
-		await handleValueChange(inputRef.current?.value, searchType, action);
-	};
+	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
+		to: "/changelog",
+		debouncerKey: "HandleChangeLogSearchChange",
+		buildPreloadSearch: (searchValue) => ({
+			search: searchValue || undefined,
+			searchType,
+			action,
+		}),
+		buildNavigateSearch: (searchValue) => ({
+			search: searchValue || undefined,
+			searchType,
+			action,
+			cursor: undefined,
+		}),
+	});
 
 	return (
-		<search className="sticky top-18 z-50 bg-background pt-1">
-			<form
-				onSubmit={handleSubmit}
-				className={cn(
-					"grid items-center gap-1",
-					isAdmin
-						? "grid-cols-[1fr_1fr_auto] sm:grid-cols-[7rem_1fr_7rem_auto]"
-						: "grid-cols-2 sm:grid-cols-[7rem_1fr_7rem]",
-				)}
-			>
-				<FilterSelect<ChangeLogSearchType>
-					name="searchType"
-					items={CHANGE_LOG_SEARCH_TYPE_ITEMS}
-					value={searchType}
-					ariaLabel="Search type"
-					placeholder="Query"
-					triggerClassName="order-1"
-					onValueChange={(value) => {
-						handleValueChange(inputRef.current?.value, value, action);
-					}}
-				/>
+		<SearchBar
+			onSubmit={handleSubmit}
+			className={cn(
+				"items-center gap-1",
+				isAdmin
+					? "grid-cols-[1fr_1fr_auto] sm:grid-cols-[7rem_1fr_7rem_auto]"
+					: "grid-cols-2 sm:grid-cols-[7rem_1fr_7rem]",
+			)}
+		>
+			<FilterSelect<ChangeLogSearchType>
+				name="searchType"
+				items={CHANGE_LOG_SEARCH_TYPE_ITEMS}
+				value={searchType}
+				ariaLabel="Search type"
+				placeholder="Query"
+				triggerClassName="order-1"
+				onValueChange={(value) => {
+					navigateWithSearch(inputRef.current?.value, {
+						search: inputRef.current?.value || undefined,
+						searchType: value,
+						action,
+						cursor: undefined,
+					});
+				}}
+			/>
 
-				<SearchInput
-					id="changelog-search-input"
-					label="Search changelog entries"
-					inputRef={inputRef}
-					placeholder="Search changelog..."
-					defaultValue={search}
-					className="order-last col-span-full sm:order-2 sm:col-span-1"
-					onChange={(value) => queueSearchPreload.maybeExecute(value)}
-				/>
+			<SearchInput
+				id="changelog-search-input"
+				label="Search changelog entries"
+				inputRef={inputRef}
+				placeholder="Search changelog..."
+				defaultValue={search}
+				className="order-last col-span-full sm:order-2 sm:col-span-1"
+				onChange={(value) => queueSearchPreload.maybeExecute(value)}
+			/>
 
-				<FilterSelect<ChangeLogActionFilter>
-					name="action"
-					items={CHANGE_LOG_ACTION_ITEMS}
-					value={action}
-					ariaLabel="Action filter"
-					placeholder="Action"
-					triggerClassName="order-2 sm:order-3"
-					onValueChange={(value) => {
-						handleValueChange(inputRef.current?.value, searchType, value);
-					}}
-				/>
+			<FilterSelect<ChangeLogActionFilter>
+				name="action"
+				items={CHANGE_LOG_ACTION_ITEMS}
+				value={action}
+				ariaLabel="Action filter"
+				placeholder="Action"
+				triggerClassName="order-2 sm:order-3"
+				onValueChange={(value) => {
+					navigateWithSearch(inputRef.current?.value, {
+						search: inputRef.current?.value || undefined,
+						searchType,
+						action: value,
+						cursor: undefined,
+					});
+				}}
+			/>
 
-				{isAdmin && (
-					<Button
-						type="button"
-						size="icon"
-						aria-label="Add changelog entry"
-						title="Add changelog entry"
-						className="order-3 sm:order-4"
-						onClick={onOpenCreate}
-					>
-						<LucidePlus aria-hidden="true" />
-					</Button>
-				)}
-
-				<button type="submit" className="sr-only">
-					Search
-				</button>
-			</form>
-		</search>
+			{isAdmin && (
+				<Button
+					type="button"
+					size="icon"
+					aria-label="Add changelog entry"
+					title="Add changelog entry"
+					className="order-3 sm:order-4"
+					onClick={onOpenCreate}
+				>
+					<LucidePlus aria-hidden="true" />
+				</Button>
+			)}
+		</SearchBar>
 	);
 }
 
@@ -335,7 +340,6 @@ function ChangeLogCard({
 				<div className="flex shrink-0 items-center gap-1.5">
 					{isDiscordMessageId(item.collectionMessageId) && (
 						<Button
-							type="button"
 							size="sm"
 							variant="link"
 							nativeButton={false}
@@ -353,46 +357,35 @@ function ChangeLogCard({
 							#collections
 						</Button>
 					)}
-					{isDiscordMessageId(item.messageId) && (
-						<Button
-							type="button"
-							size="sm"
-							variant="link"
-							nativeButton={false}
-							render={
-								<a
-									href={buildDiscordMessageLink("changelog", item.messageId)}
-									target="_blank"
-									rel="noopener noreferrer"
-								/>
+					{isAdmin ? (
+						<AdminCardActions
+							discordUrl={
+								isDiscordMessageId(item.messageId)
+									? buildDiscordMessageLink("changelog", item.messageId)
+									: undefined
 							}
-						>
-							Discord
-						</Button>
-					)}
-					{isAdmin && (
-						<>
+							onEdit={onEdit}
+							editLabel={`Edit changelog entry ${item.id}`}
+							onDelete={onDelete}
+							deleteLabel={`Delete changelog entry ${item.id}`}
+						/>
+					) : (
+						isDiscordMessageId(item.messageId) && (
 							<Button
-								type="button"
-								size="icon-sm"
-								variant="outline"
-								aria-label={`Edit changelog entry ${item.id}`}
-								title="Edit changelog entry"
-								onClick={onEdit}
+								size="sm"
+								variant="link"
+								nativeButton={false}
+								render={
+									<a
+										href={buildDiscordMessageLink("changelog", item.messageId)}
+										target="_blank"
+										rel="noopener noreferrer"
+									/>
+								}
 							>
-								<LucidePencil aria-hidden="true" />
+								Discord
 							</Button>
-							<Button
-								type="button"
-								size="icon-sm"
-								variant="destructive"
-								aria-label={`Delete changelog entry ${item.id}`}
-								title="Delete changelog entry"
-								onClick={onDelete}
-							>
-								<LucideTrash2 aria-hidden="true" />
-							</Button>
-						</>
+						)
 					)}
 				</div>
 			</div>

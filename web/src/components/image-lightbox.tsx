@@ -1,7 +1,9 @@
 import { LucideChevronLeft, LucideChevronRight, LucideLoader2, LucideX } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef } from "react";
 
 import { Button } from "@/components/button";
+
+import { useCachedImageLoad } from "@/hooks/use-cached-image";
 
 type ImageLightboxProps = {
 	title: string;
@@ -22,19 +24,24 @@ export function ImageLightbox({
 }: ImageLightboxProps) {
 	const titleId = useId();
 	const dialogRef = useRef<HTMLDialogElement>(null);
-	const imgRef = useRef<HTMLImageElement>(null);
-	const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
 
 	const total = images.length;
 	const safeIndex = total > 0 ? ((index % total) + total) % total : 0;
 	const currentImage = total > 0 ? images[safeIndex] : undefined;
-	const isLoading = Boolean(open && currentImage && loadedSrc !== currentImage);
+	const { imgRef, isLoaded, handleLoadOrError } = useCachedImageLoad(open ? currentImage : null);
+	const isLoading = Boolean(open && currentImage && !isLoaded);
 
 	useEffect(() => {
-		if (open && currentImage && imgRef.current?.complete && imgRef.current.naturalWidth > 0) {
-			setLoadedSrc(currentImage);
+		if (!open || total <= 1) return;
+		const prevSrc = images[(safeIndex - 1 + total) % total];
+		const nextSrc = images[(safeIndex + 1) % total];
+		for (const src of [prevSrc, nextSrc]) {
+			if (src && src !== currentImage) {
+				const preloader = new Image();
+				preloader.src = src;
+			}
 		}
-	}, [open, currentImage]);
+	}, [open, total, safeIndex, images, currentImage]);
 
 	useEffect(() => {
 		const dialog = dialogRef.current;
@@ -112,12 +119,15 @@ export function ImageLightbox({
 			{open && currentImage && (
 				<>
 					<header className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
-						<h1 id={titleId} className="min-w-0 flex-1 truncate text-sm font-medium">
+						<h2 id={titleId} className="min-w-0 flex-1 truncate text-sm font-medium">
 							{title}
-						</h1>
+						</h2>
 						<div className="flex shrink-0 items-center gap-2">
 							{total > 1 && (
-								<span className="text-xs text-muted-foreground tabular-nums">
+								<span
+									aria-live="polite"
+									className="text-xs text-muted-foreground tabular-nums"
+								>
 									{safeIndex + 1} / {total}
 								</span>
 							)}
@@ -129,7 +139,7 @@ export function ImageLightbox({
 								aria-label="Close"
 								onClick={() => dialogRef.current?.close()}
 							>
-								<LucideX />
+								<LucideX aria-hidden="true" />
 							</Button>
 						</div>
 					</header>
@@ -144,7 +154,7 @@ export function ImageLightbox({
 								onClick={() => handleStep(-1)}
 								className="absolute left-2 z-10 opacity-85 hover:opacity-100"
 							>
-								<LucideChevronLeft />
+								<LucideChevronLeft aria-hidden="true" />
 							</Button>
 						)}
 
@@ -164,8 +174,10 @@ export function ImageLightbox({
 							alt={
 								total > 1 ? `${title} (image ${safeIndex + 1} of ${total})` : title
 							}
-							onLoad={() => setLoadedSrc(currentImage)}
-							onError={() => setLoadedSrc(currentImage)}
+							decoding="async"
+							fetchPriority="high"
+							onLoad={handleLoadOrError}
+							onError={handleLoadOrError}
 							className={`max-h-[75dvh] max-w-full object-contain transition-opacity duration-150 ${
 								isLoading ? "opacity-0" : "opacity-100"
 							}`}
@@ -180,7 +192,7 @@ export function ImageLightbox({
 								onClick={() => handleStep(1)}
 								className="absolute right-2 z-10 opacity-85 hover:opacity-100"
 							>
-								<LucideChevronRight />
+								<LucideChevronRight aria-hidden="true" />
 							</Button>
 						)}
 					</div>
@@ -189,7 +201,7 @@ export function ImageLightbox({
 						<div className="flex gap-1.5 overflow-x-auto border-t border-border bg-background/60 p-2">
 							{images.map((url, idx) => (
 								<button
-									key={url}
+									key={`${url}-${idx}`}
 									type="button"
 									aria-label={`View image ${idx + 1} of ${total}`}
 									aria-current={idx === safeIndex ? "true" : undefined}

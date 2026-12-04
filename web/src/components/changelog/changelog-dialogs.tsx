@@ -24,20 +24,16 @@ import {
 
 import { useAppForm } from "@/integrations/form";
 import { fromDateTimeLocalValue, toDateTimeLocalValue } from "@/utils/date";
+import { splitLines } from "@/utils/form-validators";
 import { CHANGE_LOG_ACTION_VALUE_ITEMS } from "@/utils/grammar";
 import { isManualMessageId } from "@/utils/links";
 
 import type { ChangeLogAction } from "@/types/change-log";
 import type * as z from "zod/mini";
 
-type ChangeLogItem = FetchChangeLogShape["entries"][number];
+import { useConfirmActionMutation } from "@/hooks/use-confirm-action-mutation";
 
-function splitLines(text: string): string[] {
-	return text
-		.split(/\r?\n/)
-		.map((line) => line.trim())
-		.filter((line) => line.length > 0);
-}
+type ChangeLogItem = FetchChangeLogShape["entries"][number];
 
 export function ChangeLogFormDialog({
 	open,
@@ -322,21 +318,12 @@ export function DeleteChangeLogDialog({
 	entry: ChangeLogItem | null;
 	onClose: () => void;
 }) {
-	const queryClient = useQueryClient();
-
-	const deleteMutation = useMutation({
+	const deleteMutation = useConfirmActionMutation({
 		mutationFn: async (id: number) => deleteChangeLogEntry({ data: { id } }),
-		onSuccess: async () => {
-			await queryClient.invalidateQueries({ queryKey: ["changeLogEntries"] });
-			toast.add({ type: "success", title: "Deleted changelog entry" });
-			onClose();
-		},
-		onError: (err) => {
-			toast.add({
-				type: "error",
-				title: err instanceof Error ? err.message : "Failed to delete changelog entry.",
-			});
-		},
+		invalidateKeys: [["changeLogEntries"]],
+		successMessage: "Deleted changelog entry",
+		errorMessage: "Failed to delete changelog entry.",
+		onClose,
 	});
 
 	return (

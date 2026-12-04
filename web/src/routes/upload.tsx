@@ -17,7 +17,7 @@ export const Route = createFileRoute("/upload")({
 		format: search.format,
 	}),
 	loader: ({ context, deps }) => loadSharingRoute("upload", context, deps),
-	beforeLoad: () => requireSession(),
+	beforeLoad: requireSession,
 	component: RouteComponent,
 });
 

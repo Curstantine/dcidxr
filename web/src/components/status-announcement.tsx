@@ -94,7 +94,7 @@ export function StatusAnnouncementTrigger() {
 				<LucideMegaphone className="size-3.5" aria-hidden="true" />
 			</Button>
 
-			<StatusAnnouncementDialog open={open} onClose={() => setOpen(false)} />
+			{open && <StatusAnnouncementDialog open={open} onClose={() => setOpen(false)} />}
 		</>
 	);
 }
@@ -104,30 +104,56 @@ type FieldErrors = Partial<
 >;
 
 function StatusAnnouncementDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-	const queryClient = useQueryClient();
 	const { data: current } = useQuery(statusAnnouncementQueryOptions());
+
+	return (
+		<Dialog
+			open={open}
+			onOpenChange={(nextOpen) => {
+				if (!nextOpen) onClose();
+			}}
+		>
+			<DialogContent className="sm:max-w-md">
+				<DialogHeader>
+					<DialogTitle>Status announcement</DialogTitle>
+					<DialogDescription>
+						Display a site-wide banner on main pages and the login screen. Leave empty
+						or clear to hide.
+					</DialogDescription>
+				</DialogHeader>
+
+				<StatusAnnouncementFormInner
+					key={`${current?.message ?? ""}:${current?.severity ?? "info"}`}
+					current={current ?? null}
+					onClose={onClose}
+				/>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function StatusAnnouncementFormInner({
+	current,
+	onClose,
+}: {
+	current: { message: string; severity: StatusAnnouncementSeverity } | null;
+	onClose: () => void;
+}) {
+	const queryClient = useQueryClient();
 	const severityId = useId();
 	const messageId = useId();
 
-	const [message, setMessage] = useState("");
-	const [severity, setSeverity] = useState<StatusAnnouncementSeverity>("info");
+	const [message, setMessage] = useState(current?.message ?? "");
+	const [severity, setSeverity] = useState<StatusAnnouncementSeverity>(
+		current?.severity ?? "info",
+	);
 	const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-	const [prevOpen, setPrevOpen] = useState(false);
-
-	if (open !== prevOpen) {
-		setPrevOpen(open);
-		if (open) {
-			setMessage(current?.message ?? "");
-			setSeverity(current?.severity ?? "info");
-			setFieldErrors({});
-		}
-	}
 
 	const mutation = useMutation({
 		mutationFn: async (input: z.infer<typeof setStatusAnnouncementInput>) =>
 			setStatusAnnouncement({ data: input }),
-		onSuccess: async (saved) => {
-			await queryClient.invalidateQueries({ queryKey: ["statusAnnouncement"] });
+		onSuccess: (saved) => {
+			queryClient.setQueryData(["statusAnnouncement"], saved);
 			toast.add({
 				type: "success",
 				title: saved ? "Updated status announcement" : "Cleared status announcement",
@@ -157,92 +183,71 @@ function StatusAnnouncementDialog({ open, onClose }: { open: boolean; onClose: (
 	};
 
 	return (
-		<Dialog
-			open={open}
-			onOpenChange={(nextOpen) => {
-				if (!nextOpen) onClose();
-			}}
-		>
-			<DialogContent className="sm:max-w-md">
-				<DialogHeader>
-					<DialogTitle>Status announcement</DialogTitle>
-					<DialogDescription>
-						Display a site-wide banner on main pages and the login screen. Leave empty
-						or clear to hide.
-					</DialogDescription>
-				</DialogHeader>
-
-				<Form
-					errors={fieldErrors}
-					onFormSubmit={handleSubmit}
-					className="flex flex-col gap-3"
+		<Form errors={fieldErrors} onFormSubmit={handleSubmit} className="flex flex-col gap-3">
+			<Field name="severity">
+				<FieldLabel htmlFor={severityId}>Severity</FieldLabel>
+				<Select<StatusAnnouncementSeverity>
+					name="severity"
+					items={STATUS_ANNOUNCEMENT_SEVERITY_ITEMS}
+					value={severity}
+					onValueChange={(value) => {
+						if (value !== null) setSeverity(value);
+					}}
 				>
-					<Field name="severity">
-						<FieldLabel htmlFor={severityId}>Severity</FieldLabel>
-						<Select<StatusAnnouncementSeverity>
-							name="severity"
-							items={STATUS_ANNOUNCEMENT_SEVERITY_ITEMS}
-							value={severity}
-							onValueChange={(value) => {
-								if (value !== null) setSeverity(value);
-							}}
-						>
-							<SelectTrigger id={severityId} className="w-full">
-								<SelectValue placeholder="Select severity" />
-							</SelectTrigger>
-							<SelectContent alignItemWithTrigger={false}>
-								<SelectGroup>
-									{STATUS_ANNOUNCEMENT_SEVERITY_ITEMS.map((item) => (
-										<SelectItem key={item.value} value={item.value}>
-											{item.label}
-										</SelectItem>
-									))}
-								</SelectGroup>
-							</SelectContent>
-						</Select>
-						<FieldError />
-					</Field>
+					<SelectTrigger id={severityId} className="w-full">
+						<SelectValue placeholder="Select severity" />
+					</SelectTrigger>
+					<SelectContent alignItemWithTrigger={false}>
+						<SelectGroup>
+							{STATUS_ANNOUNCEMENT_SEVERITY_ITEMS.map((item) => (
+								<SelectItem key={item.value} value={item.value}>
+									{item.label}
+								</SelectItem>
+							))}
+						</SelectGroup>
+					</SelectContent>
+				</Select>
+				<FieldError />
+			</Field>
 
-					<Field name="message">
-						<FieldLabel htmlFor={messageId}>Message</FieldLabel>
-						<Textarea
-							id={messageId}
-							name="message"
-							value={message}
-							onChange={(e) => setMessage(e.target.value)}
-							placeholder="e.g. Scheduled maintenance at 02:00 UTC."
-							maxLength={500}
-							rows={3}
-						/>
-						<FieldError />
-					</Field>
+			<Field name="message">
+				<FieldLabel htmlFor={messageId}>Message</FieldLabel>
+				<Textarea
+					id={messageId}
+					name="message"
+					value={message}
+					onChange={(e) => setMessage(e.target.value)}
+					placeholder="e.g. Scheduled maintenance at 02:00 UTC."
+					maxLength={500}
+					rows={3}
+				/>
+				<FieldError />
+			</Field>
 
-					<DialogFooter>
-						{current && (
-							<Button
-								type="button"
-								variant="destructive"
-								disabled={mutation.isPending}
-								onClick={handleClear}
-							>
-								Clear
-							</Button>
-						)}
-						<div className="flex-1" />
-						<Button
-							type="button"
-							variant="outline"
-							disabled={mutation.isPending}
-							onClick={onClose}
-						>
-							Cancel
-						</Button>
-						<Button type="submit" disabled={mutation.isPending}>
-							{mutation.isPending ? "Saving..." : "Save"}
-						</Button>
-					</DialogFooter>
-				</Form>
-			</DialogContent>
-		</Dialog>
+			<DialogFooter>
+				{current && (
+					<Button
+						type="button"
+						variant="destructive"
+						disabled={mutation.isPending}
+						onClick={handleClear}
+					>
+						Clear
+					</Button>
+				)}
+				<div className="flex-1" />
+				<Button
+					type="button"
+					variant="outline"
+					disabled={mutation.isPending}
+					onClick={onClose}
+				>
+					Cancel
+				</Button>
+				<Button type="submit" disabled={mutation.isPending}>
+					{mutation.isPending ? "Saving..." : "Save"}
+				</Button>
+			</DialogFooter>
+		</Form>
 	);
 }

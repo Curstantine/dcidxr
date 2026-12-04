@@ -1,9 +1,8 @@
 import { LucideSearch } from "lucide-react";
+import { type ChangeEvent, type RefObject, useEffect } from "react";
 
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group";
 import { Kbd } from "@/components/kbd";
-
-import type { ChangeEvent, RefObject } from "react";
 
 import { useSearchShortcut } from "@/hooks/use-search-shortcut";
 
@@ -27,6 +26,14 @@ export function SearchInput({
 	className,
 }: SearchInputProps) {
 	useSearchShortcut(inputRef);
+
+	useEffect(() => {
+		const el = inputRef.current;
+		const nextValue = defaultValue ?? "";
+		if (el && el.value !== nextValue) {
+			el.value = nextValue;
+		}
+	}, [defaultValue, inputRef]);
 
 	return (
 		<>

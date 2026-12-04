@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { LucideCircleHelp, LucideLogOut, LucideMenu } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -41,11 +42,12 @@ const BASE_NAV_ITEMS: readonly NavItem[] = [
 
 export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 	const router = useRouter();
+	const queryClient = useQueryClient();
 	const menuId = useId();
 	const headerRef = useRef<HTMLElement>(null);
 	const navRef = useRef<HTMLElement>(null);
 	const menuRef = useRef<HTMLUListElement>(null);
-	const [isWide, setIsWide] = useState(true);
+	const [isWide, setIsWide] = useState(false);
 	const [fallbackOpen, setFallbackOpen] = useState(false);
 
 	useEffect(() => {
@@ -56,7 +58,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 
 		const supportsPopover = Object.hasOwn(HTMLElement.prototype, "popover");
 		let lastCollapsedWidth = 0;
-		let currentlyWide = true;
+		let currentlyWide = false;
 		let rafId = 0;
 
 		const syncLayout = (forceMeasure: boolean) => {
@@ -172,10 +174,11 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 						aria-label="Logout"
 						onClick={async () => {
 							await authClient.signOut();
+							queryClient.removeQueries({ queryKey: ["session"] });
 							router.navigate({ to: "/auth/login" });
 						}}
 					>
-						<LucideLogOut className="size-3.5" />
+						<LucideLogOut className="size-3.5" aria-hidden="true" />
 					</Button>
 				</div>
 			</div>
@@ -200,10 +203,9 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 				<ul
 					id={menuId}
 					ref={menuRef}
-					className={cn(
-						"fixed inset-auto start-2 mt-1 [block-size:fit-content] [inline-size:min(80dvw,14rem)] [inset-block-start:4.5rem] [max-block-size:calc(100dvh-4rem)] [max-inline-size:calc(100dvw-1rem)] overflow-auto border border-border bg-popover p-1.5 text-popover-foreground shadow-[0_8px_24px_oklch(0_0_0/20%)] supports-[anchor-name:--a]:[inset-block-start:anchor(--menu-button_bottom)] group-[.is-wide]/header:static group-[.is-wide]/header:m-0 group-[.is-wide]/header:flex group-[.is-wide]/header:[block-size:auto] group-[.is-wide]/header:[inline-size:auto] group-[.is-wide]/header:[max-block-size:none] group-[.is-wide]/header:[max-inline-size:none] group-[.is-wide]/header:items-center group-[.is-wide]/header:gap-1 group-[.is-wide]/header:overflow-visible group-[.is-wide]/header:border-0 group-[.is-wide]/header:bg-transparent group-[.is-wide]/header:p-0 group-[.is-wide]/header:text-inherit group-[.is-wide]/header:shadow-none group-[.is-wide]/header:backdrop:hidden",
-						!isWide && fallbackOpen && ":popover-open",
-					)}
+					popover="auto"
+					data-fallback-open={!isWide && fallbackOpen ? "true" : undefined}
+					className="fixed inset-auto start-2 [inset-block-start:4.5rem] mt-1 overflow-auto border border-border bg-popover p-1.5 text-popover-foreground shadow-[0_8px_24px_oklch(0_0_0/20%)] [block-size:fit-content] [inline-size:min(80dvw,14rem)] [max-block-size:calc(100dvh-4rem)] [max-inline-size:calc(100dvw-1rem)] group-[.is-wide]/header:static group-[.is-wide]/header:m-0 group-[.is-wide]/header:flex group-[.is-wide]/header:items-center group-[.is-wide]/header:gap-1 group-[.is-wide]/header:overflow-visible group-[.is-wide]/header:border-0 group-[.is-wide]/header:bg-transparent group-[.is-wide]/header:p-0 group-[.is-wide]/header:text-inherit group-[.is-wide]/header:shadow-none group-[.is-wide]/header:[block-size:auto] group-[.is-wide]/header:[inline-size:auto] group-[.is-wide]/header:[max-block-size:none] group-[.is-wide]/header:[max-inline-size:none] group-[.is-wide]/header:backdrop:hidden group-[:not(.is-wide)]/header:data-[fallback-open=true]:block supports-[anchor-name:--a]:[inset-block-start:anchor(--menu-button_bottom)] group-[:not(.is-wide)]/header:[&:not([popover])]:hidden"
 				>
 					{items.map((item) => (
 						<li key={item.key} className="shrink-0 whitespace-nowrap">

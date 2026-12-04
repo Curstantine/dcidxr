@@ -1,0 +1,124 @@
+import { LucideChevronLeft, LucideChevronRight, LucideImagePlus, LucideX } from "lucide-react";
+
+import { Button } from "@/components/button";
+import { FieldLegend, FieldSet } from "@/components/field";
+
+export type ImageDraftItem =
+	| { id: string; kind: "existing"; key: string; url: string }
+	| { id: string; kind: "pending"; file: File; previewUrl: string };
+
+export const MAX_SHARING_IMAGES = 10;
+
+export function SharingCoverManager({
+	fileInputId,
+	images,
+	disabled,
+	onFilesSelected,
+	onMoveImage,
+	onRemoveImage,
+}: {
+	fileInputId: string;
+	images: ImageDraftItem[];
+	disabled: boolean;
+	onFilesSelected: (files: FileList | null) => void;
+	onMoveImage: (index: number, direction: -1 | 1) => void;
+	onRemoveImage: (index: number) => void;
+}) {
+	const isLimitReached = images.length >= MAX_SHARING_IMAGES || disabled;
+
+	return (
+		<FieldSet className="gap-2 rounded-md border border-border p-3">
+			<div className="flex items-center justify-between gap-2">
+				<FieldLegend variant="label" className="mb-0">
+					Cover images ({images.length}/{MAX_SHARING_IMAGES})
+				</FieldLegend>
+				<div className="relative">
+					<input
+						id={fileInputId}
+						type="file"
+						accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+						multiple
+						disabled={isLimitReached}
+						onChange={(e) => {
+							onFilesSelected(e.target.files);
+							e.target.value = "";
+						}}
+						className="peer sr-only"
+					/>
+					<label
+						htmlFor={fileInputId}
+						className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border px-2 text-xs font-medium transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-disabled:pointer-events-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50 hover:bg-input/50"
+					>
+						<LucideImagePlus className="size-3" aria-hidden="true" />
+						Upload images
+					</label>
+				</div>
+			</div>
+
+			<p className="text-xs/relaxed font-normal text-muted-foreground">
+				JPEG, PNG, WebP, GIF, or AVIF up to 10 MB each.
+			</p>
+
+			{images.length > 0 && (
+				<div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+					{images.map((img, idx) => {
+						const src = img.kind === "existing" ? img.url : img.previewUrl;
+						return (
+							<div
+								key={img.id}
+								className="relative flex flex-col gap-1 rounded border border-border bg-muted/20 p-1"
+							>
+								<div className="aspect-square w-full overflow-hidden bg-muted">
+									<img
+										src={src}
+										alt={`Cover ${idx + 1}`}
+										loading="lazy"
+										decoding="async"
+										className="size-full object-cover"
+									/>
+								</div>
+								<div className="flex items-center justify-between gap-0.5">
+									<div className="flex items-center gap-0.5">
+										<Button
+											type="button"
+											size="icon-xs"
+											variant="ghost"
+											disabled={idx === 0}
+											aria-label={`Move cover ${idx + 1} left`}
+											title="Move left"
+											onClick={() => onMoveImage(idx, -1)}
+										>
+											<LucideChevronLeft aria-hidden="true" />
+										</Button>
+										<Button
+											type="button"
+											size="icon-xs"
+											variant="ghost"
+											disabled={idx === images.length - 1}
+											aria-label={`Move cover ${idx + 1} right`}
+											title="Move right"
+											onClick={() => onMoveImage(idx, 1)}
+										>
+											<LucideChevronRight aria-hidden="true" />
+										</Button>
+									</div>
+									<Button
+										type="button"
+										size="icon-xs"
+										variant="ghost"
+										aria-label={`Remove cover ${idx + 1}`}
+										title="Remove"
+										className="text-destructive hover:text-destructive"
+										onClick={() => onRemoveImage(idx)}
+									>
+										<LucideX aria-hidden="true" />
+									</Button>
+								</div>
+							</div>
+						);
+					})}
+				</div>
+			)}
+		</FieldSet>
+	);
+}

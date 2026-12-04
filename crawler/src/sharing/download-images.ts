@@ -5,8 +5,8 @@ import { wait } from "@jabascript/core";
 import bmp from "@vingle/bmp-js";
 import sharp, { type Raw } from "sharp";
 
-import { readJsonFile, resolvePath, writeJsonFile } from "../utils/files.ts";
-import { formatError } from "../utils/index.ts";
+import { readJsonFile, readOptionalJsonFile, resolvePath, writeJsonFile } from "../utils/files.ts";
+import { formatError, parsePositiveIntEnv, withRetry } from "../utils/index.ts";
 import { buildImageR2Key } from "../utils/r2.ts";
 import type {
 	ShareChannel,
@@ -26,19 +26,14 @@ const SHARP_LIMIT_INPUT_PIXELS = 100_000_000;
 
 class HttpDownloadError extends Error {
 	status: number;
+	retryAfterMs?: number;
 
-	constructor(status: number, message: string) {
+	constructor(status: number, message: string, retryAfterMs?: number) {
 		super(message);
 		this.name = "HttpDownloadError";
 		this.status = status;
+		this.retryAfterMs = retryAfterMs;
 	}
-}
-
-function getConcurrency(): number {
-	const raw = process.env.IMAGE_DOWNLOAD_CONCURRENCY?.trim();
-	if (!raw) return DEFAULT_CONCURRENCY;
-	const parsed = Number.parseInt(raw, 10);
-	return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_CONCURRENCY;
 }
 
 function parseRetryAfterMs(headerValue: string | null): number {
@@ -56,12 +51,6 @@ function parseRetryAfterMs(headerValue: string | null): number {
 	}
 
 	return 2_000;
-}
-
-function getBackoffMs(attempt: number): number {
-	const base = 750 * 2 ** (attempt - 1);
-	const jitter = Math.floor(Math.random() * 250);
-	return Math.min(10_000, base + jitter);
 }
 
 function formatMB(bytes: number): string {
@@ -128,13 +117,17 @@ export async function optimizeImageBuffer(rawBuffer: Buffer): Promise<Buffer> {
 		return rawBuffer;
 	}
 
-	const encodeWebp = (animated: boolean, quality: number): Promise<Buffer> => {
+	const createBasePipeline = (animated: boolean) => {
 		let pipeline = rawInput
 			? sharp(inputBuffer, { raw: rawInput })
 			: sharp(inputBuffer, {
 					animated,
 					limitInputPixels: SHARP_LIMIT_INPUT_PIXELS,
-				}).rotate();
+				});
+
+		if (!rawInput && needsRotate) {
+			pipeline = pipeline.rotate();
+		}
 
 		if (needsResize) {
 			pipeline = pipeline.resize({
@@ -145,26 +138,25 @@ export async function optimizeImageBuffer(rawBuffer: Buffer): Promise<Buffer> {
 			});
 		}
 
-		return pipeline.webp({ quality, effort: 4 }).toBuffer();
+		return pipeline;
 	};
 
-	let output = await encodeWebp(isAnimated, 82);
+	const basePipeline = createBasePipeline(isAnimated);
+	let output = await basePipeline.clone().webp({ quality: 82, effort: 4 }).toBuffer();
 	if (output.byteLength > MAX_SIZE_BYTES) {
-		output = await encodeWebp(isAnimated, 72);
+		output = await basePipeline.clone().webp({ quality: 72, effort: 4 }).toBuffer();
 	}
 
 	if (isAnimated && output.byteLength > MAX_ANIMATED_SIZE_BYTES) {
-		output = await encodeWebp(false, 75);
+		output = await createBasePipeline(false).webp({ quality: 75, effort: 4 }).toBuffer();
 	}
 
 	return output;
 }
 
 async function downloadAttachmentBuffer(url: string): Promise<Buffer> {
-	let lastError: unknown;
-
-	for (let attempt = 1; attempt <= MAX_DOWNLOAD_ATTEMPTS; attempt += 1) {
-		try {
+	return await withRetry(
+		async () => {
 			const response = await fetch(url, {
 				signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
 			});
@@ -173,63 +165,48 @@ async function downloadAttachmentBuffer(url: string): Promise<Buffer> {
 				return Buffer.from(await response.arrayBuffer());
 			}
 
-			if (response.status === 429) {
-				if (attempt < MAX_DOWNLOAD_ATTEMPTS) {
-					const delayMs = parseRetryAfterMs(response.headers.get("retry-after"));
-					await wait(delayMs);
-					continue;
-				}
-				throw new HttpDownloadError(429, "HTTP 429 Too Many Requests");
-			}
+			const retryAfterHeader = response.headers.get("retry-after");
+			await response.body?.cancel();
 
-			if (response.status >= 500) {
-				const err = new HttpDownloadError(
-					response.status,
-					`HTTP ${response.status} ${response.statusText}`,
+			if (response.status === 429) {
+				throw new HttpDownloadError(
+					429,
+					"HTTP 429 Too Many Requests",
+					parseRetryAfterMs(retryAfterHeader),
 				);
-				if (attempt < MAX_DOWNLOAD_ATTEMPTS) {
-					lastError = err;
-					await wait(getBackoffMs(attempt));
-					continue;
-				}
-				throw err;
 			}
 
 			throw new HttpDownloadError(
 				response.status,
 				`HTTP ${response.status} ${response.statusText}`,
 			);
-		} catch (error: unknown) {
-			if (error instanceof HttpDownloadError && error.status < 500 && error.status !== 429) {
-				throw error;
-			}
-			lastError = error;
-			if (attempt < MAX_DOWNLOAD_ATTEMPTS) {
-				await wait(getBackoffMs(attempt));
-			}
-		}
-	}
-
-	throw lastError instanceof Error ? lastError : new Error(formatError(lastError));
+		},
+		{
+			maxAttempts: MAX_DOWNLOAD_ATTEMPTS,
+			isRetryable: (error) =>
+				!(error instanceof HttpDownloadError && error.status < 500 && error.status !== 429),
+			onRetry: async (error) => {
+				if (error instanceof HttpDownloadError && error.retryAfterMs !== undefined) {
+					await wait(error.retryAfterMs);
+				}
+			},
+		},
+	);
 }
 
 async function loadManifest(
 	manifestPath: string,
 	channel: ShareChannel,
 ): Promise<SharingImageManifestPayload> {
-	try {
-		const parsed = await readJsonFile<SharingImageManifestPayload>(manifestPath);
-		return {
-			channel,
-			images: parsed.images ?? {},
-			errors: parsed.errors ?? {},
-		};
-	} catch (error: unknown) {
-		if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
-			return { channel, images: {}, errors: {} };
-		}
-		throw error;
+	const parsed = await readOptionalJsonFile<SharingImageManifestPayload>(manifestPath);
+	if (!parsed) {
+		return { channel, images: {}, errors: {} };
 	}
+	return {
+		channel,
+		images: parsed.images ?? {},
+		errors: parsed.errors ?? {},
+	};
 }
 
 async function getExistingFileSize(filePath: string): Promise<number | null> {
@@ -250,7 +227,7 @@ export async function downloadSharingImages(
 	channel: ShareChannel,
 	inputArg?: string,
 	outputArg?: string,
-): Promise<void> {
+): Promise<string> {
 	const inputPath = resolvePath(inputArg, `dist/${channel}/transformed.json`);
 	const manifestPath = resolvePath(outputArg, `dist/${channel}/images-manifest.json`);
 	const baseDir = path.dirname(manifestPath);
@@ -277,20 +254,29 @@ export async function downloadSharingImages(
 	if (tasks.length === 0) {
 		console.log(`No ${channel} image attachments found.`);
 		await writeJsonFile(manifestPath, manifest);
-		return;
+		return manifestPath;
 	}
 
-	const concurrency = getConcurrency();
+	const concurrency = parsePositiveIntEnv("IMAGE_DOWNLOAD_CONCURRENCY", DEFAULT_CONCURRENCY);
 	let nextIndex = 0;
 	let stopRequested = false;
 	let processedCount = 0;
 	let downloadedCount = 0;
 	let skippedCount = 0;
 	let failedCount = 0;
+	let manifestDirty = false;
+	const createdDirs = new Set<string>();
 	let flushChain: Promise<void> = Promise.resolve();
 
-	const queueManifestFlush = () => {
-		flushChain = flushChain.then(() => writeJsonFile(manifestPath, manifest));
+	const queueManifestFlush = (force = false) => {
+		if (!manifestDirty && !force) return flushChain;
+		manifestDirty = false;
+		flushChain = flushChain
+			.then(() => writeJsonFile(manifestPath, manifest))
+			.catch((error: unknown) => {
+				manifestDirty = true;
+				console.warn(`Manifest flush failed: ${formatError(error)}`);
+			});
 		return flushChain;
 	};
 
@@ -330,6 +316,7 @@ export async function downloadSharingImages(
 						originalSizeBytes: task.attachment.fileSizeBytes,
 					};
 					delete manifest.errors[key];
+					manifestDirty = true;
 				}
 				skippedCount += 1;
 			} else {
@@ -337,7 +324,11 @@ export async function downloadSharingImages(
 					const rawBuffer = await downloadAttachmentBuffer(task.attachment.url);
 					const optimizedBuffer = await optimizeImageBuffer(rawBuffer);
 
-					await fs.mkdir(path.dirname(fullLocalPath), { recursive: true });
+					const dir = path.dirname(fullLocalPath);
+					if (!createdDirs.has(dir)) {
+						await fs.mkdir(dir, { recursive: true });
+						createdDirs.add(dir);
+					}
 					const tmpPath = `${fullLocalPath}.tmp`;
 					await fs.writeFile(tmpPath, optimizedBuffer);
 					await fs.rename(tmpPath, fullLocalPath);
@@ -351,6 +342,7 @@ export async function downloadSharingImages(
 						originalSizeBytes: task.attachment.fileSizeBytes || rawBuffer.byteLength,
 					};
 					delete manifest.errors[key];
+					manifestDirty = true;
 					downloadedCount += 1;
 				} catch (error: unknown) {
 					const reason = formatError(error);
@@ -363,6 +355,7 @@ export async function downloadSharingImages(
 						reason,
 						...(status !== undefined ? { status } : {}),
 					};
+					manifestDirty = true;
 					failedCount += 1;
 					console.warn(`[${key}] Failed: ${reason}`);
 				}
@@ -373,7 +366,9 @@ export async function downloadSharingImages(
 				console.log(
 					`[${processedCount}/${tasks.length}] ${channel} images (downloaded: ${downloadedCount}, skipped: ${skippedCount}, failed: ${failedCount})`,
 				);
-				await queueManifestFlush();
+				if (manifestDirty) {
+					await queueManifestFlush();
+				}
 			}
 		}
 	};
@@ -383,7 +378,7 @@ export async function downloadSharingImages(
 		await Promise.all(Array.from({ length: workerCount }, () => worker()));
 	} finally {
 		process.off("SIGINT", onSigint);
-		await queueManifestFlush();
+		await queueManifestFlush(true);
 	}
 
 	let totalDiskBytes = 0;
@@ -396,4 +391,6 @@ export async function downloadSharingImages(
 	console.log(
 		`Completed ${channel} image download: ${downloadedCount} downloaded, ${skippedCount} skipped, ${failedCount} failed (${Object.keys(manifest.images).length} total local images, ${formatMB(totalDiskBytes)} optimized vs ${formatMB(totalOriginalBytes)} original).`,
 	);
+
+	return manifestPath;
 }

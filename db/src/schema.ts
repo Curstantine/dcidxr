@@ -69,7 +69,8 @@ export const collectionCircle = pgTable(
 			.default(sql`''::tsvector`),
 	},
 	(table) => [
-		index("collection_circles_name_idx").on(table.name),
+		index("collection_circles_name_trgm_idx").using("gin", table.name.op("gin_trgm_ops")),
+		index("collection_circles_lower_name_idx").on(sql`lower(${table.name})`),
 		index("collection_circles_message_id_idx").on(table.messageId),
 		index("collection_circles_search_vector_idx").using("gin", table.searchVector),
 	],
@@ -87,8 +88,8 @@ export const collectionRelease = pgTable(
 			.references(() => collectionCircle.id, { onDelete: "cascade" }),
 	},
 	(table) => [
-		index("collection_releases_name_idx").on(table.name),
-		index("collection_releases_circle_id_idx").on(table.circleId),
+		index("collection_releases_name_trgm_idx").using("gin", table.name.op("gin_trgm_ops")),
+		index("collection_releases_circle_id_id_idx").on(table.circleId, table.id),
 	],
 );
 
@@ -106,7 +107,6 @@ export const collectionTrack = pgTable(
 	},
 	(table) => [
 		index("collection_tracks_circle_id_idx").on(table.circleId),
-		index("collection_tracks_release_id_idx").on(table.releaseId),
 		index("collection_tracks_release_id_name_idx").on(table.releaseId, table.name),
 	],
 );
@@ -128,7 +128,13 @@ export const missingDiscography = pgTable(
 	},
 	(table) => [
 		uniqueIndex("missing_discographies_message_idx").on(table.messageId, table.messageIndex),
-		index("missing_discographies_circle_name_idx").on(table.circleName),
+		index("missing_discographies_circle_name_trgm_idx").using(
+			"gin",
+			table.circleName.op("gin_trgm_ops"),
+		),
+		index("missing_discographies_unlinked_lower_name_idx")
+			.on(sql`lower(btrim(${table.circleName}))`)
+			.where(sql`${table.circleId} IS NULL`),
 		index("missing_discographies_circle_id_idx").on(table.circleId),
 		index("missing_discographies_search_vector_idx").using("gin", table.searchVector),
 	],
@@ -147,9 +153,9 @@ export const missingRelease = pgTable(
 		position: integer("position").notNull().default(0),
 	},
 	(table) => [
-		index("missing_releases_discography_id_idx").on(table.discographyId),
+		index("missing_releases_discography_position_idx").on(table.discographyId, table.position),
 		index("missing_releases_format_idx").on(table.format),
-		index("missing_releases_content_idx").on(table.content),
+		index("missing_releases_content_trgm_idx").using("gin", table.content.op("gin_trgm_ops")),
 	],
 );
 
@@ -189,10 +195,15 @@ export const sharedRelease = pgTable(
 	(table) => [
 		uniqueIndex("shared_releases_channel_message_idx").on(table.channel, table.messageId),
 		index("shared_releases_channel_posted_at_idx").on(table.channel, table.postedAt, table.id),
-		index("shared_releases_channel_format_kind_idx").on(table.channel, table.formatKind),
-		index("shared_releases_title_idx").on(table.title),
-		index("shared_releases_artist_idx").on(table.artist),
-		index("shared_releases_event_idx").on(table.event),
+		index("shared_releases_channel_format_posted_at_idx").on(
+			table.channel,
+			table.formatKind,
+			table.postedAt.desc(),
+			table.id.desc(),
+		),
+		index("shared_releases_title_trgm_idx").using("gin", table.title.op("gin_trgm_ops")),
+		index("shared_releases_artist_trgm_idx").using("gin", table.artist.op("gin_trgm_ops")),
+		index("shared_releases_event_trgm_idx").using("gin", table.event.op("gin_trgm_ops")),
 		index("shared_releases_search_vector_idx").using("gin", table.searchVector),
 	],
 );
@@ -223,8 +234,15 @@ export const changeLog = pgTable(
 	(table) => [
 		uniqueIndex("change_logs_message_idx").on(table.messageId, table.messageIndex),
 		index("change_logs_posted_at_idx").on(table.postedAt, table.id),
-		index("change_logs_action_idx").on(table.action),
-		index("change_logs_circle_name_idx").on(table.circleName),
+		index("change_logs_action_posted_at_idx").on(
+			table.action,
+			table.postedAt.desc(),
+			table.id.desc(),
+		),
+		index("change_logs_circle_name_trgm_idx").using("gin", table.circleName.op("gin_trgm_ops")),
+		index("change_logs_unlinked_lower_name_idx")
+			.on(sql`lower(btrim(${table.circleName}))`)
+			.where(sql`${table.circleId} IS NULL`),
 		index("change_logs_circle_id_idx").on(table.circleId),
 		index("change_logs_search_vector_idx").using("gin", table.searchVector),
 	],

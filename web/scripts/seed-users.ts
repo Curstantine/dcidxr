@@ -45,29 +45,34 @@ const users = split.reduce(
 
 console.log(`Found ${users.length} admin user(s) to process.`);
 
-for (const { email, password } of users) {
-	const name = email.split("@")[0];
-	const existing = await db.query.user.findFirst({
-		columns: { id: true, role: true },
-		where: { email },
-	});
+try {
+	for (const { email, password } of users) {
+		const name = email.split("@")[0];
+		const existing = await db.query.user.findFirst({
+			columns: { id: true, role: true },
+			where: { email },
+		});
 
-	if (existing) {
-		if (isAdminRole(existing.role)) {
-			console.log(`Skipping ${email} — already an admin.`);
+		if (existing) {
+			if (isAdminRole(existing.role)) {
+				console.log(`Skipping ${email} — already an admin.`);
+				continue;
+			}
+
+			await db
+				.update(schema.user)
+				.set({ role: "admin" })
+				.where(eq(schema.user.id, existing.id));
+			console.log(`Promoted existing user ${email} (id: ${existing.id}) to admin.`);
 			continue;
 		}
 
-		await db.update(schema.user).set({ role: "admin" }).where(eq(schema.user.id, existing.id));
-		console.log(`Promoted existing user ${email} (id: ${existing.id}) to admin.`);
-		continue;
+		const result = await auth.api.createUser({
+			body: { email, password, name, role: "admin" },
+		});
+
+		console.log(`Created admin user ${email} (id: ${result.user.id}).`);
 	}
-
-	const result = await auth.api.createUser({
-		body: { email, password, name, role: "admin" },
-	});
-
-	console.log(`Created admin user ${email} (id: ${result.user.id}).`);
+} finally {
+	await db.$client.end();
 }
-
-process.exit(0);
