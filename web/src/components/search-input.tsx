@@ -35,7 +35,7 @@ export function SearchInput({
 			<label htmlFor={id} className="sr-only">
 				{label}
 			</label>
-			<InputGroup className={cn("order-3 col-span-full sm:order-2 sm:col-span-1", className)}>
+			<InputGroup className={className}>
 				<InputGroupInput
 					id={id}
 					ref={inputRef}

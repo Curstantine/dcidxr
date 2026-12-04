@@ -42,6 +42,7 @@ import { buildDiscordMessageLink, isDiscordMessageId, renderTextWithLinks } from
 import type { ShareChannel, ShareFormatFilter, ShareSearchType } from "@/types/sharing";
 
 import { useShowCovers } from "@/hooks/use-show-covers";
+import { cn } from "@/utils";
 
 export function loadSharingRoute(
 	channel: ShareChannel,
@@ -243,11 +244,12 @@ function SharingForm({
 		<search className="sticky top-18 z-50 bg-background pt-1">
 			<form
 				onSubmit={handleSubmit}
-				className={
+				className={cn(
+					"grid items-center gap-1",
 					isAdmin
-						? "grid grid-cols-[1fr_8.5rem_auto] items-center gap-1 xs:grid-cols-[1fr_1fr_1fr_auto] md:grid-cols-[7rem_1fr_8.5rem_8rem_auto]"
-						: "grid grid-cols-[1fr_8.5rem] items-center gap-1 xs:grid-cols-3 md:grid-cols-[7rem_1fr_8.5rem_8rem]"
-				}
+						? "grid-cols-[1fr_1fr_1fr_auto] xs:grid-cols-[1fr_1fr_1fr_auto] md:grid-cols-[7rem_1fr_7rem_8rem_auto]"
+						: "grid-cols-[1fr_8.5rem] xs:grid-cols-3 md:grid-cols-[7rem_1fr_7rem_8rem]",
+				)}
 			>
 				<FilterSelect<ShareSearchType>
 					name="searchType"
@@ -255,6 +257,7 @@ function SharingForm({
 					value={searchType}
 					ariaLabel="Search type"
 					placeholder="Query"
+					triggerClassName="order-1"
 					onValueChange={(value) => {
 						handleValueChange(inputRef.current?.value, value, format);
 					}}
@@ -266,7 +269,10 @@ function SharingForm({
 					inputRef={inputRef}
 					placeholder={`Search ${getShareChannelTag(channel)}...`}
 					defaultValue={search}
-					className="xs:order-3 xs:col-span-full md:order-2 md:col-span-1"
+					className={cn(
+						"order-4 xs:order-last md:order-2 md:col-span-1",
+						isAdmin ? "col-span-3 xs:col-span-full" : "col-span-full",
+					)}
 					onChange={(value) => queueSearchPreload.maybeExecute(value)}
 				/>
 
@@ -276,7 +282,7 @@ function SharingForm({
 					value={format}
 					ariaLabel="Audio format"
 					placeholder="Format"
-					triggerClassName="order-1 md:order-3"
+					triggerClassName="order-2 md:order-3"
 					onValueChange={(value) => {
 						handleValueChange(inputRef.current?.value, searchType, value);
 					}}
@@ -286,15 +292,11 @@ function SharingForm({
 					variant="outline"
 					title="Show covers"
 					pressed={showCovers}
-					className={
-						isAdmin
-							? "order-2 col-span-2 xs:col-span-1"
-							: "order-2 col-span-full xs:col-span-1"
-					}
+					className="order-3 col-span-2 xs:col-span-1 md:order-4"
 					onPressedChange={onShowCoversChange}
 				>
 					<LucideImages aria-hidden="true" />
-					Show covers
+					{showCovers ? "Hide covers" : "Show covers"}
 				</Toggle>
 
 				{isAdmin && (
@@ -303,7 +305,7 @@ function SharingForm({
 						size="icon"
 						aria-label={`Add ${getShareChannelHeading(channel)} release`}
 						title="Add release"
-						className="order-3 md:order-4"
+						className="order-last xs:order-4 md:order-last"
 						onClick={onOpenCreate}
 					>
 						<LucidePlus aria-hidden="true" />
