@@ -161,20 +161,85 @@ export const sharingInfiniteQueryOptions = ({
 			),
 	});
 
-const ALLOWED_IMAGE_TYPES: Record<string, string> = {
-	"image/jpeg": "jpg",
-	"image/png": "png",
-	"image/webp": "webp",
-	"image/gif": "gif",
-	"image/avif": "avif",
-};
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+	"image/jpeg",
+	"image/png",
+	"image/webp",
+	"image/gif",
+	"image/avif",
+]);
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_IMAGES_PER_RELEASE = 10;
+const MAX_IMAGE_DIMENSION = 1200;
+const TARGET_IMAGE_BYTES = 500 * 1024;
+const MAX_ANIMATED_IMAGE_BYTES = 2 * 1024 * 1024;
 
 function isValidChannelImageKey(channel: string, key: string): boolean {
 	return key.startsWith(`${channel}/`) && !key.includes("..") && !key.startsWith("/");
 }
+
+function bytesToStream(bytes: Uint8Array): ReadableStream<Uint8Array> {
+	return new ReadableStream<Uint8Array>({
+		start(controller) {
+			controller.enqueue(bytes);
+			controller.close();
+		},
+	});
+}
+
+const optimizeUploadedImage = createServerOnlyFn(
+	async (rawBytes: Uint8Array): Promise<Uint8Array | ArrayBuffer> => {
+		const info = await cfEnv.IMAGES.info(bytesToStream(rawBytes));
+		if (info.format === "image/svg+xml" || !("width" in info)) {
+			setResponseStatus(400);
+			throw new Error("Unsupported image format.");
+		}
+
+		const needsResize = info.width > MAX_IMAGE_DIMENSION || info.height > MAX_IMAGE_DIMENSION;
+
+		if (
+			info.format === "image/webp" &&
+			!needsResize &&
+			rawBytes.byteLength <= TARGET_IMAGE_BYTES
+		) {
+			return rawBytes;
+		}
+
+		const encodeWebp = async (quality: number, anim: boolean): Promise<ArrayBuffer> => {
+			let pipeline = cfEnv.IMAGES.input(bytesToStream(rawBytes));
+			if (needsResize) {
+				pipeline = pipeline.transform({
+					width: MAX_IMAGE_DIMENSION,
+					height: MAX_IMAGE_DIMENSION,
+					fit: "scale-down",
+				});
+			}
+
+			const result = await pipeline.output({
+				format: "image/webp",
+				quality,
+				anim,
+			});
+
+			return await result.response().arrayBuffer();
+		};
+
+		let output = await encodeWebp(82, true);
+		if (output.byteLength > TARGET_IMAGE_BYTES) {
+			output = await encodeWebp(72, true);
+		}
+
+		if (
+			(info.format === "image/gif" || info.format === "image/webp") &&
+			output.byteLength > MAX_ANIMATED_IMAGE_BYTES
+		) {
+			output = await encodeWebp(75, false);
+		}
+
+		return output;
+	},
+);
 
 const deleteR2Keys = createServerOnlyFn(async (keys: string[]) => {
 	const uniqueKeys = Array.from(new Set(keys.filter((k) => k.length > 0)));
@@ -214,7 +279,7 @@ export const uploadSharingImages = createServerFn({ method: "POST" })
 		}
 
 		for (const file of files) {
-			if (!(file.type in ALLOWED_IMAGE_TYPES)) {
+			if (!ALLOWED_IMAGE_MIME_TYPES.has(file.type)) {
 				setResponseStatus(400);
 				throw new Error(`Unsupported image type: ${file.type || "unknown"}.`);
 			}
@@ -229,13 +294,13 @@ export const uploadSharingImages = createServerFn({ method: "POST" })
 		const urls: string[] = [];
 
 		for (const file of files) {
-			const ext = ALLOWED_IMAGE_TYPES[file.type];
-			const key = `${channel}/manual/${crypto.randomUUID()}.${ext}`;
-			const body = await file.arrayBuffer();
+			const rawBytes = new Uint8Array(await file.arrayBuffer());
+			const optimized = await optimizeUploadedImage(rawBytes);
+			const key = `${channel}/manual/${crypto.randomUUID()}.webp`;
 
-			await cfEnv.ASSETS.put(key, body, {
+			await cfEnv.ASSETS.put(key, optimized, {
 				httpMetadata: {
-					contentType: file.type,
+					contentType: "image/webp",
 					cacheControl: "public, max-age=31536000, immutable",
 				},
 			});
