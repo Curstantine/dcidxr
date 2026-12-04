@@ -1,13 +1,8 @@
 import type { ReactNode } from "react";
 
 const URL_TOKEN_REGEX = /<?(https?:\/\/[^\s<>]+)>?/g;
-const DISCORD_SNOWFLAKE_REGEX = /^\d+$/;
 
 export const MANUAL_MESSAGE_ID_PREFIX = "manual-";
-
-export function isDiscordMessageId(messageId: string | null | undefined): messageId is string {
-	return Boolean(messageId && DISCORD_SNOWFLAKE_REGEX.test(messageId));
-}
 
 export function isManualMessageId(messageId: string | null | undefined): boolean {
 	return Boolean(messageId && messageId.startsWith(MANUAL_MESSAGE_ID_PREFIX));
@@ -19,23 +14,6 @@ export function extractUrlHost(url: string): string {
 	} catch {
 		return "";
 	}
-}
-
-export const DISCORD_GUILD_ID = "505438028441845795";
-
-export const DISCORD_CHANNEL_IDS = {
-	collections: "701432222187782174",
-	missing: "790914061066829824",
-	upload: "509386004944388097",
-	ost: "542287396943822851",
-	misc: "541811241824288779",
-	changelog: "778269331363856424",
-} as const;
-
-export type DiscordChannelKey = keyof typeof DISCORD_CHANNEL_IDS;
-
-export function buildDiscordMessageLink(channel: DiscordChannelKey, messageId: string): string {
-	return `https://discord.com/channels/${DISCORD_GUILD_ID}/${DISCORD_CHANNEL_IDS[channel]}/${messageId}`;
 }
 
 export function renderTextWithLinks(text: string): ReactNode[] {

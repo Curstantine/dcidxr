@@ -22,7 +22,7 @@ import {
 
 import { copyToClipboard } from "@/utils/clipboard";
 import { MISSING_FORMAT_ITEMS, SEARCH_TYPE_ITEMS } from "@/utils/grammar";
-import { buildDiscordMessageLink, isDiscordMessageId, renderTextWithLinks } from "@/utils/links";
+import { renderTextWithLinks } from "@/utils/links";
 
 import type { MissingFormat, MissingFormatFilter, MissingSearchType } from "@/types/missing";
 
@@ -416,35 +416,13 @@ function MissingDiscographyCard({
 						<LucideCopy className="size-3" aria-hidden="true" />
 						Copy
 					</Button>
-					{isAdmin ? (
+					{isAdmin && (
 						<AdminCardActions
-							discordUrl={
-								isDiscordMessageId(item.messageId)
-									? buildDiscordMessageLink("missing", item.messageId)
-									: undefined
-							}
 							onEdit={onEdit}
 							editLabel={`Edit ${item.circleName}`}
 							onDelete={onDelete}
 							deleteLabel={`Delete ${item.circleName}`}
 						/>
-					) : (
-						isDiscordMessageId(item.messageId) && (
-							<Button
-								size="sm"
-								variant="link"
-								nativeButton={false}
-								render={
-									<a
-										href={buildDiscordMessageLink("missing", item.messageId)}
-										target="_blank"
-										rel="noopener noreferrer"
-									/>
-								}
-							>
-								Discord
-							</Button>
-						)
 					)}
 				</div>
 			</div>

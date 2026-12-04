@@ -65,15 +65,11 @@ export function ActiveFilterBanner({
 }
 
 export function AdminCardActions({
-	discordUrl,
-	discordTitle = "Open in Discord",
 	onEdit,
 	editLabel,
 	onDelete,
 	deleteLabel,
 }: {
-	discordUrl?: string | null;
-	discordTitle?: string;
 	onEdit: () => void;
 	editLabel: string;
 	onDelete: () => void;
@@ -81,20 +77,6 @@ export function AdminCardActions({
 }) {
 	return (
 		<>
-			{discordUrl && (
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					nativeButton={false}
-					title={discordTitle}
-					aria-label={discordTitle}
-					render={
-						<a href={discordUrl} target="_blank" rel="noopener noreferrer">
-							<span className="icon-[bxl--discord-alt] size-4" aria-hidden="true" />
-						</a>
-					}
-				/>
-			)}
 			<Button
 				type="button"
 				variant="ghost"

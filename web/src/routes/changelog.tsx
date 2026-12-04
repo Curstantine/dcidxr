@@ -26,7 +26,7 @@ import {
 	CHANGE_LOG_SEARCH_TYPE_ITEMS,
 	getChangeLogActionLabel,
 } from "@/utils/grammar";
-import { buildDiscordMessageLink, isDiscordMessageId, renderTextWithLinks } from "@/utils/links";
+import { renderTextWithLinks } from "@/utils/links";
 
 import type {
 	ChangeLogAction,
@@ -337,57 +337,16 @@ function ChangeLogCard({
 					)}
 				</div>
 
-				<div className="flex shrink-0 items-center gap-1.5">
-					{isDiscordMessageId(item.collectionMessageId) && (
-						<Button
-							size="sm"
-							variant="link"
-							nativeButton={false}
-							render={
-								<a
-									href={buildDiscordMessageLink(
-										"collections",
-										item.collectionMessageId,
-									)}
-									target="_blank"
-									rel="noopener noreferrer"
-								/>
-							}
-						>
-							#collections
-						</Button>
-					)}
-					{isAdmin ? (
+				{isAdmin && (
+					<div className="flex shrink-0 items-center gap-1.5">
 						<AdminCardActions
-							discordUrl={
-								isDiscordMessageId(item.messageId)
-									? buildDiscordMessageLink("changelog", item.messageId)
-									: undefined
-							}
 							onEdit={onEdit}
 							editLabel={`Edit changelog entry ${item.id}`}
 							onDelete={onDelete}
 							deleteLabel={`Delete changelog entry ${item.id}`}
 						/>
-					) : (
-						isDiscordMessageId(item.messageId) && (
-							<Button
-								size="sm"
-								variant="link"
-								nativeButton={false}
-								render={
-									<a
-										href={buildDiscordMessageLink("changelog", item.messageId)}
-										target="_blank"
-										rel="noopener noreferrer"
-									/>
-								}
-							>
-								Discord
-							</Button>
-						)
-					)}
-				</div>
+					</div>
+				)}
 			</div>
 
 			{item.releases.length > 0 && (

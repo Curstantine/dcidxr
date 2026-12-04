@@ -24,7 +24,7 @@ import {
 	SHARE_FORMAT_ITEMS,
 	SHARE_SEARCH_TYPE_ITEMS,
 } from "@/utils/grammar";
-import { buildDiscordMessageLink, isDiscordMessageId, renderTextWithLinks } from "@/utils/links";
+import { renderTextWithLinks } from "@/utils/links";
 
 import type { ShareChannel, ShareFormatFilter, ShareSearchType } from "@/types/sharing";
 
@@ -485,35 +485,13 @@ function SharedReleaseCard({
 						<LucideCopy className="size-3" aria-hidden="true" />
 						Copy Links
 					</Button>
-					{isAdmin ? (
+					{isAdmin && (
 						<AdminCardActions
-							discordUrl={
-								isDiscordMessageId(item.messageId)
-									? buildDiscordMessageLink(item.channel, item.messageId)
-									: undefined
-							}
 							onEdit={() => onEdit(item)}
 							editLabel={`Edit ${displayTitle}`}
 							onDelete={() => onDelete(item)}
 							deleteLabel={`Delete ${displayTitle}`}
 						/>
-					) : (
-						isDiscordMessageId(item.messageId) && (
-							<Button
-								size="sm"
-								variant="link"
-								nativeButton={false}
-								render={
-									<a
-										href={buildDiscordMessageLink(item.channel, item.messageId)}
-										target="_blank"
-										rel="noopener noreferrer"
-									/>
-								}
-							>
-								Discord
-							</Button>
-						)
 					)}
 				</div>
 			</div>
