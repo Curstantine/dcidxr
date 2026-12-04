@@ -194,12 +194,20 @@ function CircleFormInner({
 				if (isEdit && initial) {
 					const parsed = updateCircleInput.parse({ id: initial.id, ...payload });
 					const saved = await updateMutation.mutateAsync(parsed);
-					await queryClient.invalidateQueries({ queryKey: ["circles"] });
+					await Promise.all([
+						queryClient.invalidateQueries({ queryKey: ["circles"] }),
+						queryClient.invalidateQueries({ queryKey: ["missingDiscographies"] }),
+						queryClient.invalidateQueries({ queryKey: ["changeLogEntries"] }),
+					]);
 					toast.add({ type: "success", title: `Updated circle ${saved.name}` });
 				} else {
 					const parsed = createCircleInput.parse(payload);
 					const saved = await createMutation.mutateAsync(parsed);
-					await queryClient.invalidateQueries({ queryKey: ["circles"] });
+					await Promise.all([
+						queryClient.invalidateQueries({ queryKey: ["circles"] }),
+						queryClient.invalidateQueries({ queryKey: ["missingDiscographies"] }),
+						queryClient.invalidateQueries({ queryKey: ["changeLogEntries"] }),
+					]);
 					toast.add({ type: "success", title: `Created circle ${saved.name}` });
 				}
 				onClose();

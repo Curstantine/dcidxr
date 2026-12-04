@@ -112,12 +112,13 @@ function RouteComponent() {
 
 function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
 	const router = useRouter();
-	const { search, searchType, format, messageId } = Route.useSearch({
-		select: ({ search, searchType, format, messageId }) => ({
+	const { search, searchType, format, messageId, circleId } = Route.useSearch({
+		select: ({ search, searchType, format, messageId, circleId }) => ({
 			search,
 			searchType,
 			format,
 			messageId,
+			circleId,
 		}),
 	});
 
@@ -132,6 +133,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					searchType,
 					format,
 					messageId,
+					circleId,
 				},
 			}),
 		{ wait: 350, key: "HandleMissingSearchChange" },
@@ -150,6 +152,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				searchType: currentType,
 				format: currentFormat,
 				messageId,
+				circleId,
 				cursor: undefined,
 			},
 		});

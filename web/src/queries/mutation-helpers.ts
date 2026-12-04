@@ -1,7 +1,7 @@
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { sql, type SQL } from "drizzle-orm";
+import { and, isNull, sql, type SQL } from "drizzle-orm";
 
-import { collectionCircle } from "db/schema";
+import { changeLog, collectionCircle, missingDiscography } from "db/schema";
 
 import { isManualMessageId, MANUAL_MESSAGE_ID_PREFIX } from "@/utils/links";
 
@@ -273,6 +273,37 @@ export async function resolveCircleIdByName(
 	}
 
 	return null;
+}
+
+type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function linkUnlinkedCircleReferences(
+	tx: DbTx,
+	circleId: number,
+	circleName: string,
+): Promise<void> {
+	const lowerName = circleName.trim().toLowerCase();
+	if (!lowerName) return;
+
+	await tx
+		.update(missingDiscography)
+		.set({ circleId })
+		.where(
+			and(
+				isNull(missingDiscography.circleId),
+				sql`lower(btrim(${missingDiscography.circleName})) = ${lowerName}`,
+			),
+		);
+
+	await tx
+		.update(changeLog)
+		.set({ circleId })
+		.where(
+			and(
+				isNull(changeLog.circleId),
+				sql`(lower(btrim(${changeLog.circleName})) = ${lowerName} OR lower(btrim(split_part(${changeLog.circleName}, ' (', 1))) = ${lowerName})`,
+			),
+		);
 }
 
 function getPgErrorCode(error: unknown): string | undefined {

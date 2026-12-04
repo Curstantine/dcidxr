@@ -5,13 +5,14 @@ import { setResponseStatus } from "@tanstack/react-start/server";
 import { eq, inArray } from "drizzle-orm";
 import * as z from "zod/mini";
 
-import { collectionCircle, collectionRelease, collectionTrack, circleStatusEnum } from "db/schema";
+import { circleStatusEnum, collectionCircle, collectionRelease, collectionTrack } from "db/schema";
 
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
 import {
 	buildWeightedSearchVector,
+	linkUnlinkedCircleReferences,
 	normalizeNullableText,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
@@ -291,6 +292,8 @@ export const createCircle = createServerFn({ method: "POST" })
 					}
 				}
 
+				await linkUnlinkedCircleReferences(tx, insertedCircle.id, insertedCircle.name);
+
 				return insertedCircle;
 			});
 		} catch (error) {
@@ -410,6 +413,8 @@ export const updateCircle = createServerFn({ method: "POST" })
 					})
 					.where(eq(collectionCircle.id, data.id))
 					.returning({ id: collectionCircle.id, name: collectionCircle.name });
+
+				await linkUnlinkedCircleReferences(tx, updatedCircle.id, updatedCircle.name);
 
 				return updatedCircle;
 			});
