@@ -1,0 +1,312 @@
+import { setResponseStatus } from "@tanstack/react-start/server";
+import { eq, sql, type SQL } from "drizzle-orm";
+
+import { collectionCircle } from "db/schema";
+
+import { isDiscordMessageId, isManualMessageId, MANUAL_MESSAGE_ID_PREFIX } from "@/utils/links";
+
+import { db } from "@/db";
+
+const KANA_DIGRAPHS: Record<string, string> = {
+	きゃ: "kya",
+	きゅ: "kyu",
+	きょ: "kyo",
+	しゃ: "sha",
+	しゅ: "shu",
+	しょ: "sho",
+	ちゃ: "cha",
+	ちゅ: "chu",
+	ちょ: "cho",
+	にゃ: "nya",
+	にゅ: "nyu",
+	にょ: "nyo",
+	ひゃ: "hya",
+	ひゅ: "hyu",
+	ひょ: "hyo",
+	みゃ: "mya",
+	みゅ: "myu",
+	みょ: "myo",
+	りゃ: "rya",
+	りゅ: "ryu",
+	りょ: "ryo",
+	ぎゃ: "gya",
+	ぎゅ: "gyu",
+	ぎょ: "gyo",
+	じゃ: "ja",
+	じゅ: "ju",
+	じょ: "jo",
+	びゃ: "bya",
+	びゅ: "byu",
+	びょ: "byo",
+	ぴゃ: "pya",
+	ぴゅ: "pyu",
+	ぴょ: "pyo",
+	ふぁ: "fa",
+	ふぃ: "fi",
+	ふぇ: "fe",
+	ふぉ: "fo",
+	てぃ: "ti",
+	でぃ: "di",
+	うぃ: "wi",
+	うぇ: "we",
+	うぉ: "wo",
+	ヴぁ: "va",
+	ヴぃ: "vi",
+	ヴぇ: "ve",
+	ヴぉ: "vo",
+};
+
+const KANA_MONOGRAPHS: Record<string, string> = {
+	あ: "a",
+	い: "i",
+	う: "u",
+	え: "e",
+	お: "o",
+	か: "ka",
+	き: "ki",
+	く: "ku",
+	け: "ke",
+	こ: "ko",
+	さ: "sa",
+	し: "shi",
+	す: "su",
+	せ: "se",
+	そ: "so",
+	た: "ta",
+	ち: "chi",
+	つ: "tsu",
+	て: "te",
+	と: "to",
+	な: "na",
+	に: "ni",
+	ぬ: "nu",
+	ね: "ne",
+	の: "no",
+	は: "ha",
+	ひ: "hi",
+	ふ: "fu",
+	へ: "he",
+	ほ: "ho",
+	ま: "ma",
+	み: "mi",
+	む: "mu",
+	め: "me",
+	も: "mo",
+	や: "ya",
+	ゆ: "yu",
+	よ: "yo",
+	ら: "ra",
+	り: "ri",
+	る: "ru",
+	れ: "re",
+	ろ: "ro",
+	わ: "wa",
+	を: "wo",
+	ん: "n",
+	が: "ga",
+	ぎ: "gi",
+	ぐ: "gu",
+	げ: "ge",
+	ご: "go",
+	ざ: "za",
+	じ: "ji",
+	ず: "zu",
+	ぜ: "ze",
+	ぞ: "zo",
+	だ: "da",
+	ぢ: "ji",
+	づ: "zu",
+	で: "de",
+	ど: "do",
+	ば: "ba",
+	び: "bi",
+	ぶ: "bu",
+	べ: "be",
+	ぼ: "bo",
+	ぱ: "pa",
+	ぴ: "pi",
+	ぷ: "pu",
+	ぺ: "pe",
+	ぽ: "po",
+	ぁ: "a",
+	ぃ: "i",
+	ぅ: "u",
+	ぇ: "e",
+	ぉ: "o",
+	ゃ: "ya",
+	ゅ: "yu",
+	ょ: "yo",
+	ヴ: "vu",
+};
+
+function toHiragana(input: string): string {
+	let out = "";
+	for (let i = 0; i < input.length; i++) {
+		const code = input.charCodeAt(i);
+		// Katakana U+30A1..U+30F6 -> Hiragana U+3041..U+3096
+		if (code >= 0x30a1 && code <= 0x30f6) {
+			out += String.fromCharCode(code - 0x60);
+		} else {
+			out += input[i];
+		}
+	}
+	return out;
+}
+
+export function kanaToRomaji(text: string): string {
+	const hira = toHiragana(text);
+	let out = "";
+
+	for (let i = 0; i < hira.length; i++) {
+		const ch = hira[i];
+		if (ch === "ー") continue;
+
+		if (ch === "っ") {
+			const nextPair = hira.slice(i + 1, i + 3);
+			const nextRomaji = KANA_DIGRAPHS[nextPair] ?? KANA_MONOGRAPHS[hira[i + 1] ?? ""];
+			if (nextRomaji && /^[a-z]/.test(nextRomaji)) {
+				out += nextRomaji[0] === "c" ? "t" : nextRomaji[0];
+			}
+			continue;
+		}
+
+		const pair = hira.slice(i, i + 2);
+		const digraph = KANA_DIGRAPHS[pair];
+		if (digraph) {
+			out += digraph;
+			i += 1;
+			continue;
+		}
+
+		const mono = KANA_MONOGRAPHS[ch];
+		if (mono) {
+			out += mono;
+			continue;
+		}
+
+		out += ch;
+	}
+
+	return out;
+}
+
+function toSearchTextAndRomaji(input?: string | string[] | null): {
+	text: string;
+	romaji: string;
+} {
+	if (input === undefined || input === null) return { text: "", romaji: "" };
+
+	const rawText = Array.isArray(input) ? input.filter((t) => t.length > 0).join(" ") : input;
+	if (!rawText) return { text: "", romaji: "" };
+
+	const romaji = kanaToRomaji(rawText);
+	return {
+		text: rawText,
+		romaji: romaji !== rawText ? romaji : "",
+	};
+}
+
+export function buildWeightedSearchVector({
+	a,
+	b,
+	c,
+}: {
+	a?: string | string[] | null;
+	b?: string | string[] | null;
+	c?: string | string[] | null;
+}): SQL {
+	const wa = toSearchTextAndRomaji(a);
+	const wb = toSearchTextAndRomaji(b);
+	const wc = toSearchTextAndRomaji(c);
+
+	return sql`setweight(to_tsvector('simple', ${wa.text}), 'A')
+		|| setweight(to_tsvector('simple', ${wa.romaji}), 'A')
+		|| setweight(to_tsvector('simple', ${wb.text}), 'B')
+		|| setweight(to_tsvector('simple', ${wb.romaji}), 'B')
+		|| setweight(to_tsvector('simple', ${wc.text}), 'C')
+		|| setweight(to_tsvector('simple', ${wc.romaji}), 'C')`;
+}
+
+export function normalizeNullableText(value?: string | null): string | null {
+	if (value === undefined || value === null) return null;
+	const trimmed = value.trim();
+	return trimmed.length > 0 ? trimmed : null;
+}
+
+export function resolveManualMessageId(
+	inputMessageId?: string | null,
+	existingMessageId?: string | null,
+): string {
+	const trimmed = normalizeNullableText(inputMessageId);
+	if (trimmed) return trimmed;
+	if (existingMessageId && isManualMessageId(existingMessageId)) return existingMessageId;
+	return `${MANUAL_MESSAGE_ID_PREFIX}${crypto.randomUUID()}`;
+}
+
+export async function resolveCircleIdByName(
+	name: string | null | undefined,
+	options?: { stripParenthetical?: boolean; missingMessageId?: string | null },
+): Promise<number | null> {
+	const trimmed = normalizeNullableText(name);
+	if (trimmed) {
+		const lower = trimmed.toLowerCase();
+		const [exact] = await db
+			.select({ id: collectionCircle.id })
+			.from(collectionCircle)
+			.where(sql`lower(${collectionCircle.name}) = ${lower}`)
+			.limit(1);
+
+		if (exact) return exact.id;
+
+		if (options?.stripParenthetical) {
+			const parenIdx = lower.indexOf(" (");
+			if (parenIdx > 0) {
+				const base = lower.slice(0, parenIdx).trim();
+				const [byBase] = await db
+					.select({ id: collectionCircle.id })
+					.from(collectionCircle)
+					.where(sql`lower(${collectionCircle.name}) = ${base}`)
+					.limit(1);
+				if (byBase) return byBase.id;
+			}
+		}
+	}
+
+	if (options?.missingMessageId && isDiscordMessageId(options.missingMessageId)) {
+		const [byMsg] = await db
+			.select({ id: collectionCircle.id })
+			.from(collectionCircle)
+			.where(eq(collectionCircle.missingMessageId, options.missingMessageId))
+			.limit(1);
+		if (byMsg) return byMsg.id;
+	}
+
+	return null;
+}
+
+function getPgErrorCode(error: unknown): string | undefined {
+	let current: unknown = error;
+	for (let depth = 0; depth < 4 && current && typeof current === "object"; depth++) {
+		const record = current as { code?: unknown; cause?: unknown };
+		if (typeof record.code === "string") return record.code;
+		current = record.cause;
+	}
+	return undefined;
+}
+
+export function rethrowDbConstraintError(error: unknown, conflictMessage: string): never {
+	if (getPgErrorCode(error) === "23505") {
+		setResponseStatus(409);
+		throw new Error(conflictMessage);
+	}
+	throw error;
+}
+
+export function isHttpUrl(value: string): boolean {
+	try {
+		const parsed = new URL(value);
+		return parsed.protocol === "http:" || parsed.protocol === "https:";
+	} catch {
+		return false;
+	}
+}

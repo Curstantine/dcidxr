@@ -6,6 +6,7 @@ import {
 	buildWeightedSearchVector,
 	deleteByIdsInChunks,
 	entryKey,
+	isManualMessageId,
 	updateServerMeta,
 	withSyncDb,
 } from "../utils/db.ts";
@@ -100,7 +101,11 @@ export async function syncMissing(inputArg?: string): Promise<void> {
 		);
 
 		const staleIds = existingRows
-			.filter((row) => !incomingKeys.has(entryKey(row.messageId, row.messageIndex)))
+			.filter(
+				(row) =>
+					!isManualMessageId(row.messageId) &&
+					!incomingKeys.has(entryKey(row.messageId, row.messageIndex)),
+			)
 			.map((row) => row.id);
 
 		let dCount = 0;

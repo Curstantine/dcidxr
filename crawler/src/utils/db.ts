@@ -16,6 +16,12 @@ function createSyncDb(pool: Pool) {
 export type SyncDb = ReturnType<typeof createSyncDb>;
 export type ServerMetaKey = (typeof serverMetaKeyEnum.enumValues)[number];
 
+export const MANUAL_MESSAGE_ID_PREFIX = "manual-";
+
+export function isManualMessageId(messageId: string): boolean {
+	return messageId.startsWith(MANUAL_MESSAGE_ID_PREFIX);
+}
+
 export function entryKey(messageId: string, messageIndex: number): string {
 	return `${messageId}:${messageIndex}`;
 }

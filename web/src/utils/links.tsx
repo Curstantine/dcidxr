@@ -2,6 +2,25 @@ import type { ReactNode } from "react";
 
 const URL_TOKEN_REGEX = /<?(https?:\/\/[^\s<>]+)>?/g;
 const DISCORD_MESSAGE_LINK_REGEX = /\/channels\/\d+\/(\d+)\/(\d+)/;
+const DISCORD_SNOWFLAKE_REGEX = /^\d+$/;
+
+export const MANUAL_MESSAGE_ID_PREFIX = "manual-";
+
+export function isDiscordMessageId(messageId: string | null | undefined): messageId is string {
+	return Boolean(messageId && DISCORD_SNOWFLAKE_REGEX.test(messageId));
+}
+
+export function isManualMessageId(messageId: string | null | undefined): boolean {
+	return Boolean(messageId && messageId.startsWith(MANUAL_MESSAGE_ID_PREFIX));
+}
+
+export function extractUrlHost(url: string): string {
+	try {
+		return new URL(url).hostname.replace(/^www\./i, "").toLowerCase();
+	} catch {
+		return "";
+	}
+}
 
 export const DISCORD_GUILD_ID = "505438028441845795";
 

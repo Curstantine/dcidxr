@@ -1,12 +1,20 @@
 import { useAsyncDebouncer } from "@tanstack/react-pacer";
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { LucideCopy, LucideMusic2, LucideX } from "lucide-react";
-import { type SubmitEvent, Suspense, useRef } from "react";
+import {
+	LucideCopy,
+	LucideMusic2,
+	LucidePencil,
+	LucidePlus,
+	LucideTrash2,
+	LucideX,
+} from "lucide-react";
+import { type SubmitEvent, Suspense, useRef, useState } from "react";
 
 import { requireSession } from "@/auth/func";
 
 import { Button } from "@/components/button";
+import { CircleFormDialog, DeleteCircleDialog } from "@/components/collections/circle-dialogs";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
@@ -56,6 +64,9 @@ export const Route = createFileRoute("/")({
 
 function RouteComponent() {
 	const { isAdmin } = Route.useRouteContext();
+	const [createOpen, setCreateOpen] = useState(false);
+	const [editCircleId, setEditCircleId] = useState<number | null>(null);
+	const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
 
 	return (
 		<PageShell
@@ -69,16 +80,37 @@ function RouteComponent() {
 			}
 			footer={<ServerMetaFooter keys={COLLECTIONS_META_KEYS} />}
 		>
-			<Form />
+			<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />
 
 			<Suspense fallback={<span>Loading...</span>}>
-				<Results />
+				<Results
+					isAdmin={isAdmin}
+					onEdit={(id) => setEditCircleId(id)}
+					onDelete={(circle) => setDeleteTarget(circle)}
+				/>
 			</Suspense>
+
+			{isAdmin && (
+				<>
+					<CircleFormDialog
+						open={createOpen || editCircleId !== null}
+						circleId={editCircleId}
+						onClose={() => {
+							setCreateOpen(false);
+							setEditCircleId(null);
+						}}
+					/>
+					<DeleteCircleDialog
+						circle={deleteTarget}
+						onClose={() => setDeleteTarget(null)}
+					/>
+				</>
+			)}
 		</PageShell>
 	);
 }
 
-function Form() {
+function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
 	const router = useRouter();
 	const { search, searchType, includeTracks } = Route.useSearch({
 		select: ({ search, searchType, includeTracks }) => ({
@@ -129,7 +161,11 @@ function Form() {
 		<search className="sticky top-18 z-50 bg-background pt-1">
 			<form
 				onSubmit={handleSubmit}
-				className="grid grid-cols-[1fr_8rem] items-center gap-1 sm:grid-cols-[7rem_1fr_8rem]"
+				className={
+					isAdmin
+						? "grid grid-cols-[1fr_8rem_auto] items-center gap-1 sm:grid-cols-[7rem_1fr_8rem_auto]"
+						: "grid grid-cols-[1fr_8rem] items-center gap-1 sm:grid-cols-[7rem_1fr_8rem]"
+				}
 			>
 				<FilterSelect<SearchType>
 					name="searchType"
@@ -163,6 +199,19 @@ function Form() {
 					<LucideMusic2 aria-hidden="true" />
 					{includeTracks ? "Include tracks" : "Exclude tracks"}
 				</Toggle>
+
+				{isAdmin && (
+					<Button
+						type="button"
+						size="icon"
+						aria-label="Add circle"
+						title="Add circle"
+						className="order-3 sm:order-4"
+						onClick={onOpenCreate}
+					>
+						<LucidePlus aria-hidden="true" />
+					</Button>
+				)}
 
 				<button type="submit" className="sr-only">
 					Search
@@ -216,7 +265,15 @@ function MessageFilterBanner() {
 	);
 }
 
-function Results() {
+function Results({
+	isAdmin,
+	onEdit,
+	onDelete,
+}: {
+	isAdmin: boolean;
+	onEdit: (id: number) => void;
+	onDelete: (circle: { id: number; name: string }) => void;
+}) {
 	const { search, searchType, includeTracks, messageId } = Route.useSearch({
 		select: ({ search, searchType, includeTracks, messageId }) => ({
 			search,
@@ -250,6 +307,9 @@ function Results() {
 					missingMessageId={circle.missingMessageId}
 					releases={circle.releases}
 					deferred={index >= 6}
+					isAdmin={isAdmin}
+					onEdit={() => onEdit(circle.id)}
+					onDelete={() => onDelete({ id: circle.id, name: circle.name })}
 				/>
 			))}
 		</InfiniteResultsSection>
@@ -264,7 +324,15 @@ function CircleLine({
 	megaLinks,
 	missingMessageId,
 	deferred,
-}: FetchCirclesShape["circles"][number] & { deferred?: boolean }) {
+	isAdmin,
+	onEdit,
+	onDelete,
+}: FetchCirclesShape["circles"][number] & {
+	deferred?: boolean;
+	isAdmin: boolean;
+	onEdit: () => void;
+	onDelete: () => void;
+}) {
 	return (
 		<ResultListItem deferred={deferred}>
 			<div className="flex items-start justify-between gap-2 pb-2">
@@ -299,6 +367,30 @@ function CircleLine({
 						<LucideCopy className="size-3" />
 						Copy Links
 					</Button>
+					{isAdmin && (
+						<>
+							<Button
+								type="button"
+								size="icon-sm"
+								variant="outline"
+								aria-label={`Edit ${name}`}
+								title="Edit circle"
+								onClick={onEdit}
+							>
+								<LucidePencil aria-hidden="true" />
+							</Button>
+							<Button
+								type="button"
+								size="icon-sm"
+								variant="destructive"
+								aria-label={`Delete ${name}`}
+								title="Delete circle"
+								onClick={onDelete}
+							>
+								<LucideTrash2 aria-hidden="true" />
+							</Button>
+						</>
+					)}
 				</div>
 			</div>
 			<ul className="space-y-3 text-xs text-muted-foreground sm:space-y-0 sm:text-sm">

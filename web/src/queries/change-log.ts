@@ -1,13 +1,21 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
-import { sql } from "drizzle-orm";
+import { setResponseStatus } from "@tanstack/react-start/server";
+import { eq, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
-import { changeLogActionEnum } from "db/schema";
+import { changeLog, changeLogActionEnum } from "db/schema";
 
-import { authMiddleware } from "@/integrations/auth";
+import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
+import {
+	buildWeightedSearchVector,
+	normalizeNullableText,
+	resolveCircleIdByName,
+	resolveManualMessageId,
+	rethrowDbConstraintError,
+} from "./mutation-helpers";
 import {
 	buildFtsConfig,
 	buildPostedAtCursorSql,
@@ -131,4 +139,162 @@ export const changeLogInfiniteQueryOptions = ({
 				lastPage.entries as Array<(typeof lastPage.entries)[number] & { rank?: number }>,
 				PAGE_SIZE,
 			),
+	});
+
+const changeLogIdSchema = z.number().check(z.int(), z.gte(1));
+
+const changeLogMutationFields = {
+	action: z.enum(changeLogActionEnum.enumValues),
+	circleName: z.optional(z.nullable(z.string().check(z.trim()))),
+	postedAt: z.optional(z.string().check(z.trim())),
+	releases: z.array(z.string().check(z.trim())),
+	previousFormat: z.optional(z.nullable(z.string().check(z.trim()))),
+	notes: z.optional(z.nullable(z.string().check(z.trim()))),
+	messageId: z.optional(z.nullable(z.string().check(z.trim()))),
+	messageIndex: z._default(z.optional(z.number().check(z.int(), z.gte(0))), 0),
+	collectionMessageId: z.optional(z.nullable(z.string().check(z.trim()))),
+};
+
+export const createChangeLogInput = z.object(changeLogMutationFields);
+
+export const updateChangeLogInput = z.object({
+	id: changeLogIdSchema,
+	...changeLogMutationFields,
+});
+
+export const deleteChangeLogInput = z.object({
+	id: changeLogIdSchema,
+});
+
+function parsePostedAt(raw?: string): Date {
+	if (!raw || raw.trim().length === 0) return new Date();
+	const parsed = new Date(raw);
+	if (Number.isNaN(parsed.getTime())) {
+		setResponseStatus(400);
+		throw new Error("Invalid posted date.");
+	}
+	return parsed;
+}
+
+export const createChangeLogEntry = createServerFn({ method: "POST" })
+	.validator(createChangeLogInput)
+	.middleware([adminAuthMiddleware, loggingMiddleware])
+	.handler(async ({ data }) => {
+		const postedAt = parsePostedAt(data.postedAt);
+		const circleName = normalizeNullableText(data.circleName);
+		const previousFormat = normalizeNullableText(data.previousFormat);
+		const notes = normalizeNullableText(data.notes);
+		const collectionMessageId = normalizeNullableText(data.collectionMessageId);
+		const messageId = resolveManualMessageId(data.messageId);
+		const releases = data.releases.filter((r) => r.length > 0);
+		const circleId = await resolveCircleIdByName(circleName, { stripParenthetical: true });
+
+		const extraText = [previousFormat, notes].filter(Boolean).join(" ");
+		const searchVector = buildWeightedSearchVector({
+			a: circleName ?? "",
+			b: releases,
+			c: extraText,
+		});
+
+		try {
+			const [inserted] = await db
+				.insert(changeLog)
+				.values({
+					messageId,
+					messageIndex: data.messageIndex,
+					collectionMessageId,
+					postedAt,
+					action: data.action,
+					circleName,
+					circleId,
+					releases,
+					previousFormat,
+					notes,
+					searchVector,
+				})
+				.returning({ id: changeLog.id });
+
+			return inserted;
+		} catch (error) {
+			rethrowDbConstraintError(
+				error,
+				"A changelog entry with this Discord message ID and index already exists.",
+			);
+		}
+	});
+
+export const updateChangeLogEntry = createServerFn({ method: "POST" })
+	.validator(updateChangeLogInput)
+	.middleware([adminAuthMiddleware, loggingMiddleware])
+	.handler(async ({ data }) => {
+		const [existing] = await db
+			.select({ id: changeLog.id, messageId: changeLog.messageId })
+			.from(changeLog)
+			.where(eq(changeLog.id, data.id))
+			.limit(1);
+
+		if (!existing) {
+			setResponseStatus(404);
+			throw new Error("Changelog entry not found.");
+		}
+
+		const postedAt = parsePostedAt(data.postedAt);
+		const circleName = normalizeNullableText(data.circleName);
+		const previousFormat = normalizeNullableText(data.previousFormat);
+		const notes = normalizeNullableText(data.notes);
+		const collectionMessageId = normalizeNullableText(data.collectionMessageId);
+		const messageId = resolveManualMessageId(data.messageId, existing.messageId);
+		const releases = data.releases.filter((r) => r.length > 0);
+		const circleId = await resolveCircleIdByName(circleName, { stripParenthetical: true });
+
+		const extraText = [previousFormat, notes].filter(Boolean).join(" ");
+		const searchVector = buildWeightedSearchVector({
+			a: circleName ?? "",
+			b: releases,
+			c: extraText,
+		});
+
+		try {
+			const [updated] = await db
+				.update(changeLog)
+				.set({
+					messageId,
+					messageIndex: data.messageIndex,
+					collectionMessageId,
+					postedAt,
+					action: data.action,
+					circleName,
+					circleId,
+					releases,
+					previousFormat,
+					notes,
+					searchVector,
+				})
+				.where(eq(changeLog.id, data.id))
+				.returning({ id: changeLog.id });
+
+			return updated;
+		} catch (error) {
+			rethrowDbConstraintError(
+				error,
+				"A changelog entry with this Discord message ID and index already exists.",
+			);
+		}
+	});
+
+export const deleteChangeLogEntry = createServerFn({ method: "POST" })
+	.validator(deleteChangeLogInput)
+	.middleware([adminAuthMiddleware, loggingMiddleware])
+	.handler(async ({ data: { id } }) => {
+		const deleted = await db
+			.delete(changeLog)
+			.where(eq(changeLog.id, id))
+			.returning({ id: changeLog.id });
+
+		if (deleted.length === 0) {
+			setResponseStatus(404);
+			throw new Error("Changelog entry not found.");
+		}
+
+		return { ok: true };
 	});

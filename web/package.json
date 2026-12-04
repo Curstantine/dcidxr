@@ -25,6 +25,7 @@
 		"@t3-oss/env-core": "^0.13.11",
 		"@tailwindcss/vite": "^4.3.5",
 		"@tanstack/react-devtools": "latest",
+		"@tanstack/react-form": "^1.33.6",
 		"@tanstack/react-pacer": "^0.24.1",
 		"@tanstack/react-pacer-devtools": "^0.9.1",
 		"@tanstack/react-query": "latest",

@@ -19,3 +19,22 @@ export function formatPostedDate(value: Date | string): { iso: string; label: st
 		label: DATE_FORMATTER.format(date),
 	};
 }
+
+function pad2(n: number): string {
+	return String(n).padStart(2, "0");
+}
+
+export function toDateTimeLocalValue(value?: Date | string | null): string {
+	const date = value ? (value instanceof Date ? value : new Date(value)) : new Date();
+	if (Number.isNaN(date.getTime())) return "";
+
+	return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+export function fromDateTimeLocalValue(value: string): string {
+	const trimmed = value.trim();
+	if (!trimmed) return "";
+	const date = new Date(trimmed);
+	if (Number.isNaN(date.getTime())) return "";
+	return date.toISOString();
+}

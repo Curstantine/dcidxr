@@ -1,7 +1,14 @@
 import { useAsyncDebouncer } from "@tanstack/react-pacer";
 import { noop, type QueryClient, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { LucideCopy, LucideImages, LucideLoader2 } from "lucide-react";
+import {
+	LucideCopy,
+	LucideImages,
+	LucideLoader2,
+	LucidePencil,
+	LucidePlus,
+	LucideTrash2,
+} from "lucide-react";
 import { type SubmitEvent, Suspense, useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/components/badge";
@@ -12,6 +19,10 @@ import { ImageLightbox } from "@/components/image-lightbox";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
 import { SearchInput } from "@/components/search-input";
+import {
+	DeleteSharedReleaseDialog,
+	SharedReleaseFormDialog,
+} from "@/components/sharing/sharing-dialogs";
 import { Toggle } from "@/components/toggle";
 
 import { META_KEY_BY_CHANNEL, serverMetaQueryOptions } from "@/queries/meta";
@@ -26,7 +37,7 @@ import {
 	SHARE_FORMAT_ITEMS,
 	SHARE_SEARCH_TYPE_ITEMS,
 } from "@/utils/grammar";
-import { buildDiscordMessageLink, renderTextWithLinks } from "@/utils/links";
+import { buildDiscordMessageLink, isDiscordMessageId, renderTextWithLinks } from "@/utils/links";
 
 import type { ShareChannel, ShareFormatFilter, ShareSearchType } from "@/types/sharing";
 
@@ -104,6 +115,13 @@ type SharingPageProps = {
 export function SharingPage({ channel, isAdmin, search, searchType, format }: SharingPageProps) {
 	const channelTag = getShareChannelTag(channel);
 	const [showCovers, setShowCovers] = useShowCovers();
+	const [createOpen, setCreateOpen] = useState(false);
+	const [editTarget, setEditTarget] = useState<FetchSharingShape["releases"][number] | null>(
+		null,
+	);
+	const [deleteTarget, setDeleteTarget] = useState<FetchSharingShape["releases"][number] | null>(
+		null,
+	);
 
 	return (
 		<PageShell
@@ -119,40 +137,68 @@ export function SharingPage({ channel, isAdmin, search, searchType, format }: Sh
 		>
 			<SharingForm
 				channel={channel}
+				isAdmin={isAdmin}
 				search={search}
 				searchType={searchType}
 				format={format}
 				showCovers={showCovers}
 				onShowCoversChange={setShowCovers}
+				onOpenCreate={() => setCreateOpen(true)}
 			/>
 
 			<Suspense fallback={<span>Loading...</span>}>
 				<SharingResults
 					channel={channel}
+					isAdmin={isAdmin}
 					search={search}
 					searchType={searchType}
 					format={format}
 					showCovers={showCovers}
+					onEdit={(item) => setEditTarget(item)}
+					onDelete={(item) => setDeleteTarget(item)}
 				/>
 			</Suspense>
+
+			{isAdmin && (
+				<>
+					<SharedReleaseFormDialog
+						channel={channel}
+						item={editTarget}
+						open={createOpen || editTarget !== null}
+						onClose={() => {
+							setCreateOpen(false);
+							setEditTarget(null);
+						}}
+					/>
+					<DeleteSharedReleaseDialog
+						channel={channel}
+						item={deleteTarget}
+						onClose={() => setDeleteTarget(null)}
+					/>
+				</>
+			)}
 		</PageShell>
 	);
 }
 
 function SharingForm({
 	channel,
+	isAdmin,
 	search,
 	searchType,
 	format,
 	showCovers,
 	onShowCoversChange,
+	onOpenCreate,
 }: {
 	channel: ShareChannel;
+	isAdmin: boolean;
 	search?: string;
 	searchType: ShareSearchType;
 	format: ShareFormatFilter;
 	showCovers: boolean;
 	onShowCoversChange: (next: boolean) => void;
+	onOpenCreate: () => void;
 }) {
 	const router = useRouter();
 	const inputRef = useRef<HTMLInputElement>(null);
@@ -197,7 +243,11 @@ function SharingForm({
 		<search className="sticky top-18 z-50 bg-background pt-1">
 			<form
 				onSubmit={handleSubmit}
-				className="grid grid-cols-[1fr_8.5rem] items-center gap-1 xs:grid-cols-3 md:grid-cols-[7rem_1fr_8.5rem_8rem]"
+				className={
+					isAdmin
+						? "grid grid-cols-[1fr_8.5rem_auto] items-center gap-1 xs:grid-cols-[1fr_1fr_1fr_auto] md:grid-cols-[7rem_1fr_8.5rem_8rem_auto]"
+						: "grid grid-cols-[1fr_8.5rem] items-center gap-1 xs:grid-cols-3 md:grid-cols-[7rem_1fr_8.5rem_8rem]"
+				}
 			>
 				<FilterSelect<ShareSearchType>
 					name="searchType"
@@ -236,12 +286,29 @@ function SharingForm({
 					variant="outline"
 					title="Show covers"
 					pressed={showCovers}
-					className="order-2 col-span-full xs:col-span-1"
+					className={
+						isAdmin
+							? "order-2 col-span-2 xs:col-span-1"
+							: "order-2 col-span-full xs:col-span-1"
+					}
 					onPressedChange={onShowCoversChange}
 				>
 					<LucideImages aria-hidden="true" />
 					Show covers
 				</Toggle>
+
+				{isAdmin && (
+					<Button
+						type="button"
+						size="icon"
+						aria-label={`Add ${getShareChannelHeading(channel)} release`}
+						title="Add release"
+						className="order-3 md:order-4"
+						onClick={onOpenCreate}
+					>
+						<LucidePlus aria-hidden="true" />
+					</Button>
+				)}
 
 				<button type="submit" className="sr-only">
 					Search
@@ -253,16 +320,22 @@ function SharingForm({
 
 function SharingResults({
 	channel,
+	isAdmin,
 	search,
 	searchType,
 	format,
 	showCovers,
+	onEdit,
+	onDelete,
 }: {
 	channel: ShareChannel;
+	isAdmin: boolean;
 	search?: string;
 	searchType: ShareSearchType;
 	format: ShareFormatFilter;
 	showCovers: boolean;
+	onEdit: (item: FetchSharingShape["releases"][number]) => void;
+	onDelete: (item: FetchSharingShape["releases"][number]) => void;
 }) {
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
 		sharingInfiniteQueryOptions({ channel, search, searchType, format }),
@@ -291,6 +364,9 @@ function SharingResults({
 						index={index}
 						deferred={index >= 6}
 						showCovers={showCovers}
+						isAdmin={isAdmin}
+						onEdit={() => onEdit(item)}
+						onDelete={() => onDelete(item)}
 						onOpenLightbox={(images, title) => setLightbox({ title, images, index: 0 })}
 					/>
 				))}
@@ -315,12 +391,18 @@ function SharedReleaseCard({
 	index,
 	deferred,
 	showCovers,
+	isAdmin,
+	onEdit,
+	onDelete,
 	onOpenLightbox,
 }: {
 	item: FetchSharingShape["releases"][number];
 	index: number;
 	deferred?: boolean;
 	showCovers: boolean;
+	isAdmin: boolean;
+	onEdit: () => void;
+	onDelete: () => void;
 	onOpenLightbox: (images: string[], title: string) => void;
 }) {
 	const posted = formatPostedDate(item.postedAt);
@@ -376,35 +458,63 @@ function SharedReleaseCard({
 				</div>
 
 				<div className="flex shrink-0 flex-col-reverse items-end gap-1.5 sm:flex-row sm:items-center">
-					<Button
-						type="button"
-						size="sm"
-						variant="link"
-						nativeButton={false}
-						render={
-							<a
-								href={buildDiscordMessageLink(item.channel, item.messageId)}
-								target="_blank"
-								rel="noopener noreferrer"
-							/>
-						}
-					>
-						Discord
-					</Button>
-					<Button
-						type="button"
-						size="sm"
-						variant="outline"
-						onClick={() =>
-							void copyToClipboard(
-								item.downloadLinks.map((l) => l.url).join("\n"),
-								"Copied download links to clipboard",
-							)
-						}
-					>
-						<LucideCopy className="size-3" />
-						Copy Links
-					</Button>
+					{isDiscordMessageId(item.messageId) && (
+						<Button
+							type="button"
+							size="sm"
+							variant="link"
+							nativeButton={false}
+							render={
+								<a
+									href={buildDiscordMessageLink(item.channel, item.messageId)}
+									target="_blank"
+									rel="noopener noreferrer"
+								/>
+							}
+						>
+							Discord
+						</Button>
+					)}
+					<div className="flex items-center gap-1">
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							onClick={() =>
+								void copyToClipboard(
+									item.downloadLinks.map((l) => l.url).join("\n"),
+									"Copied download links to clipboard",
+								)
+							}
+						>
+							<LucideCopy className="size-3" />
+							Copy Links
+						</Button>
+						{isAdmin && (
+							<>
+								<Button
+									type="button"
+									size="icon-sm"
+									variant="outline"
+									aria-label={`Edit ${displayTitle}`}
+									title="Edit release"
+									onClick={onEdit}
+								>
+									<LucidePencil aria-hidden="true" />
+								</Button>
+								<Button
+									type="button"
+									size="icon-sm"
+									variant="destructive"
+									aria-label={`Delete ${displayTitle}`}
+									title="Delete release"
+									onClick={onDelete}
+								>
+									<LucideTrash2 aria-hidden="true" />
+								</Button>
+							</>
+						)}
+					</div>
 				</div>
 			</div>
 

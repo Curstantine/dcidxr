@@ -1,15 +1,24 @@
 import { takeIf } from "@jabascript/core";
-import { infiniteQueryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
+import { setResponseStatus } from "@tanstack/react-start/server";
+import { eq } from "drizzle-orm";
 import * as z from "zod/mini";
 
-import { missingFormatEnum } from "db/schema";
+import { missingDiscography, missingFormatEnum, missingRelease } from "db/schema";
 
-import { authMiddleware } from "@/integrations/auth";
+import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
 import type { MissingFormat } from "@/types/missing";
 
+import {
+	buildWeightedSearchVector,
+	normalizeNullableText,
+	resolveCircleIdByName,
+	resolveManualMessageId,
+	rethrowDbConstraintError,
+} from "./mutation-helpers";
 import {
 	buildFtsConfig,
 	getIdRankNextPageParam,
@@ -149,4 +158,224 @@ export const missingInfiniteQueryOptions = ({
 				>,
 				PAGE_SIZE,
 			),
+	});
+
+const missingIdSchema = z.number().check(z.int(), z.gte(1));
+
+export const fetchMissingForEditInput = z.object({
+	id: missingIdSchema,
+});
+
+export const fetchMissingForEdit = createServerFn({ method: "GET" })
+	.validator(fetchMissingForEditInput)
+	.middleware([adminAuthMiddleware, loggingMiddleware])
+	.handler(async ({ data: { id } }) => {
+		const discography = await db.query.missingDiscography.findFirst({
+			columns: {
+				id: true,
+				circleName: true,
+				messageId: true,
+				messageIndex: true,
+				notes: true,
+			},
+			where: { id },
+			with: {
+				releases: {
+					columns: {
+						id: true,
+						format: true,
+						formatLabel: true,
+						content: true,
+						position: true,
+					},
+					orderBy: { position: "asc" },
+				},
+			},
+		});
+
+		if (!discography) {
+			setResponseStatus(404);
+			throw new Error("Missing discography not found.");
+		}
+
+		return discography;
+	});
+
+export type FetchMissingForEditShape = Awaited<ReturnType<typeof fetchMissingForEdit>>;
+
+export const missingForEditQueryOptions = (id: number) =>
+	queryOptions({
+		queryKey: ["missingForEdit", id],
+		queryFn: () => fetchMissingForEdit({ data: { id } }),
+		staleTime: 0,
+		gcTime: 0,
+	});
+
+export const missingReleaseMutationInput = z.object({
+	format: z.enum(missingFormatEnum.enumValues),
+	formatLabel: z.string().check(z.trim(), z.minLength(1, "Format label is required")),
+	content: z.string().check(z.trim(), z.minLength(1, "Release content is required")),
+});
+
+const missingMutationFields = {
+	circleName: z.string().check(z.trim(), z.minLength(1, "Circle name is required")),
+	messageId: z.optional(z.nullable(z.string().check(z.trim()))),
+	messageIndex: z._default(z.optional(z.number().check(z.int(), z.gte(0))), 0),
+	notes: z.optional(z.nullable(z.string().check(z.trim()))),
+	releases: z.array(missingReleaseMutationInput),
+};
+
+export const createMissingInput = z.object(missingMutationFields);
+
+export const updateMissingInput = z.object({
+	id: missingIdSchema,
+	...missingMutationFields,
+});
+
+export const deleteMissingInput = z.object({
+	id: missingIdSchema,
+});
+
+export const createMissingDiscography = createServerFn({ method: "POST" })
+	.validator(createMissingInput)
+	.middleware([adminAuthMiddleware, loggingMiddleware])
+	.handler(async ({ data }) => {
+		const messageId = resolveManualMessageId(data.messageId);
+		const notes = normalizeNullableText(data.notes);
+		const circleId = await resolveCircleIdByName(data.circleName, {
+			missingMessageId: messageId,
+		});
+
+		const searchVector = buildWeightedSearchVector({
+			a: data.circleName,
+			b: data.releases.map((r) => r.content),
+			c: notes ?? "",
+		});
+
+		try {
+			return await db.transaction(async (tx) => {
+				const [inserted] = await tx
+					.insert(missingDiscography)
+					.values({
+						circleName: data.circleName,
+						circleId,
+						messageId,
+						messageIndex: data.messageIndex,
+						notes,
+						searchVector,
+					})
+					.returning({
+						id: missingDiscography.id,
+						circleName: missingDiscography.circleName,
+					});
+
+				if (data.releases.length > 0) {
+					await tx.insert(missingRelease).values(
+						data.releases.map((rel, index) => ({
+							discographyId: inserted.id,
+							format: rel.format,
+							formatLabel: rel.formatLabel,
+							content: rel.content,
+							position: index,
+						})),
+					);
+				}
+
+				return inserted;
+			});
+		} catch (error) {
+			rethrowDbConstraintError(
+				error,
+				"A missing discography with this Discord message ID and index already exists.",
+			);
+		}
+	});
+
+export const updateMissingDiscography = createServerFn({ method: "POST" })
+	.validator(updateMissingInput)
+	.middleware([adminAuthMiddleware, loggingMiddleware])
+	.handler(async ({ data }) => {
+		const [existing] = await db
+			.select({
+				id: missingDiscography.id,
+				messageId: missingDiscography.messageId,
+			})
+			.from(missingDiscography)
+			.where(eq(missingDiscography.id, data.id))
+			.limit(1);
+
+		if (!existing) {
+			setResponseStatus(404);
+			throw new Error("Missing discography not found.");
+		}
+
+		const messageId = resolveManualMessageId(data.messageId, existing.messageId);
+		const notes = normalizeNullableText(data.notes);
+		const circleId = await resolveCircleIdByName(data.circleName, {
+			missingMessageId: messageId,
+		});
+
+		const searchVector = buildWeightedSearchVector({
+			a: data.circleName,
+			b: data.releases.map((r) => r.content),
+			c: notes ?? "",
+		});
+
+		try {
+			return await db.transaction(async (tx) => {
+				const [updated] = await tx
+					.update(missingDiscography)
+					.set({
+						circleName: data.circleName,
+						circleId,
+						messageId,
+						messageIndex: data.messageIndex,
+						notes,
+						searchVector,
+					})
+					.where(eq(missingDiscography.id, data.id))
+					.returning({
+						id: missingDiscography.id,
+						circleName: missingDiscography.circleName,
+					});
+
+				await tx.delete(missingRelease).where(eq(missingRelease.discographyId, data.id));
+
+				if (data.releases.length > 0) {
+					await tx.insert(missingRelease).values(
+						data.releases.map((rel, index) => ({
+							discographyId: data.id,
+							format: rel.format,
+							formatLabel: rel.formatLabel,
+							content: rel.content,
+							position: index,
+						})),
+					);
+				}
+
+				return updated;
+			});
+		} catch (error) {
+			rethrowDbConstraintError(
+				error,
+				"A missing discography with this Discord message ID and index already exists.",
+			);
+		}
+	});
+
+export const deleteMissingDiscography = createServerFn({ method: "POST" })
+	.validator(deleteMissingInput)
+	.middleware([adminAuthMiddleware, loggingMiddleware])
+	.handler(async ({ data: { id } }) => {
+		const deleted = await db
+			.delete(missingDiscography)
+			.where(eq(missingDiscography.id, id))
+			.returning({ id: missingDiscography.id });
+
+		if (deleted.length === 0) {
+			setResponseStatus(404);
+			throw new Error("Missing discography not found.");
+		}
+
+		return { ok: true };
 	});

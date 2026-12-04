@@ -8,6 +8,7 @@ import "../utils/prelude.ts";
 import {
 	buildWeightedSearchVector,
 	deleteByIdsInChunks,
+	isManualMessageId,
 	type ServerMetaKey,
 	updateServerMeta,
 	withSyncDb,
@@ -73,7 +74,10 @@ export async function syncSharing(channel: ShareChannel, inputArg?: string): Pro
 
 		const incomingMessageIds = new Set(entries.map((e) => e.messageId));
 		const staleIds = existingRows
-			.filter((row) => !incomingMessageIds.has(row.messageId))
+			.filter(
+				(row) =>
+					!isManualMessageId(row.messageId) && !incomingMessageIds.has(row.messageId),
+			)
 			.map((row) => row.id);
 
 		const deletedCount = staleIds.length;

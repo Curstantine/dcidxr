@@ -1,12 +1,17 @@
 import { useAsyncDebouncer } from "@tanstack/react-pacer";
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { type SubmitEvent, Suspense, useRef } from "react";
+import { LucidePencil, LucidePlus, LucideTrash2 } from "lucide-react";
+import { type SubmitEvent, Suspense, useRef, useState } from "react";
 
 import { requireSession } from "@/auth/func";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
+import {
+	ChangeLogFormDialog,
+	DeleteChangeLogDialog,
+} from "@/components/changelog/changelog-dialogs";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
@@ -25,7 +30,7 @@ import {
 	CHANGE_LOG_SEARCH_TYPE_ITEMS,
 	getChangeLogActionLabel,
 } from "@/utils/grammar";
-import { buildDiscordMessageLink, renderTextWithLinks } from "@/utils/links";
+import { buildDiscordMessageLink, isDiscordMessageId, renderTextWithLinks } from "@/utils/links";
 
 import type {
 	ChangeLogAction,
@@ -61,6 +66,13 @@ export const Route = createFileRoute("/changelog")({
 
 function RouteComponent() {
 	const { isAdmin } = Route.useRouteContext();
+	const [createOpen, setCreateOpen] = useState(false);
+	const [editTarget, setEditTarget] = useState<FetchChangeLogShape["entries"][number] | null>(
+		null,
+	);
+	const [deleteTarget, setDeleteTarget] = useState<FetchChangeLogShape["entries"][number] | null>(
+		null,
+	);
 
 	return (
 		<PageShell
@@ -73,16 +85,37 @@ function RouteComponent() {
 			}
 			footer={<ServerMetaFooter keys={CHANGELOG_META_KEYS} />}
 		>
-			<Form />
+			<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />
 
 			<Suspense fallback={<span>Loading...</span>}>
-				<Results />
+				<Results
+					isAdmin={isAdmin}
+					onEdit={(item) => setEditTarget(item)}
+					onDelete={(item) => setDeleteTarget(item)}
+				/>
 			</Suspense>
+
+			{isAdmin && (
+				<>
+					<ChangeLogFormDialog
+						open={createOpen || editTarget !== null}
+						entry={editTarget}
+						onClose={() => {
+							setCreateOpen(false);
+							setEditTarget(null);
+						}}
+					/>
+					<DeleteChangeLogDialog
+						entry={deleteTarget}
+						onClose={() => setDeleteTarget(null)}
+					/>
+				</>
+			)}
 		</PageShell>
 	);
 }
 
-function Form() {
+function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
 	const router = useRouter();
 	const { search, searchType, action } = Route.useSearch({
 		select: ({ search, searchType, action }) => ({
@@ -133,7 +166,11 @@ function Form() {
 		<search className="sticky top-18 z-50 bg-background pt-1">
 			<form
 				onSubmit={handleSubmit}
-				className="grid grid-cols-[1fr_8.5rem] items-center gap-1 sm:grid-cols-[7rem_1fr_8.5rem]"
+				className={
+					isAdmin
+						? "grid grid-cols-[1fr_8.5rem_auto] items-center gap-1 sm:grid-cols-[7rem_1fr_8.5rem_auto]"
+						: "grid grid-cols-[1fr_8.5rem] items-center gap-1 sm:grid-cols-[7rem_1fr_8.5rem]"
+				}
 			>
 				<FilterSelect<ChangeLogSearchType>
 					name="searchType"
@@ -167,6 +204,19 @@ function Form() {
 					}}
 				/>
 
+				{isAdmin && (
+					<Button
+						type="button"
+						size="icon"
+						aria-label="Add changelog entry"
+						title="Add changelog entry"
+						className="order-3 sm:order-4"
+						onClick={onOpenCreate}
+					>
+						<LucidePlus aria-hidden="true" />
+					</Button>
+				)}
+
 				<button type="submit" className="sr-only">
 					Search
 				</button>
@@ -175,7 +225,15 @@ function Form() {
 	);
 }
 
-function Results() {
+function Results({
+	isAdmin,
+	onEdit,
+	onDelete,
+}: {
+	isAdmin: boolean;
+	onEdit: (item: FetchChangeLogShape["entries"][number]) => void;
+	onDelete: (item: FetchChangeLogShape["entries"][number]) => void;
+}) {
 	const { search, searchType, action } = Route.useSearch({
 		select: ({ search, searchType, action }) => ({
 			search,
@@ -199,7 +257,14 @@ function Results() {
 			onFetchNextPage={() => fetchNextPage()}
 		>
 			{entries.map((item, index) => (
-				<ChangeLogCard key={item.id} item={item} deferred={index >= 6} />
+				<ChangeLogCard
+					key={item.id}
+					item={item}
+					deferred={index >= 6}
+					isAdmin={isAdmin}
+					onEdit={() => onEdit(item)}
+					onDelete={() => onDelete(item)}
+				/>
 			))}
 		</InfiniteResultsSection>
 	);
@@ -219,9 +284,15 @@ function getActionBadgeVariant(action: ChangeLogAction): "secondary" | "destruct
 function ChangeLogCard({
 	item,
 	deferred,
+	isAdmin,
+	onEdit,
+	onDelete,
 }: {
 	item: FetchChangeLogShape["entries"][number];
 	deferred?: boolean;
+	isAdmin: boolean;
+	onEdit: () => void;
+	onDelete: () => void;
 }) {
 	const posted = formatPostedDate(item.postedAt);
 
@@ -257,7 +328,7 @@ function ChangeLogCard({
 				</div>
 
 				<div className="flex shrink-0 items-center gap-1.5">
-					{item.collectionMessageId && (
+					{isDiscordMessageId(item.collectionMessageId) && (
 						<Button
 							type="button"
 							size="sm"
@@ -277,21 +348,47 @@ function ChangeLogCard({
 							#collections
 						</Button>
 					)}
-					<Button
-						type="button"
-						size="sm"
-						variant="link"
-						nativeButton={false}
-						render={
-							<a
-								href={buildDiscordMessageLink("changelog", item.messageId)}
-								target="_blank"
-								rel="noopener noreferrer"
-							/>
-						}
-					>
-						Discord
-					</Button>
+					{isDiscordMessageId(item.messageId) && (
+						<Button
+							type="button"
+							size="sm"
+							variant="link"
+							nativeButton={false}
+							render={
+								<a
+									href={buildDiscordMessageLink("changelog", item.messageId)}
+									target="_blank"
+									rel="noopener noreferrer"
+								/>
+							}
+						>
+							Discord
+						</Button>
+					)}
+					{isAdmin && (
+						<>
+							<Button
+								type="button"
+								size="icon-sm"
+								variant="outline"
+								aria-label={`Edit changelog entry ${item.id}`}
+								title="Edit changelog entry"
+								onClick={onEdit}
+							>
+								<LucidePencil aria-hidden="true" />
+							</Button>
+							<Button
+								type="button"
+								size="icon-sm"
+								variant="destructive"
+								aria-label={`Delete changelog entry ${item.id}`}
+								title="Delete changelog entry"
+								onClick={onDelete}
+							>
+								<LucideTrash2 aria-hidden="true" />
+							</Button>
+						</>
+					)}
 				</div>
 			</div>
 

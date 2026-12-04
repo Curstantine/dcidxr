@@ -19,15 +19,16 @@ export type SelectOption<T extends string> = {
 	readonly label: string;
 };
 
+function buildSelectItems<T extends string>(labels: Record<T, string>): readonly SelectOption<T>[] {
+	const entries = Object.entries(labels) as [T, string][];
+	return entries.map(([value, label]) => ({ value, label }));
+}
+
 function buildFilterItems<T extends string>(
 	allLabel: string,
 	labels: Record<T, string>,
 ): readonly SelectOption<"all" | T>[] {
-	const entries = Object.entries(labels) as [T, string][];
-	return [
-		{ value: "all", label: allLabel },
-		...entries.map(([value, label]) => ({ value, label })),
-	];
+	return [{ value: "all", label: allLabel }, ...buildSelectItems(labels)];
 }
 
 export const SEARCH_TYPE_ITEMS: readonly SelectOption<SearchType>[] = [
@@ -43,6 +44,9 @@ const MISSING_FORMAT_LABELS: Record<MissingFormat, string> = {
 	other: "Other",
 };
 
+export const MISSING_FORMAT_VALUE_ITEMS: readonly SelectOption<MissingFormat>[] =
+	buildSelectItems(MISSING_FORMAT_LABELS);
+
 export const MISSING_FORMAT_ITEMS: readonly SelectOption<MissingFormatFilter>[] = buildFilterItems(
 	"All formats",
 	MISSING_FORMAT_LABELS,
@@ -57,6 +61,9 @@ const CIRCLE_STATUS_LABELS: Record<CircleStatus, string> = {
 	incomplete: "Incomplete",
 	missing: "Missing",
 };
+
+export const CIRCLE_STATUS_ITEMS: readonly SelectOption<CircleStatus>[] =
+	buildSelectItems(CIRCLE_STATUS_LABELS);
 
 export function getCircleStatusLabel(status: CircleStatus): string {
 	return CIRCLE_STATUS_LABELS[status] ?? "";
@@ -74,6 +81,9 @@ const SHARE_FORMAT_LABELS: Record<ShareFormatKind, string> = {
 	lossy: "Lossy",
 	other: "Other",
 };
+
+export const SHARE_FORMAT_VALUE_ITEMS: readonly SelectOption<ShareFormatKind>[] =
+	buildSelectItems(SHARE_FORMAT_LABELS);
 
 export const SHARE_FORMAT_ITEMS: readonly SelectOption<ShareFormatFilter>[] = buildFilterItems(
 	"All formats",
@@ -98,6 +108,9 @@ const CHANGE_LOG_ACTION_LABELS: Record<ChangeLogAction, string> = {
 	removed: "Removed",
 	other: "Other",
 };
+
+export const CHANGE_LOG_ACTION_VALUE_ITEMS: readonly SelectOption<ChangeLogAction>[] =
+	buildSelectItems(CHANGE_LOG_ACTION_LABELS);
 
 export const CHANGE_LOG_ACTION_ITEMS: readonly SelectOption<ChangeLogActionFilter>[] =
 	buildFilterItems("All actions", CHANGE_LOG_ACTION_LABELS);
