@@ -49,7 +49,7 @@ export const Route = createFileRoute("/")({
 		search: search.search,
 		searchType: search.searchType,
 		includeTracks: search.includeTracks,
-		messageId: search.messageId,
+		circleId: search.circleId,
 	}),
 	loader: async ({ context, deps }) => {
 		context.queryClient.query(serverMetaQueryOptions(COLLECTIONS_META_KEYS)).catch(noop);
@@ -59,7 +59,7 @@ export const Route = createFileRoute("/")({
 					search: deps.search,
 					searchType: deps.searchType,
 					includeTracks: deps.includeTracks,
-					messageId: deps.messageId,
+					circleId: deps.circleId,
 				}),
 			)
 			.catch(noop);
@@ -132,12 +132,12 @@ function RouteComponent() {
 }
 
 function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
-	const { search, searchType, includeTracks, messageId } = Route.useSearch({
-		select: ({ search, searchType, includeTracks, messageId }) => ({
+	const { search, searchType, includeTracks, circleId } = Route.useSearch({
+		select: ({ search, searchType, includeTracks, circleId }) => ({
 			search,
 			searchType,
 			includeTracks,
-			messageId,
+			circleId,
 		}),
 	});
 
@@ -227,15 +227,15 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				)}
 			</SearchBar>
 
-			{messageId && (
+			{circleId !== undefined && (
 				<ActiveFilterBanner
-					message={`Filtered to Discord message ${messageId}`}
+					message={`Filtered to circle ID ${circleId}`}
 					clearTo="/"
 					clearSearch={{
 						search,
 						searchType,
 						includeTracks,
-						messageId: undefined,
+						circleId: undefined,
 						cursor: undefined,
 					}}
 					clearLabel="Clear filter"
@@ -254,16 +254,16 @@ function Results({
 	onEdit: (id: number) => void;
 	onDelete: (circle: { id: number; name: string }) => void;
 }) {
-	const { search, searchType, includeTracks, messageId } = Route.useSearch({
-		select: ({ search, searchType, includeTracks, messageId }) => ({
+	const { search, searchType, includeTracks, circleId } = Route.useSearch({
+		select: ({ search, searchType, includeTracks, circleId }) => ({
 			search,
 			searchType,
 			includeTracks,
-			messageId,
+			circleId,
 		}),
 	});
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
-		circlesInfiniteQueryOptions({ search, searchType, includeTracks, messageId }),
+		circlesInfiniteQueryOptions({ search, searchType, includeTracks, circleId }),
 	);
 
 	const circles = data.pages.flatMap((p) => p.circles);

@@ -387,11 +387,7 @@ function MissingDiscographyCard({
 						{item.circle ? (
 							<Link
 								to="/"
-								search={
-									item.circle.messageId
-										? { messageId: item.circle.messageId }
-										: { search: item.circle.name, searchType: "circle" }
-								}
+								search={{ circleId: item.circle.id }}
 								className="underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
 							>
 								{item.circleName}

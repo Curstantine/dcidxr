@@ -1,4 +1,3 @@
-import { takeIf } from "@jabascript/core";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
@@ -33,16 +32,15 @@ export const fetchCirclesInput = z.object({
 	cursorRank: z.optional(z.number()),
 	searchType: z._default(z.optional(z.enum(["all", "circle", "release"])), "all"),
 	includeTracks: z._default(z.optional(z.boolean()), false),
-	messageId: z.optional(z.string().check(z.trim())),
+	circleId: z.optional(z.coerce.number().check(z.int(), z.positive())),
 });
 
 export const fetchCircles = createServerFn({ method: "GET" })
 	.validator(fetchCirclesInput)
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(
-		async ({ data: { search, cursor, cursorRank, searchType, includeTracks, messageId } }) => {
+		async ({ data: { search, cursor, cursorRank, searchType, includeTracks, circleId } }) => {
 			const { sv, svs } = normalizeSearch(search);
-			const msgId = takeIf(messageId, (x) => x !== undefined && x !== "") ?? undefined;
 
 			const isFts = searchType === "all" && sv !== undefined;
 			let releaseWhere: { name: { ilike: string } } | undefined;
@@ -54,7 +52,7 @@ export const fetchCircles = createServerFn({ method: "GET" })
 				orderBy: { id: "asc" },
 				where: {
 					...(cursor !== undefined && !isFts ? { id: { gt: cursor } } : {}),
-					...(msgId !== undefined ? { messageId: msgId } : {}),
+					...(circleId !== undefined ? { id: circleId } : {}),
 				},
 			};
 
@@ -121,10 +119,10 @@ export const circlesInfiniteQueryOptions = ({
 	search,
 	searchType,
 	includeTracks,
-	messageId,
+	circleId,
 }: z.input<typeof fetchCirclesInput>) =>
 	infiniteQueryOptions({
-		queryKey: ["circles", search, searchType, includeTracks, messageId],
+		queryKey: ["circles", search, searchType, includeTracks, circleId],
 		initialPageParam: undefined as IdRankPageParam,
 		queryFn: ({ pageParam }) =>
 			fetchCircles({
@@ -132,7 +130,7 @@ export const circlesInfiniteQueryOptions = ({
 					search,
 					searchType,
 					includeTracks,
-					messageId,
+					circleId,
 					cursor: pageParam?.cursor,
 					cursorRank: pageParam?.cursorRank,
 				},
