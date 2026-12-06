@@ -1,4 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { LucideGitBranch } from "lucide-react";
 import { type ReactNode, Suspense } from "react";
 
@@ -49,6 +50,12 @@ export function PageShell({
 				{footer ? <Suspense fallback={null}>{footer}</Suspense> : null}
 
 				<div className="flex-1" />
+				<Link
+					to="/legal"
+					className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+				>
+					Privacy &amp; Terms
+				</Link>
 				<a
 					href={import.meta.env.VITE_SOURCE_URL}
 					target="_blank"

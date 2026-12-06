@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ChangelogRouteImport } from './routes/changelog'
 import { Route as HelpRouteImport } from './routes/help'
+import { Route as LegalRouteImport } from './routes/legal'
 import { Route as MiscRouteImport } from './routes/misc'
 import { Route as MissingRouteImport } from './routes/missing'
 import { Route as OstRouteImport } from './routes/ost'
@@ -33,6 +34,11 @@ const ChangelogRoute = ChangelogRouteImport.update({
 const HelpRoute = HelpRouteImport.update({
   id: '/help',
   path: '/help',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LegalRoute = LegalRouteImport.update({
+  id: '/legal',
+  path: '/legal',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MiscRoute = MiscRouteImport.update({
@@ -75,6 +81,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/changelog': typeof ChangelogRoute
   '/help': typeof HelpRoute
+  '/legal': typeof LegalRoute
   '/misc': typeof MiscRoute
   '/missing': typeof MissingRoute
   '/ost': typeof OstRoute
@@ -87,6 +94,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/changelog': typeof ChangelogRoute
   '/help': typeof HelpRoute
+  '/legal': typeof LegalRoute
   '/misc': typeof MiscRoute
   '/missing': typeof MissingRoute
   '/ost': typeof OstRoute
@@ -100,6 +108,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/changelog': typeof ChangelogRoute
   '/help': typeof HelpRoute
+  '/legal': typeof LegalRoute
   '/misc': typeof MiscRoute
   '/missing': typeof MissingRoute
   '/ost': typeof OstRoute
@@ -114,6 +123,7 @@ export interface FileRouteTypes {
     | '/'
     | '/changelog'
     | '/help'
+    | '/legal'
     | '/misc'
     | '/missing'
     | '/ost'
@@ -126,6 +136,7 @@ export interface FileRouteTypes {
     | '/'
     | '/changelog'
     | '/help'
+    | '/legal'
     | '/misc'
     | '/missing'
     | '/ost'
@@ -138,6 +149,7 @@ export interface FileRouteTypes {
     | '/'
     | '/changelog'
     | '/help'
+    | '/legal'
     | '/misc'
     | '/missing'
     | '/ost'
@@ -151,6 +163,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ChangelogRoute: typeof ChangelogRoute
   HelpRoute: typeof HelpRoute
+  LegalRoute: typeof LegalRoute
   MiscRoute: typeof MiscRoute
   MissingRoute: typeof MissingRoute
   OstRoute: typeof OstRoute
@@ -181,6 +194,13 @@ declare module '@tanstack/react-router' {
       path: '/help'
       fullPath: '/help'
       preLoaderRoute: typeof HelpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/legal': {
+      id: '/legal'
+      path: '/legal'
+      fullPath: '/legal'
+      preLoaderRoute: typeof LegalRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/misc': {
@@ -239,6 +259,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ChangelogRoute: ChangelogRoute,
   HelpRoute: HelpRoute,
+  LegalRoute: LegalRoute,
   MiscRoute: MiscRoute,
   MissingRoute: MissingRoute,
   OstRoute: OstRoute,
@@ -252,10 +273,11 @@ export const routeTree = rootRouteImport
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
+import type { startInstance } from './start.ts'
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
     router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }
