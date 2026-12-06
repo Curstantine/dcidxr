@@ -9,16 +9,28 @@ import { downloadSharingImages } from "./sharing/download-images.ts";
 import { syncSharing } from "./sharing/sync.ts";
 import { transformSharing } from "./sharing/transform.ts";
 import { uploadSharingImages } from "./sharing/upload-images.ts";
-import { withSyncDb } from "./utils/db.ts";
+import { type SyncDb, withSyncDb } from "./utils/db.ts";
 import { formatDuration, formatError } from "./utils/index.ts";
 import { hasR2Config } from "./utils/r2.ts";
 
 import "./utils/prelude.ts";
 
 type CommandHandler = (inputArg?: string, outputArg?: string) => Promise<void>;
+type GroupName = "collections" | "missing" | "misc" | "ost" | "upload" | "change-log";
+type PipelineStep = { label: string; run: () => Promise<void> };
+
+const ALL_GROUPS: readonly GroupName[] = [
+	"collections",
+	"missing",
+	"misc",
+	"ost",
+	"upload",
+	"change-log",
+];
 
 function createSharingCommands(channel: "misc" | "ost" | "upload"): Record<string, CommandHandler> {
 	return {
+		all: () => runGroupAll(channel),
 		transform: (inputArg, outputArg) => transformSharing(channel, inputArg, outputArg),
 		"download-images": async (inputArg, outputArg) => {
 			await downloadSharingImages(channel, inputArg, outputArg);
@@ -32,13 +44,15 @@ function createSharingCommands(channel: "misc" | "ost" | "upload"): Record<strin
 	};
 }
 
-const COMMANDS: Record<string, Record<string, CommandHandler>> = {
+const COMMANDS: Record<GroupName, Record<string, CommandHandler>> = {
 	collections: {
+		all: () => runGroupAll("collections"),
 		transform: (inputArg, outputArg) => transform(inputArg, outputArg),
 		fetch: (inputArg, outputArg) => fetchReleases(inputArg, outputArg),
 		sync: (inputArg) => sync(inputArg),
 	},
 	missing: {
+		all: () => runGroupAll("missing"),
 		transform: (inputArg, outputArg) => transformMissing(inputArg, outputArg),
 		sync: (inputArg, outputArg) => syncMissing(inputArg, outputArg),
 	},
@@ -46,54 +60,90 @@ const COMMANDS: Record<string, Record<string, CommandHandler>> = {
 	ost: createSharingCommands("ost"),
 	upload: createSharingCommands("upload"),
 	"change-log": {
+		all: () => runGroupAll("change-log"),
 		transform: (inputArg, outputArg) => transformChangeLog(inputArg, outputArg),
 		sync: (inputArg) => syncChangeLog(inputArg),
 	},
 };
 
-async function runAll(): Promise<void> {
-	const r2Configured = hasR2Config();
-	const sharingChannels = ["misc", "ost", "upload"] as const;
-
-	await withSyncDb(async (sharedDb) => {
-		const steps: Array<{ label: string; run: () => Promise<void> }> = [
-			{ label: "collections transform", run: () => transform() },
-			{ label: "collections fetch", run: () => fetchReleases() },
-			{ label: "collections sync", run: () => sync(undefined, sharedDb) },
-			{ label: "missing transform", run: () => transformMissing() },
-			{ label: "missing sync", run: () => syncMissing(undefined, undefined, sharedDb) },
-			...sharingChannels.flatMap((ch) => [
-				{ label: `${ch} transform`, run: () => transformSharing(ch) },
+function createGroupSteps(
+	group: GroupName,
+	sharedDb: SyncDb,
+	r2Configured: boolean,
+	scope: string,
+): PipelineStep[] {
+	switch (group) {
+		case "collections":
+			return [
+				{ label: "collections transform", run: () => transform() },
+				{ label: "collections fetch", run: () => fetchReleases() },
+				{ label: "collections sync", run: () => sync(undefined, sharedDb) },
+			];
+		case "missing":
+			return [
+				{ label: "missing transform", run: () => transformMissing() },
+				{ label: "missing sync", run: () => syncMissing(undefined, undefined, sharedDb) },
+			];
+		case "misc":
+		case "ost":
+		case "upload":
+			return [
+				{ label: `${group} transform`, run: () => transformSharing(group) },
 				...(r2Configured
 					? [
 							{
-								label: `${ch} download-images`,
+								label: `${group} download-images`,
 								run: async () => {
-									await downloadSharingImages(ch);
+									await downloadSharingImages(group);
 								},
 							},
-							{ label: `${ch} upload-images`, run: () => uploadSharingImages(ch) },
+							{
+								label: `${group} upload-images`,
+								run: () => uploadSharingImages(group),
+							},
 						]
 					: [
 							{
-								label: `${ch} images (skipped)`,
+								label: `${group} images (skipped)`,
 								run: async () => {
 									console.log(
-										`[all] Skipping ${ch} image download/upload (R2 env vars not configured).`,
+										`[${scope}] Skipping ${group} image download/upload (R2 env vars not configured).`,
 									);
 								},
 							},
 						]),
-				{ label: `${ch} sync`, run: () => syncSharing(ch, undefined, sharedDb) },
-			]),
-			{ label: "change-log transform", run: () => transformChangeLog() },
-			{ label: "change-log sync", run: () => syncChangeLog(undefined, sharedDb) },
-		];
+				{ label: `${group} sync`, run: () => syncSharing(group, undefined, sharedDb) },
+			];
+		case "change-log":
+			return [
+				{ label: "change-log transform", run: () => transformChangeLog() },
+				{ label: "change-log sync", run: () => syncChangeLog(undefined, sharedDb) },
+			];
+	}
+}
 
-		for (const step of steps) {
-			console.log(`\n=== [all] ${step.label} ===`);
-			await step.run();
-		}
+async function runSteps(scope: string, steps: PipelineStep[]): Promise<void> {
+	for (const step of steps) {
+		console.log(`\n=== [${scope}] ${step.label} ===`);
+		await step.run();
+	}
+}
+
+async function runGroupAll(group: GroupName): Promise<void> {
+	const r2Configured = hasR2Config();
+	await withSyncDb(async (sharedDb) => {
+		const steps = createGroupSteps(group, sharedDb, r2Configured, group);
+		await runSteps(group, steps);
+	});
+}
+
+async function runAll(): Promise<void> {
+	const r2Configured = hasR2Config();
+	await withSyncDb(async (sharedDb) => {
+		const steps = ALL_GROUPS.flatMap((group) =>
+			createGroupSteps(group, sharedDb, r2Configured, "all"),
+		);
+		await runSteps("all", steps);
 	});
 }
 
@@ -123,7 +173,8 @@ async function main(): Promise<void> {
 		return;
 	}
 
-	const group = subcommand ? COMMANDS[subcommand] : undefined;
+	const group =
+		subcommand && subcommand in COMMANDS ? COMMANDS[subcommand as GroupName] : undefined;
 	if (!group) {
 		printUsage();
 		process.exitCode = 1;
@@ -151,11 +202,14 @@ async function main(): Promise<void> {
 function printUsage(): void {
 	console.error("Usage:");
 	console.error("  node src/index.ts all");
+	console.error("  node src/index.ts collections all");
 	console.error("  node src/index.ts collections transform [inputPath] [outputPath]");
 	console.error("  node src/index.ts collections fetch [inputPath] [outputPath]");
 	console.error("  node src/index.ts collections sync [inputPath]");
+	console.error("  node src/index.ts missing all");
 	console.error("  node src/index.ts missing transform [inputPath] [outputPath]");
 	console.error("  node src/index.ts missing sync [inputPath]");
+	console.error("  node src/index.ts <misc|ost|upload> all");
 	console.error("  node src/index.ts <misc|ost|upload> transform [inputPath] [outputPath]");
 	console.error(
 		"  node src/index.ts <misc|ost|upload> download-images [inputPath] [manifestPath]",
@@ -163,6 +217,7 @@ function printUsage(): void {
 	console.error("  node src/index.ts <misc|ost|upload> upload-images [inputPath] [outputPath]");
 	console.error("  node src/index.ts <misc|ost|upload> images [inputPath] [outputPath]");
 	console.error("  node src/index.ts <misc|ost|upload> sync [inputPath]");
+	console.error("  node src/index.ts change-log all");
 	console.error("  node src/index.ts change-log transform [inputPath] [outputPath]");
 	console.error("  node src/index.ts change-log sync [inputPath]");
 	console.error("");
