@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import {
+	DEFAULT_CHANNEL_IDS,
 	extractUrlsWithContext,
 	getHostname,
 	isClearedSlot,
@@ -38,12 +39,6 @@ const IMAGE_EXTENSIONS = new Set([
 	".tif",
 	".tiff",
 ]);
-
-const DEFAULT_CHANNEL_IDS: Record<ShareChannel, string> = {
-	misc: "541811241824288779",
-	ost: "542287396943822851",
-	upload: "509386004944388097",
-};
 
 const COLON_LABEL_REGEX =
 	/^\s*([A-Za-z0-9\s/()[\].+&'†-]{1,50}?)\s*[:：](?!\/\/)(?![A-Za-z0-9_]+[:：](?:\s|$))\s*(.*)$/;

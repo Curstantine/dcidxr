@@ -1,4 +1,4 @@
-import type { DbCircleStatus, FetchGroup } from "./types.ts";
+import type { CrawledGroup, DbCircleStatus } from "./types.ts";
 
 export function normalizeString(value: string | null | undefined): string | null {
 	if (typeof value !== "string") return null;
@@ -21,7 +21,7 @@ export function normalizeStatus(status: string | null | undefined): DbCircleStat
 	}
 }
 
-export function buildStatusText(group: FetchGroup, mappedStatus: DbCircleStatus): string {
+export function buildStatusText(group: CrawledGroup, mappedStatus: DbCircleStatus): string {
 	const sourceStatus = normalizeString(group.status);
 	const statusMeta = normalizeString(group.statusMeta);
 

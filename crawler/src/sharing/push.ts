@@ -5,11 +5,11 @@ import { eq, sql } from "drizzle-orm";
 
 import {
 	buildWeightedSearchVector,
+	type CrawlerDb,
 	deleteStaleNonManualRows,
 	type ServerMetaKey,
-	type SyncDb,
 	updateServerMeta,
-	withSyncDb,
+	withDb,
 } from "../utils/db.ts";
 import { readJsonFile, readOptionalJsonFile, resolvePath } from "../utils/files.ts";
 import { chunkIter, dedupeByKey, mapWithConcurrency } from "../utils/index.ts";
@@ -42,10 +42,10 @@ async function loadOptionalImagesIndex(
 	return payload.imagesByMessageId ?? {};
 }
 
-export async function syncSharing(
+export async function pushSharing(
 	channel: ShareChannel,
 	inputArg?: string,
-	existingDb?: SyncDb,
+	existingDb?: CrawlerDb,
 ): Promise<void> {
 	const inputPath = resolvePath(inputArg, `dist/${channel}/transformed.json`);
 	const imagesIndexPath = path.join(path.dirname(inputPath), "images.json");
@@ -62,7 +62,7 @@ export async function syncSharing(
 		return;
 	}
 
-	await withSyncDb(async (db) => {
+	await withDb(async (db) => {
 		const existingRows = await db
 			.select({
 				id: sharedRelease.id,

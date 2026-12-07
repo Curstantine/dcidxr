@@ -38,18 +38,20 @@ export type Release = {
 	files: ReleaseFile[];
 };
 
-export type FetchGroup = GroupBase & {
+export type ChannelGroup = "collections" | "missing" | "misc" | "ost" | "upload" | "change-log";
+
+export type CrawledGroup = GroupBase & {
 	releases: Release[];
 	errors: string[];
 };
 
-export type FetchInputPayload = TransformOutputPayload;
+export type CrawlInputPayload = TransformOutputPayload;
 
-export type FetchOutputPayload = {
-	groups: FetchGroup[];
+export type CrawlOutputPayload = {
+	groups: CrawledGroup[];
 };
 
-export type SyncInputPayload = FetchOutputPayload;
+export type PushInputPayload = CrawlOutputPayload;
 
 export type MissingReleaseEntry = {
 	format: MissingFormat;

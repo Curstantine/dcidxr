@@ -1,4 +1,5 @@
 import {
+	DEFAULT_CHANNEL_IDS,
 	isClearedSlot,
 	resolveDiscordIds,
 	stripInvisible,
@@ -13,7 +14,6 @@ import type {
 	DiscordMessage,
 } from "../utils/types.ts";
 
-const DEFAULT_CHANNEL_ID = "778269331363856424";
 const COLLECTIONS_CHANNEL_LINK_REGEX =
 	/https?:\/\/discord\.com\/channels\/\d+\/701432222187782174\/(\d+)/i;
 const DISCORD_CHANNEL_LINK_ONLY_REGEX = /^<?https?:\/\/discord\.com\/channels\/\d+\/\d+\/\d+>?$/i;
@@ -259,7 +259,7 @@ export async function transformChangeLog(inputArg?: string, outputArg?: string):
 		throw new Error("Invalid input JSON: expected top-level 'messages' array.");
 	}
 
-	const { guildId, channelId } = resolveDiscordIds(inputJson, DEFAULT_CHANNEL_ID);
+	const { guildId, channelId } = resolveDiscordIds(inputJson, DEFAULT_CHANNEL_IDS["change-log"]);
 
 	const entries = collectChangeLogEntries(inputJson.messages as DiscordMessage[]);
 

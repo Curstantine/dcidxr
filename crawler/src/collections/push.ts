@@ -3,15 +3,15 @@ import { eq, inArray } from "drizzle-orm";
 
 import {
 	buildWeightedSearchVector,
+	type CrawlerDb,
 	deleteByIdsInChunks,
-	type SyncDb,
 	updateServerMeta,
-	withSyncDb,
+	withDb,
 } from "../utils/db.ts";
 import { readJsonFile, resolvePath } from "../utils/files.ts";
 import { bToMB, chunkIter, dedupeByKey, mapWithConcurrency } from "../utils/index.ts";
 import { buildStatusText, normalizeStatus, normalizeString } from "../utils/strings.ts";
-import type { DbCircleStatus, FetchGroup, Release, SyncInputPayload } from "../utils/types.ts";
+import type { CrawledGroup, DbCircleStatus, PushInputPayload, Release } from "../utils/types.ts";
 
 const SYNC_CONCURRENCY = 5;
 const CHUNK_SIZE = 1000;
@@ -39,9 +39,9 @@ function sameSortedStrings(a: string[], b: string[]): boolean {
 	return sa.every((v, i) => v === sb[i]);
 }
 
-export async function sync(inputArg?: string, existingDb?: SyncDb): Promise<void> {
+export async function pushCollections(inputArg?: string, existingDb?: CrawlerDb): Promise<void> {
 	const inputPath = resolvePath(inputArg, "dist/collections/releases.json");
-	const input = await readJsonFile<SyncInputPayload>(inputPath);
+	const input = await readJsonFile<PushInputPayload>(inputPath);
 
 	if (!Array.isArray(input.groups)) {
 		throw new Error("Invalid input JSON: expected top-level 'groups' array.");
@@ -49,11 +49,11 @@ export async function sync(inputArg?: string, existingDb?: SyncDb): Promise<void
 
 	const circles = input.groups.map(normalizeCircle);
 	if (circles.length === 0) {
-		console.warn("No groups found. Nothing to sync.");
+		console.warn("No groups found. Nothing to push.");
 		return;
 	}
 
-	await withSyncDb(async (db) => {
+	await withDb(async (db) => {
 		const existingByName = new Map<string, ExistingCircleRow>();
 
 		const names = circles.map((x) => x.circle);
@@ -78,7 +78,7 @@ export async function sync(inputArg?: string, existingDb?: SyncDb): Promise<void
 
 		const missing = circles
 			.filter((x) => !existingByName.has(x.circle))
-			.map(fetchGroupToCircleInsert);
+			.map(crawledGroupToCircleInsert);
 
 		console.log("Inserting", missing.length, "missing circles...");
 
@@ -214,7 +214,7 @@ export async function sync(inputArg?: string, existingDb?: SyncDb): Promise<void
 						}
 					}
 
-					const nextMeta = fetchGroupToCircleInsert(group);
+					const nextMeta = crawledGroupToCircleInsert(group);
 					const metaChanged =
 						currentCircle.status !== nextMeta.status ||
 						currentCircle.statusText !== nextMeta.statusText ||
@@ -391,7 +391,7 @@ export async function sync(inputArg?: string, existingDb?: SyncDb): Promise<void
 	}, existingDb);
 }
 
-const fetchGroupToCircleInsert = (x: FetchGroup): typeof collectionCircle.$inferInsert => {
+const crawledGroupToCircleInsert = (x: CrawledGroup): typeof collectionCircle.$inferInsert => {
 	const status = normalizeStatus(x.status);
 	return {
 		name: x.circle,
@@ -402,7 +402,7 @@ const fetchGroupToCircleInsert = (x: FetchGroup): typeof collectionCircle.$infer
 	};
 };
 
-const normalizeCircle = (c: FetchGroup): FetchGroup => {
+const normalizeCircle = (c: CrawledGroup): CrawledGroup => {
 	const circleName = normalizeString(c.circle);
 	if (!circleName) throw new Error("Invalid group: expected non-empty 'circle' name.");
 

@@ -3,12 +3,12 @@ import { eq, inArray } from "drizzle-orm";
 
 import {
 	buildWeightedSearchVector,
+	type CrawlerDb,
 	deleteStaleNonManualRows,
 	entryKey,
 	loadCircleIdLookup,
-	type SyncDb,
 	updateServerMeta,
-	withSyncDb,
+	withDb,
 } from "../utils/db.ts";
 import { readJsonFile, readOptionalJsonFile, resolvePath } from "../utils/files.ts";
 import { chunkIter, mapWithConcurrency } from "../utils/index.ts";
@@ -30,10 +30,10 @@ function buildReleasesSignature(
 		.join("\n");
 }
 
-export async function syncMissing(
+export async function pushMissing(
 	inputArg?: string,
 	collectionsArg?: string,
-	existingDb?: SyncDb,
+	existingDb?: CrawlerDb,
 ): Promise<void> {
 	const inputPath = resolvePath(inputArg, "dist/missing/transformed.json");
 	const collectionsPath = resolvePath(collectionsArg, "dist/collections/transformed.json");
@@ -45,13 +45,13 @@ export async function syncMissing(
 
 	const entries = input.discographies;
 	if (entries.length === 0) {
-		console.warn("No missing discographies found. Nothing to sync.");
+		console.warn("No missing discographies found. Nothing to push.");
 		return;
 	}
 
 	const collections = await readOptionalJsonFile<TransformOutputPayload>(collectionsPath);
 
-	await withSyncDb(async (db) => {
+	await withDb(async (db) => {
 		const lookupCircleId = await loadCircleIdLookup(db);
 
 		const circleIdByMessageId = new Map<string, number>();

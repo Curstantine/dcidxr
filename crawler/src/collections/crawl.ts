@@ -11,9 +11,9 @@ import {
 	withRetry,
 } from "../utils/index.ts";
 import type {
-	FetchGroup,
-	FetchInputPayload,
-	FetchOutputPayload,
+	CrawledGroup,
+	CrawlInputPayload,
+	CrawlOutputPayload,
 	Release,
 	ReleaseFile,
 } from "../utils/types.ts";
@@ -203,10 +203,10 @@ function dedupeReleases(releases: Release[]): Release[] {
 	);
 }
 
-export async function fetchReleases(inputArg?: string, outputArg?: string): Promise<void> {
+export async function crawlReleases(inputArg?: string, outputArg?: string): Promise<void> {
 	const inputPath = resolvePath(inputArg, "dist/collections/transformed.json");
 	const outputPath = resolvePath(outputArg, "dist/collections/releases.json");
-	const inputJson = await readJsonFile<FetchInputPayload>(inputPath);
+	const inputJson = await readJsonFile<CrawlInputPayload>(inputPath);
 
 	if (!Array.isArray(inputJson.groups)) {
 		throw new Error("Invalid input JSON: expected top-level 'groups' array.");
@@ -226,7 +226,7 @@ export async function fetchReleases(inputArg?: string, outputArg?: string): Prom
 		async (task) => {
 			processedLinkCount += 1;
 			console.log(
-				`[${processedLinkCount}/${totalLinks}] Fetching ${task.circle}: ${task.link}`,
+				`[${processedLinkCount}/${totalLinks}] Crawling ${task.circle}: ${task.link}`,
 			);
 
 			try {
@@ -259,7 +259,7 @@ export async function fetchReleases(inputArg?: string, outputArg?: string): Prom
 		}
 	}
 
-	const outputGroups: FetchGroup[] = groups.map((group, groupIndex) => {
+	const outputGroups: CrawledGroup[] = groups.map((group, groupIndex) => {
 		const accumulator = groupAccumulators[groupIndex];
 		const releases = dedupeReleases(accumulator.releases).sort((a, b) =>
 			a.name.localeCompare(b.name),
@@ -272,7 +272,7 @@ export async function fetchReleases(inputArg?: string, outputArg?: string): Prom
 		};
 	});
 
-	const outputJson: FetchOutputPayload = { groups: outputGroups };
+	const outputJson: CrawlOutputPayload = { groups: outputGroups };
 	await writeJsonFile(outputPath, outputJson);
 
 	const totalReleases = outputGroups.reduce((sum, group) => sum + group.releases.length, 0);

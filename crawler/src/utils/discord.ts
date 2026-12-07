@@ -1,6 +1,39 @@
-import type { DiscordExportPayload, DiscordMention } from "./types.ts";
+import type { ChannelGroup, DiscordExportPayload, DiscordMention } from "./types.ts";
 
 export const DEFAULT_GUILD_ID = "505438028441845795";
+
+export const DEFAULT_CHANNEL_IDS: Record<ChannelGroup, string> = {
+	collections: "701432222187782174",
+	missing: "790914061066829824",
+	misc: "541811241824288779",
+	ost: "542287396943822851",
+	upload: "509386004944388097",
+	"change-log": "778269331363856424",
+};
+
+const CHANNEL_ENV_KEYS: Record<ChannelGroup, string> = {
+	collections: "DISCORD_CHANNEL_COLLECTIONS",
+	missing: "DISCORD_CHANNEL_MISSING",
+	misc: "DISCORD_CHANNEL_MISC",
+	ost: "DISCORD_CHANNEL_OST",
+	upload: "DISCORD_CHANNEL_UPLOAD",
+	"change-log": "DISCORD_CHANNEL_CHANGE_LOG",
+};
+
+export function resolveChannelId(group: ChannelGroup, explicitChannelId?: string): string {
+	const explicit = explicitChannelId?.trim();
+	if (explicit) return explicit;
+
+	const envValue = process.env[CHANNEL_ENV_KEYS[group]]?.trim();
+	if (envValue) return envValue;
+
+	return DEFAULT_CHANNEL_IDS[group];
+}
+
+export function resolveConfiguredGuildId(): string {
+	const envValue = process.env.DISCORD_GUILD_ID?.trim();
+	return envValue && envValue.length > 0 ? envValue : DEFAULT_GUILD_ID;
+}
 
 export function resolveDiscordIds(
 	payload: DiscordExportPayload,
@@ -174,16 +207,19 @@ function buildMentionPattern(mentions: DiscordMention[] | undefined): RegExp {
 	);
 }
 
+const RAW_DISCORD_MENTION_REGEX = /<@(?:!|&)?\d+>/g;
+
 export function stripMentionsFromContent(
 	content: string,
 	mentions: DiscordMention[] | undefined,
 ): string {
-	const hasAt = content.includes("@");
+	const strippedRaw = content.replace(RAW_DISCORD_MENTION_REGEX, "");
+	const hasAt = strippedRaw.includes("@");
 	const mentionPattern = hasAt ? buildMentionPattern(mentions) : null;
 
 	const cleanedLines: string[] = [];
 
-	for (const rawLine of content.split(/\r?\n/)) {
+	for (const rawLine of strippedRaw.split(/\r?\n/)) {
 		let line = stripInvisible(rawLine).replace(/\s{2,}/g, " ");
 
 		if (line.trim().length === 0) {

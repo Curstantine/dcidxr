@@ -31,11 +31,11 @@ Guidance for coding agents working in the `dcidxr` monorepo.
 
 ## Crawler (`crawler/`)
 
-- Entry point is `crawler/src/index.ts`, dispatched as `all` or `<group> <action> [inputPath] [outputPath]`:
-    - `all`: runs all channel pipelines in sequence (skips image download/upload when R2 env vars are unset)
-    - `collections`: `transform`, `fetch`, `sync`
-    - `missing`: `transform`, `sync`
-    - `misc` | `ost` | `upload`: `transform`, `download-images`, `upload-images`, `images`, `sync`
-    - `change-log`: `transform`, `sync`
+- Entry point is `crawler/src/index.ts`, dispatched as `all` or `<group> <action> [arg1] [arg2]`:
+    - `all`: runs all channel pipelines in sequence (skips Discord `fetch` when `DISCORD_BOT_TOKEN` is unset, and skips image download/upload when R2 env vars are unset)
+    - `collections`: `fetch`, `transform`, `crawl`, `push`
+    - `missing`: `fetch`, `transform`, `push`
+    - `misc` | `ost` | `upload`: `fetch`, `transform`, `download-images`, `upload-images`, `images`, `push`
+    - `change-log`: `fetch`, `transform`, `push`
 - `crawler/src/utils/prelude.ts` loads `.env.local` and `.env` from `crawler/`.
 - `crawler/src/utils/db.ts` handles Neon serverless pooling, database wakeup retries, Kuroshiro romaji initialization, and weighted search vector generation.

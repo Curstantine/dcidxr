@@ -1,4 +1,9 @@
-import { isClearedSlot, resolveDiscordIds, stripInvisible } from "../utils/discord.ts";
+import {
+	DEFAULT_CHANNEL_IDS,
+	isClearedSlot,
+	resolveDiscordIds,
+	stripInvisible,
+} from "../utils/discord.ts";
 import { readJsonFile, resolvePath, writeJsonFile } from "../utils/files.ts";
 import type {
 	DiscordExportPayload,
@@ -8,8 +13,6 @@ import type {
 	MissingReleaseEntry,
 	MissingTransformOutputPayload,
 } from "../utils/types.ts";
-
-const DEFAULT_CHANNEL_ID = "790914061066829824";
 
 const RESERVATION_SLOT_REGEX = /^(?:\.+|\/+|\(\.+\))$/;
 const BOLD_LINE_REGEX = /^\*{2,3}\s*(.+?)\s*\*{2,3}(.*)$/;
@@ -357,7 +360,7 @@ export async function transformMissing(inputArg?: string, outputArg?: string): P
 		throw new Error("Invalid input JSON: expected top-level 'messages' array.");
 	}
 
-	const { guildId, channelId } = resolveDiscordIds(inputJson, DEFAULT_CHANNEL_ID);
+	const { guildId, channelId } = resolveDiscordIds(inputJson, DEFAULT_CHANNEL_IDS.missing);
 
 	const discographies = collectMissingDiscographies(inputJson.messages as DiscordMessage[]);
 

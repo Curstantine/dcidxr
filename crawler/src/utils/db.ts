@@ -9,11 +9,11 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { chunkIter, formatError } from "./index.ts";
 import { clearRomajiCache, getRomaji, hasJapanese, initRomaji } from "./romaji.ts";
 
-function createSyncDb(pool: Pool) {
+function createDb(pool: Pool) {
 	return drizzle({ client: pool, relations });
 }
 
-export type SyncDb = ReturnType<typeof createSyncDb>;
+export type CrawlerDb = ReturnType<typeof createDb>;
 export type ServerMetaKey = (typeof serverMetaKeyEnum.enumValues)[number];
 
 export const MANUAL_MESSAGE_ID_PREFIX = "manual-";
@@ -26,7 +26,7 @@ export function entryKey(messageId: string, messageIndex: number): string {
 	return `${messageId}:${messageIndex}`;
 }
 
-export async function wakeupDatabase(db: SyncDb, retries = 3): Promise<void> {
+export async function wakeupDatabase(db: CrawlerDb, retries = 3): Promise<void> {
 	for (let i = 0; i < retries; i++) {
 		try {
 			console.log("Checking database connection (waking up if asleep)...");
@@ -43,9 +43,9 @@ export async function wakeupDatabase(db: SyncDb, retries = 3): Promise<void> {
 	throw new Error("Failed to wake up the database after multiple attempts.");
 }
 
-export async function withSyncDb<T>(
-	fn: (db: SyncDb) => Promise<T>,
-	existingDb?: SyncDb,
+export async function withDb<T>(
+	fn: (db: CrawlerDb) => Promise<T>,
+	existingDb?: CrawlerDb,
 ): Promise<T> {
 	if (existingDb) {
 		return await fn(existingDb);
@@ -56,7 +56,7 @@ export async function withSyncDb<T>(
 	}
 
 	const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
-	const db = createSyncDb(pool);
+	const db = createDb(pool);
 
 	try {
 		await wakeupDatabase(db);
@@ -68,7 +68,7 @@ export async function withSyncDb<T>(
 	}
 }
 
-export async function updateServerMeta(db: SyncDb, key: ServerMetaKey): Promise<void> {
+export async function updateServerMeta(db: CrawlerDb, key: ServerMetaKey): Promise<void> {
 	const value = new Date().toISOString();
 	await db
 		.insert(serverMeta)
@@ -142,7 +142,7 @@ export async function buildWeightedSearchVector({
 }
 
 export async function deleteByIdsInChunks<TId>(
-	dbOrTx: Pick<SyncDb, "delete">,
+	dbOrTx: Pick<CrawlerDb, "delete">,
 	table: PgTable,
 	idColumn: PgColumn,
 	ids: TId[],
@@ -154,7 +154,7 @@ export async function deleteByIdsInChunks<TId>(
 }
 
 export async function deleteStaleNonManualRows<TRow extends { id: TId; messageId: string }, TId>(
-	db: SyncDb,
+	db: CrawlerDb,
 	table: PgTable,
 	idColumn: PgColumn,
 	existingRows: TRow[],
@@ -173,7 +173,7 @@ export async function deleteStaleNonManualRows<TRow extends { id: TId; messageId
 }
 
 export async function loadCircleIdLookup(
-	db: SyncDb,
+	db: CrawlerDb,
 ): Promise<(circleName: string | null | undefined) => number | null> {
 	const circles = await db
 		.select({ id: collectionCircle.id, name: collectionCircle.name })

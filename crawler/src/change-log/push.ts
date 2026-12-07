@@ -3,12 +3,12 @@ import { sql } from "drizzle-orm";
 
 import {
 	buildWeightedSearchVector,
+	type CrawlerDb,
 	deleteStaleNonManualRows,
 	entryKey,
 	loadCircleIdLookup,
-	type SyncDb,
 	updateServerMeta,
-	withSyncDb,
+	withDb,
 } from "../utils/db.ts";
 import { readJsonFile, resolvePath } from "../utils/files.ts";
 import { chunkIter, dedupeByKey, mapWithConcurrency } from "../utils/index.ts";
@@ -22,7 +22,7 @@ function arraysEqual(a: string[], b: string[]): boolean {
 	return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
-export async function syncChangeLog(inputArg?: string, existingDb?: SyncDb): Promise<void> {
+export async function pushChangeLog(inputArg?: string, existingDb?: CrawlerDb): Promise<void> {
 	const inputPath = resolvePath(inputArg, "dist/change-log/transformed.json");
 	const input = await readJsonFile<ChangeLogTransformOutputPayload>(inputPath);
 
@@ -32,11 +32,11 @@ export async function syncChangeLog(inputArg?: string, existingDb?: SyncDb): Pro
 
 	const entries = dedupeByKey(input.entries, (e) => entryKey(e.messageId, e.messageIndex));
 	if (entries.length === 0) {
-		console.warn("No change-log entries found. Nothing to sync.");
+		console.warn("No change-log entries found. Nothing to push.");
 		return;
 	}
 
-	await withSyncDb(async (db) => {
+	await withDb(async (db) => {
 		const resolveCircleId = await loadCircleIdLookup(db);
 
 		const existingRows = await db
