@@ -27,7 +27,7 @@
 		"check": "oxlint && oxfmt --check && tsc --noEmit"
 	},
 	"devDependencies": {
-		"@types/node": "^24.19.2",
+		"@types/node": "26",
 		"oxfmt": "^0.81.0",
 		"oxlint": "^1.96.0",
 		"typescript": "^6.0.3"
