@@ -12,6 +12,27 @@ export const relations = defineRelations(schema, (r) => ({
 	user: {
 		accounts: r.many.account(),
 		sessions: r.many.session(),
+		submissions: r.many.sharedReleaseSubmission({ alias: "submitted_by" }),
+		reviewedSubmissions: r.many.sharedReleaseSubmission({ alias: "reviewed_by" }),
+	},
+	sharedRelease: {
+		submissions: r.many.sharedReleaseSubmission(),
+	},
+	sharedReleaseSubmission: {
+		submittedBy: r.one.user({
+			from: r.sharedReleaseSubmission.submittedByUserId,
+			to: r.user.id,
+			alias: "submitted_by",
+		}),
+		reviewedBy: r.one.user({
+			from: r.sharedReleaseSubmission.reviewedByUserId,
+			to: r.user.id,
+			alias: "reviewed_by",
+		}),
+		approvedRelease: r.one.sharedRelease({
+			from: r.sharedReleaseSubmission.approvedReleaseId,
+			to: r.sharedRelease.id,
+		}),
 	},
 	collectionRelease: {
 		circle: r.one.collectionCircle({

@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { LucideCircleHelp, LucideLogOut, LucideMenu } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -7,6 +7,8 @@ import { authClient } from "@/auth/client";
 
 import { Button } from "@/components/button";
 import { StatusAnnouncementTrigger } from "@/components/status-announcement";
+
+import { pendingSubmissionsCountQueryOptions } from "@/queries/submissions";
 
 import { cn } from "@/utils/index";
 
@@ -17,6 +19,7 @@ export type SiteNavCurrent =
 	| "ost"
 	| "misc"
 	| "changelog"
+	| "submissions"
 	| "users";
 
 type SiteNavProps = {
@@ -27,7 +30,7 @@ type SiteNavProps = {
 
 type NavItem = {
 	key: SiteNavCurrent;
-	to: "/" | "/missing" | "/upload" | "/ost" | "/misc" | "/changelog" | "/users";
+	to: "/" | "/missing" | "/upload" | "/ost" | "/misc" | "/changelog" | "/submissions" | "/users";
 	label: string;
 };
 
@@ -38,11 +41,16 @@ const BASE_NAV_ITEMS: readonly NavItem[] = [
 	{ key: "upload", to: "/upload", label: "Upload" },
 	{ key: "ost", to: "/ost", label: "OST" },
 	{ key: "misc", to: "/misc", label: "Misc" },
+	{ key: "submissions", to: "/submissions", label: "Submissions" },
 ];
 
 export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 	const router = useRouter();
 	const queryClient = useQueryClient();
+	const { data: pendingCount } = useQuery({
+		...pendingSubmissionsCountQueryOptions(),
+		enabled: Boolean(isAdmin),
+	});
 	const menuId = useId();
 	const headerRef = useRef<HTMLElement>(null);
 	const navRef = useRef<HTMLElement>(null);
@@ -214,12 +222,19 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 								aria-current={current === item.key ? "page" : undefined}
 								onClick={closeMenu}
 								className={cn(
-									"block px-1.5 py-1 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring sm:py-0.5 aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground forced-colors:aria-[current=page]:outline-2 forced-colors:aria-[current=page]:-outline-offset-2 forced-colors:aria-[current=page]:outline-[Highlight]",
+									"flex items-center gap-1 px-1.5 py-1 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring sm:py-0.5 aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground forced-colors:aria-[current=page]:outline-2 forced-colors:aria-[current=page]:-outline-offset-2 forced-colors:aria-[current=page]:outline-[Highlight]",
 									current !== item.key &&
 										"text-muted-foreground hover:text-foreground",
 								)}
 							>
-								{item.label}
+								<span>{item.label}</span>
+								{item.key === "submissions" &&
+									isAdmin &&
+									(pendingCount ?? 0) > 0 && (
+										<span className="inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-4 font-medium text-primary-foreground">
+											{(pendingCount ?? 0) > 99 ? "99+" : pendingCount}
+										</span>
+									)}
 							</Link>
 						</li>
 					))}

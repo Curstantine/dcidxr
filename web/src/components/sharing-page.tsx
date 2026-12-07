@@ -31,7 +31,6 @@ import type { ShareChannel, ShareFormatFilter, ShareSearchType } from "@/types/s
 import { useCachedImageLoad } from "@/hooks/use-cached-image";
 import { useSearchNavigation } from "@/hooks/use-search-navigation";
 import { useShowCovers } from "@/hooks/use-show-covers";
-import { cn } from "@/utils";
 
 const ImageLightbox = lazy(() =>
 	import("@/components/image-lightbox").then((m) => ({
@@ -46,6 +45,11 @@ const SharedReleaseFormDialog = lazy(() =>
 const DeleteSharedReleaseDialog = lazy(() =>
 	import("@/components/sharing/sharing-dialogs").then((m) => ({
 		default: m.DeleteSharedReleaseDialog,
+	})),
+);
+const SubmitReleaseDialog = lazy(() =>
+	import("@/components/submissions/submission-dialogs").then((m) => ({
+		default: m.SubmitReleaseDialog,
 	})),
 );
 
@@ -123,12 +127,20 @@ function formatDisplayTitle(item: FetchSharingShape["releases"][number]): string
 type SharingPageProps = {
 	channel: ShareChannel;
 	isAdmin: boolean;
+	userName: string;
 	search?: string;
 	searchType: ShareSearchType;
 	format: ShareFormatFilter;
 };
 
-export function SharingPage({ channel, isAdmin, search, searchType, format }: SharingPageProps) {
+export function SharingPage({
+	channel,
+	isAdmin,
+	userName,
+	search,
+	searchType,
+	format,
+}: SharingPageProps) {
 	const channelTag = getShareChannelTag(channel);
 	const [showCovers, setShowCovers] = useShowCovers();
 	const [createOpen, setCreateOpen] = useState(false);
@@ -225,6 +237,17 @@ export function SharingPage({ channel, isAdmin, search, searchType, format }: Sh
 				</Suspense>
 			)}
 
+			{!isAdmin && createOpen && (
+				<Suspense fallback={null}>
+					<SubmitReleaseDialog
+						open
+						initialChannel={channel}
+						userName={userName}
+						onClose={() => setCreateOpen(false)}
+					/>
+				</Suspense>
+			)}
+
 			{isAdmin && deleteTarget !== null && (
 				<Suspense fallback={null}>
 					<DeleteSharedReleaseDialog
@@ -278,12 +301,7 @@ function SharingForm({
 	return (
 		<SearchBar
 			onSubmit={handleSubmit}
-			className={cn(
-				"items-center gap-1",
-				isAdmin
-					? "grid-cols-[1fr_1fr_1fr_auto] xs:grid-cols-[1fr_1fr_1fr_auto] md:grid-cols-[7rem_1fr_7rem_8rem_auto]"
-					: "grid-cols-[1fr_8.5rem] xs:grid-cols-3 md:grid-cols-[7rem_1fr_7rem_8rem]",
-			)}
+			className="grid-cols-[1fr_1fr_1fr_auto] items-center gap-1 xs:grid-cols-[1fr_1fr_1fr_auto] md:grid-cols-[7rem_1fr_7rem_8rem_auto]"
 		>
 			<FilterSelect<ShareSearchType>
 				name="searchType"
@@ -308,10 +326,7 @@ function SharingForm({
 				inputRef={inputRef}
 				placeholder={`Search ${getShareChannelTag(channel)}...`}
 				defaultValue={search}
-				className={cn(
-					"order-4 xs:order-last md:order-2 md:col-span-1",
-					isAdmin ? "col-span-3 xs:col-span-full" : "col-span-full",
-				)}
+				className="order-4 col-span-3 xs:order-last xs:col-span-full md:order-2 md:col-span-1"
 				onChange={(value) => queueSearchPreload.maybeExecute(value)}
 			/>
 
@@ -343,7 +358,7 @@ function SharingForm({
 				Show covers
 			</Toggle>
 
-			{isAdmin && (
+			{isAdmin ? (
 				<Button
 					type="button"
 					size="icon"
@@ -353,6 +368,18 @@ function SharingForm({
 					onClick={onOpenCreate}
 				>
 					<LucidePlus aria-hidden="true" />
+				</Button>
+			) : (
+				<Button
+					type="button"
+					size="default"
+					aria-label={`Submit release to ${getShareChannelTag(channel)}`}
+					title="Submit release for approval"
+					className="order-last xs:order-4 md:order-last"
+					onClick={onOpenCreate}
+				>
+					<LucidePlus className="size-3.5" aria-hidden="true" />
+					<span className="hidden sm:inline">Submit</span>
 				</Button>
 			)}
 		</SearchBar>

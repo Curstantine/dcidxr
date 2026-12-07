@@ -22,7 +22,7 @@ export const Route = createFileRoute("/ost")({
 });
 
 function RouteComponent() {
-	const { isAdmin } = Route.useRouteContext();
+	const { isAdmin, user } = Route.useRouteContext();
 	const { search, searchType, format } = Route.useSearch({
 		select: ({ search, searchType, format }) => ({ search, searchType, format }),
 	});
@@ -31,6 +31,7 @@ function RouteComponent() {
 		<SharingPage
 			channel="ost"
 			isAdmin={isAdmin}
+			userName={user.name}
 			search={search}
 			searchType={searchType}
 			format={format}

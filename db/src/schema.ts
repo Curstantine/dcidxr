@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+	boolean,
 	customType,
 	index,
 	integer,
@@ -12,10 +13,17 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
 
+import { user } from "./schema.auth.ts";
+
 export const circleStatusEnum = pgEnum("circle_status", ["missing", "incomplete", "complete"]);
 export const missingFormatEnum = pgEnum("missing_format", ["any", "lossless", "log100", "other"]);
 export const shareChannelEnum = pgEnum("share_channel", ["misc", "ost", "upload"]);
 export const shareFormatKindEnum = pgEnum("share_format_kind", ["lossless", "lossy", "other"]);
+export const submissionStatusEnum = pgEnum("submission_status", [
+	"pending",
+	"approved",
+	"rejected",
+]);
 export const changeLogActionEnum = pgEnum("change_log_action", [
 	"added",
 	"retagged",
@@ -205,6 +213,73 @@ export const sharedRelease = pgTable(
 		index("shared_releases_artist_trgm_idx").using("gin", table.artist.op("gin_trgm_ops")),
 		index("shared_releases_event_trgm_idx").using("gin", table.event.op("gin_trgm_ops")),
 		index("shared_releases_search_vector_idx").using("gin", table.searchVector),
+	],
+);
+
+export const sharedReleaseSubmission = pgTable(
+	"shared_release_submission",
+	{
+		id: serial("id").primaryKey(),
+		channel: shareChannelEnum("channel").notNull(),
+		status: submissionStatusEnum("status").notNull().default("pending"),
+		submittedByUserId: text("submitted_by_user_id").references(() => user.id, {
+			onDelete: "set null",
+		}),
+		isAnonymous: boolean("is_anonymous").notNull().default(false),
+		title: text("title").notNull(),
+		event: text("event"),
+		artist: text("artist"),
+		album: text("album"),
+		catalog: text("catalog"),
+		format: text("format"),
+		formatKind: shareFormatKindEnum("format_kind").notNull().default("other"),
+		genre: text("genre"),
+		downloadLinks: jsonb("download_links")
+			.$type<SharedDownloadLink[]>()
+			.notNull()
+			.default(sql`'[]'::jsonb`),
+		infoLinks: jsonb("info_links")
+			.$type<SharedInfoLink[]>()
+			.notNull()
+			.default(sql`'[]'::jsonb`),
+		images: text("images")
+			.array()
+			.notNull()
+			.default(sql`ARRAY[]::text[]`),
+		notes: text("notes"),
+		reviewedByUserId: text("reviewed_by_user_id").references(() => user.id, {
+			onDelete: "set null",
+		}),
+		reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+		reviewNote: text("review_note"),
+		approvedReleaseId: integer("approved_release_id").references(() => sharedRelease.id, {
+			onDelete: "set null",
+		}),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
+			.defaultNow()
+			.$onUpdate(() => /* @__PURE__ */ new Date())
+			.notNull(),
+	},
+	(table) => [
+		index("shared_release_submissions_status_created_idx").on(
+			table.status,
+			table.createdAt.desc(),
+			table.id.desc(),
+		),
+		index("shared_release_submissions_channel_status_created_idx").on(
+			table.channel,
+			table.status,
+			table.createdAt.desc(),
+			table.id.desc(),
+		),
+		index("shared_release_submissions_user_status_created_idx").on(
+			table.submittedByUserId,
+			table.status,
+			table.createdAt.desc(),
+			table.id.desc(),
+		),
+		index("shared_release_submissions_approved_release_idx").on(table.approvedReleaseId),
 	],
 );
 

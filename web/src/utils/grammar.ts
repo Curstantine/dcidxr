@@ -12,6 +12,11 @@ import type {
 	ShareFormatKind,
 	ShareSearchType,
 } from "@/types/sharing";
+import type {
+	SubmissionChannelFilter,
+	SubmissionStatus,
+	SubmissionStatusFilter,
+} from "@/types/submissions";
 import type { UserProviderFilter } from "@/types/users";
 
 export type SelectOption<T extends string> = {
@@ -131,6 +136,30 @@ export function getShareChannelHeading(channel: ShareChannel): string {
 
 export function getShareChannelTag(channel: ShareChannel): string {
 	return SHARE_CHANNEL_INFO[channel].tag;
+}
+
+export const SHARE_CHANNEL_VALUE_ITEMS: readonly SelectOption<ShareChannel>[] = [
+	{ value: "upload", label: "#upload-sharing" },
+	{ value: "ost", label: "#ost-sharing" },
+	{ value: "misc", label: "#misc-sharing" },
+];
+
+export const SHARE_CHANNEL_FILTER_ITEMS: readonly SelectOption<SubmissionChannelFilter>[] = [
+	{ value: "all", label: "All channels" },
+	...SHARE_CHANNEL_VALUE_ITEMS,
+];
+
+const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
+	pending: "Pending",
+	approved: "Approved",
+	rejected: "Rejected",
+};
+
+export const SUBMISSION_STATUS_ITEMS: readonly SelectOption<SubmissionStatusFilter>[] =
+	buildFilterItems("All statuses", SUBMISSION_STATUS_LABELS);
+
+export function getSubmissionStatusLabel(status: SubmissionStatus): string {
+	return SUBMISSION_STATUS_LABELS[status] ?? "";
 }
 
 const SERVER_META_LABELS: Record<ServerMetaKey, string> = {

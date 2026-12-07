@@ -1,7 +1,6 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
-import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
+import { createServerFn } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { env as cfEnv } from "cloudflare:workers";
 import { and, eq, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
@@ -9,7 +8,6 @@ import { shareChannelEnum, sharedRelease, shareFormatKindEnum } from "db/schema"
 
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
-import { extractUrlHost } from "@/utils/links";
 
 import {
 	buildWeightedSearchVector,
@@ -25,10 +23,17 @@ import {
 	normalizeSearch,
 	type PostedAtRankPageParam,
 } from "./search-helpers";
+import {
+	deleteUnreferencedR2Keys,
+	normalizeSharingLinks,
+	resolveR2ImageUrls,
+	uploadOptimizedImagesToR2,
+	validateImageFiles,
+	validateImageKeys,
+} from "./sharing-images";
 import { httpUrlSchema, nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
 
 import { db } from "@/db";
-import { env } from "@/env";
 
 const PAGE_SIZE = 50;
 
@@ -119,15 +124,11 @@ export const fetchSharing = createServerFn({ method: "GET" })
 				orderBy: clause.orderBy,
 			});
 
-			const r2PublicUrl = env.R2_PUBLIC_URL?.replace(/\/+$/, "");
-
 			return {
 				releases: releases.map((release) => ({
 					...release,
 					imageKeys: release.images,
-					images: r2PublicUrl
-						? release.images.map((key) => `${r2PublicUrl}/${key.replace(/^\/+/, "")}`)
-						: [],
+					images: resolveR2ImageUrls(release.images),
 				})),
 			};
 		},
@@ -163,106 +164,6 @@ export const sharingInfiniteQueryOptions = ({
 			),
 	});
 
-const ALLOWED_IMAGE_MIME_TYPES = new Set([
-	"image/jpeg",
-	"image/png",
-	"image/webp",
-	"image/gif",
-	"image/avif",
-]);
-
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const MAX_IMAGES_PER_RELEASE = 10;
-const MAX_IMAGE_DIMENSION = 1200;
-const TARGET_IMAGE_BYTES = 500 * 1024;
-const MAX_ANIMATED_IMAGE_BYTES = 2 * 1024 * 1024;
-
-function isValidChannelImageKey(channel: string, key: string): boolean {
-	return key.startsWith(`${channel}/`) && !key.includes("..") && !key.startsWith("/");
-}
-
-function bytesToStream(bytes: Uint8Array): ReadableStream<Uint8Array> {
-	return new ReadableStream<Uint8Array>({
-		start(controller) {
-			controller.enqueue(bytes);
-			controller.close();
-		},
-	});
-}
-
-const optimizeUploadedImage = createServerOnlyFn(
-	async (rawBytes: Uint8Array): Promise<Uint8Array | ArrayBuffer> => {
-		const info = await cfEnv.IMAGES.info(bytesToStream(rawBytes));
-		if (info.format === "image/svg+xml" || !("width" in info)) {
-			setResponseStatus(400);
-			throw new Error("Unsupported image format.");
-		}
-
-		const needsResize = info.width > MAX_IMAGE_DIMENSION || info.height > MAX_IMAGE_DIMENSION;
-
-		if (
-			info.format === "image/webp" &&
-			!needsResize &&
-			rawBytes.byteLength <= TARGET_IMAGE_BYTES
-		) {
-			return rawBytes;
-		}
-
-		const encodeWebp = async (quality: number, anim: boolean): Promise<ArrayBuffer> => {
-			let pipeline = cfEnv.IMAGES.input(bytesToStream(rawBytes));
-			if (needsResize) {
-				pipeline = pipeline.transform({
-					width: MAX_IMAGE_DIMENSION,
-					height: MAX_IMAGE_DIMENSION,
-					fit: "scale-down",
-				});
-			}
-
-			const result = await pipeline.output({
-				format: "image/webp",
-				quality,
-				anim,
-			});
-
-			return await result.response().arrayBuffer();
-		};
-
-		let output = await encodeWebp(82, true);
-		if (output.byteLength > TARGET_IMAGE_BYTES) {
-			output = await encodeWebp(72, true);
-		}
-
-		if (
-			(info.format === "image/gif" || info.format === "image/webp") &&
-			output.byteLength > MAX_ANIMATED_IMAGE_BYTES
-		) {
-			output = await encodeWebp(75, false);
-		}
-
-		return output;
-	},
-);
-
-const deleteUnreferencedR2Keys = createServerOnlyFn(async (keys: string[]) => {
-	const uniqueKeys = Array.from(new Set(keys.filter((k) => k.length > 0)));
-	if (uniqueKeys.length === 0) return;
-
-	try {
-		const referencedRows = await db
-			.select({ images: sharedRelease.images })
-			.from(sharedRelease)
-			.where(sql`${sharedRelease.images} && ${uniqueKeys}::text[]`);
-
-		const stillReferenced = new Set(referencedRows.flatMap((row) => row.images));
-		const unreferenced = uniqueKeys.filter((k) => !stillReferenced.has(k));
-		if (unreferenced.length === 0) return;
-
-		await cfEnv.ASSETS.delete(unreferenced);
-	} catch (error) {
-		console.warn("[sharing] Failed to delete R2 objects:", uniqueKeys, error);
-	}
-});
-
 export const uploadSharingImages = createServerFn({ method: "POST" })
 	.validator((data: unknown) => {
 		if (!(data instanceof FormData)) {
@@ -284,62 +185,12 @@ export const uploadSharingImages = createServerFn({ method: "POST" })
 			.getAll("files")
 			.filter((entry): entry is File => entry instanceof File);
 
-		if (files.length === 0 || files.length > MAX_IMAGES_PER_RELEASE) {
-			setResponseStatus(400);
-			throw new Error(`Select between 1 and ${MAX_IMAGES_PER_RELEASE} image files.`);
-		}
+		validateImageFiles(files);
 
-		for (const file of files) {
-			if (!ALLOWED_IMAGE_MIME_TYPES.has(file.type)) {
-				setResponseStatus(400);
-				throw new Error(`Unsupported image type: ${file.type || "unknown"}.`);
-			}
-			if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
-				setResponseStatus(400);
-				throw new Error(`Image "${file.name}" must be between 1 byte and 10 MB.`);
-			}
-		}
-
-		const r2PublicUrl = env.R2_PUBLIC_URL?.replace(/\/+$/, "");
-		const keys = Array.from<string>({ length: files.length });
-		const urls = Array.from<string>({ length: files.length });
-		const uploadedKeys: string[] = [];
-
-		const UPLOAD_CONCURRENCY = 3;
-		let nextIdx = 0;
-
-		try {
-			await Promise.all(
-				Array.from({ length: Math.min(UPLOAD_CONCURRENCY, files.length) }, async () => {
-					while (true) {
-						const current = nextIdx++;
-						if (current >= files.length) return;
-						const file = files[current];
-						const rawBytes = new Uint8Array(await file.arrayBuffer());
-						const optimized = await optimizeUploadedImage(rawBytes);
-						const key = `${channel}/manual/${crypto.randomUUID()}.webp`;
-
-						await cfEnv.ASSETS.put(key, optimized, {
-							httpMetadata: {
-								contentType: "image/webp",
-								cacheControl: "public, max-age=31536000, immutable",
-							},
-						});
-
-						uploadedKeys.push(key);
-						keys[current] = key;
-						urls[current] = r2PublicUrl ? `${r2PublicUrl}/${key}` : key;
-					}
-				}),
-			);
-		} catch (error) {
-			if (uploadedKeys.length > 0) {
-				await deleteUnreferencedR2Keys(uploadedKeys);
-			}
-			throw error;
-		}
-
-		return { keys, urls };
+		return await uploadOptimizedImagesToR2(
+			files,
+			() => `${channel}/manual/${crypto.randomUUID()}.webp`,
+		);
 	});
 
 export const cleanupSharingImagesInput = z.object({
@@ -400,36 +251,6 @@ export const deleteSharedReleaseInput = z.object({
 	id: sharingIdSchema,
 	channel: z.enum(shareChannelEnum.enumValues),
 });
-
-function normalizeSharingLinks(data: z.infer<typeof createSharedReleaseInput>) {
-	const downloadLinks = data.downloadLinks.map((link) => ({
-		label: normalizeNullableText(link.label),
-		url: link.url,
-		host: extractUrlHost(link.url) || "link",
-	}));
-
-	const infoLinks = data.infoLinks.map((link) => ({
-		label: link.label?.trim() || extractUrlHost(link.url) || link.url,
-		url: link.url,
-	}));
-
-	return { downloadLinks, infoLinks };
-}
-
-function validateImageKeys(channel: string, imageKeys: string[]): string[] {
-	const cleaned = imageKeys.filter((k) => k.length > 0);
-	if (cleaned.length > MAX_IMAGES_PER_RELEASE) {
-		setResponseStatus(400);
-		throw new Error(`At most ${MAX_IMAGES_PER_RELEASE} cover images are allowed.`);
-	}
-	for (const key of cleaned) {
-		if (!isValidChannelImageKey(channel, key)) {
-			setResponseStatus(400);
-			throw new Error(`Invalid image key for channel ${channel}.`);
-		}
-	}
-	return cleaned;
-}
 
 function prepareSharingPayload(
 	data: z.infer<typeof createSharedReleaseInput>,

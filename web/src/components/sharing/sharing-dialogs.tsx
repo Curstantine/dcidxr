@@ -1,7 +1,7 @@
 import { useStore } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { LucidePlus, LucideTrash2 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 
 import { Button } from "@/components/button";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
@@ -16,11 +16,14 @@ import {
 import { DownloadHostIcon } from "@/components/download-host-icon";
 import { FieldLegend, FieldSet } from "@/components/field";
 import { Input } from "@/components/input";
+import { SharingCoverManager } from "@/components/sharing/sharing-cover-manager";
 import {
-	type ImageDraftItem,
-	MAX_SHARING_IMAGES,
-	SharingCoverManager,
-} from "@/components/sharing/sharing-cover-manager";
+	type DownloadLinkDraft,
+	type InfoLinkDraft,
+	normalizeDownloadLinkDrafts,
+	normalizeInfoLinkDrafts,
+	useSharingImageDrafts,
+} from "@/components/sharing/sharing-form-sections";
 import { toast } from "@/components/toast";
 
 import {
@@ -46,39 +49,6 @@ import type * as z from "zod/mini";
 import { useConfirmActionMutation } from "@/hooks/use-confirm-action-mutation";
 
 type SharingItem = FetchSharingShape["releases"][number];
-
-type DownloadLinkDraft = {
-	key: string;
-	label: string;
-	url: string;
-};
-
-type InfoLinkDraft = {
-	key: string;
-	label: string;
-	url: string;
-};
-
-type ImageDraft = ImageDraftItem;
-
-const ALLOWED_IMAGE_MIME_TYPES = new Set([
-	"image/jpeg",
-	"image/png",
-	"image/webp",
-	"image/gif",
-	"image/avif",
-]);
-
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const MAX_IMAGES = MAX_SHARING_IMAGES;
-
-function revokeStagedUrls(items: ImageDraft[]) {
-	for (const item of items) {
-		if (item.kind === "pending") {
-			URL.revokeObjectURL(item.previewUrl);
-		}
-	}
-}
 
 export function SharedReleaseFormDialog({
 	channel,
@@ -143,7 +113,15 @@ function SharedReleaseFormInner({
 	const queryClient = useQueryClient();
 	const fileInputId = useId();
 
-	const [images, setImages] = useState<ImageDraft[]>(() =>
+	const [serverError, setServerError] = useState<string | null>(null);
+	const {
+		images,
+		isUploading,
+		handleFilesSelected,
+		moveImage,
+		removeImage,
+		uploadPendingAndMerge,
+	} = useSharingImageDrafts(() =>
 		item
 			? item.imageKeys.map((key, idx) => ({
 					kind: "existing" as const,
@@ -153,20 +131,6 @@ function SharedReleaseFormInner({
 				}))
 			: [],
 	);
-	const [serverError, setServerError] = useState<string | null>(null);
-	const [isUploading, setIsUploading] = useState(false);
-
-	const imagesRef = useRef<ImageDraft[]>([]);
-
-	useEffect(() => {
-		imagesRef.current = images;
-	}, [images]);
-
-	useEffect(() => {
-		return () => {
-			revokeStagedUrls(imagesRef.current);
-		};
-	}, []);
 
 	const createMutation = useMutation({
 		mutationFn: async (input: z.infer<typeof createSharedReleaseInput>) =>
@@ -177,61 +141,6 @@ function SharedReleaseFormInner({
 		mutationFn: async (input: z.infer<typeof updateSharedReleaseInput>) =>
 			updateSharedRelease({ data: input }),
 	});
-
-	const handleFilesSelected = (fileList: FileList | null) => {
-		if (!fileList || fileList.length === 0) return;
-
-		const nextItems: ImageDraft[] = [];
-		const incoming = Array.from(fileList);
-
-		if (images.length + incoming.length > MAX_IMAGES) {
-			setServerError(`You can attach at most ${MAX_IMAGES} cover images per release.`);
-			return;
-		}
-
-		for (const file of incoming) {
-			if (!ALLOWED_IMAGE_MIME_TYPES.has(file.type)) {
-				setServerError(`Unsupported image format for "${file.name}".`);
-				revokeStagedUrls(nextItems);
-				return;
-			}
-			if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
-				setServerError(`"${file.name}" exceeds the 10 MB size limit.`);
-				revokeStagedUrls(nextItems);
-				return;
-			}
-			nextItems.push({
-				kind: "pending",
-				id: crypto.randomUUID(),
-				file,
-				previewUrl: URL.createObjectURL(file),
-			});
-		}
-
-		setServerError(null);
-		setImages((prev) => [...prev, ...nextItems]);
-	};
-
-	const moveImage = (index: number, delta: -1 | 1) => {
-		setImages((prev) => {
-			const nextIndex = index + delta;
-			if (nextIndex < 0 || nextIndex >= prev.length) return prev;
-			const copy = [...prev];
-			const [moved] = copy.splice(index, 1);
-			copy.splice(nextIndex, 0, moved);
-			return copy;
-		});
-	};
-
-	const removeImage = (id: string) => {
-		setImages((prev) => {
-			const target = prev.find((img) => img.id === id);
-			if (target?.kind === "pending") {
-				URL.revokeObjectURL(target.previewUrl);
-			}
-			return prev.filter((img) => img.id !== id);
-		});
-	};
 
 	const form = useAppForm({
 		defaultValues: {
@@ -266,53 +175,29 @@ function SharedReleaseFormInner({
 			setServerError(null);
 			const isoPostedAt = fromDateTimeLocalValue(value.postedAt);
 
-			const normalizedDownloads = value.downloadLinks
-				.filter((l) => l.url.trim().length > 0 || l.label.trim().length > 0)
-				.map((l) => ({
-					label: l.label.trim() || null,
-					url: l.url.trim(),
-				}));
+			const normalizedDownloads = normalizeDownloadLinkDrafts(value.downloadLinks);
+			const normalizedInfos = normalizeInfoLinkDrafts(value.infoLinks);
 
-			const normalizedInfos = value.infoLinks
-				.filter((l) => l.url.trim().length > 0 || l.label.trim().length > 0)
-				.map((l) => ({
-					label: l.label.trim(),
-					url: l.url.trim(),
-				}));
-
-			const stagedFiles = images.filter(
-				(img): img is Extract<ImageDraft, { kind: "pending" }> => img.kind === "pending",
-			);
+			let finalImageKeys: string[] = [];
 			let newlyUploadedKeys: string[] = [];
 
 			try {
-				if (stagedFiles.length > 0) {
-					setIsUploading(true);
+				const uploaded = await uploadPendingAndMerge(async (files) => {
 					const formData = new FormData();
 					formData.set("channel", channel);
-					for (const staged of stagedFiles) {
-						formData.append("files", staged.file);
+					for (const file of files) {
+						formData.append("files", file);
 					}
-					const uploaded = await uploadSharingImages({ data: formData });
-					newlyUploadedKeys = uploaded.keys;
-				}
+					return await uploadSharingImages({ data: formData });
+				});
+				finalImageKeys = uploaded.finalImageKeys;
+				newlyUploadedKeys = uploaded.newlyUploadedKeys;
 			} catch (err) {
-				setIsUploading(false);
 				setServerError(
 					err instanceof Error ? err.message : "Failed to upload cover images.",
 				);
 				return;
-			} finally {
-				setIsUploading(false);
 			}
-
-			let uploadIdx = 0;
-			const finalImageKeys = images.map((img) => {
-				if (img.kind === "existing") return img.key;
-				const key = newlyUploadedKeys[uploadIdx];
-				uploadIdx += 1;
-				return key;
-			});
 
 			const payload = {
 				channel,
@@ -754,7 +639,7 @@ function SharedReleaseFormInner({
 							fileInputId={fileInputId}
 							images={images}
 							disabled={isSubmitting || isUploading}
-							onFilesSelected={handleFilesSelected}
+							onFilesSelected={(files) => handleFilesSelected(files, setServerError)}
 							onMoveImage={moveImage}
 							onRemoveImage={(idx) => {
 								const target = images[idx];
