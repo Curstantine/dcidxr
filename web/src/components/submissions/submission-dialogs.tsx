@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
+import { Checkbox } from "@/components/checkbox";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import {
 	Dialog,
@@ -15,7 +16,15 @@ import {
 	DialogTitle,
 } from "@/components/dialog";
 import { DownloadHostIcon } from "@/components/download-host-icon";
-import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/field";
+import {
+	Field,
+	FieldContent,
+	FieldDescription,
+	FieldLabel,
+	FieldLegend,
+	FieldSet,
+	FieldTitle,
+} from "@/components/field";
 import { Input } from "@/components/input";
 import { SharingCoverManager } from "@/components/sharing/sharing-cover-manager";
 import {
@@ -284,7 +293,7 @@ function SubmitReleaseFormInner({
 		>
 			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
 				{isAdmin && item && (
-					<div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1.5 text-xs">
+					<div className="flex flex-wrap items-center gap-1.5 border border-border bg-muted/40 px-2 py-1.5 text-xs">
 						<span className="text-muted-foreground">Submitted by:</span>
 						<span className="font-medium text-foreground">
 							{item.submittedBy
@@ -298,7 +307,7 @@ function SubmitReleaseFormInner({
 				{serverError && (
 					<div
 						role="alert"
-						className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+						className="border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
 					>
 						{serverError}
 					</div>
@@ -393,7 +402,7 @@ function SubmitReleaseFormInner({
 
 				<form.Field name="downloadLinks" mode="array">
 					{(dlField) => (
-						<FieldSet className="gap-1.5 rounded-md border border-border p-2">
+						<FieldSet className="gap-1.5 border border-border p-2">
 							<div className="flex items-center justify-between gap-1.5">
 								<FieldLegend variant="label" className="mb-0">
 									Download links ({dlField.state.value.length}) *
@@ -433,7 +442,7 @@ function SubmitReleaseFormInner({
 														const hostPreview =
 															extractUrlHost(currentUrl);
 														return (
-															<div className="hidden size-7 items-center justify-center border border-input bg-input/20 sm:flex dark:bg-input/30">
+															<div className="hidden size-8 items-center justify-center border border-input bg-transparent sm:flex dark:bg-input/30">
 																{hostPreview ? (
 																	<DownloadHostIcon
 																		host={hostPreview}
@@ -543,7 +552,7 @@ function SubmitReleaseFormInner({
 
 				<form.Field name="infoLinks" mode="array">
 					{(infoField) => (
-						<FieldSet className="gap-1.5 rounded-md border border-border p-2">
+						<FieldSet className="gap-1.5 border border-border p-2">
 							<div className="flex items-center justify-between gap-1.5">
 								<FieldLegend variant="label" className="mb-0">
 									Info links ({infoField.state.value.length})
@@ -680,30 +689,27 @@ function SubmitReleaseFormInner({
 					)}
 				</form.AppField>
 
-				<label
-					htmlFor={anonymousCheckboxId}
-					className="flex cursor-pointer items-start gap-2 rounded-md border border-border px-2 py-1.5 text-xs"
-				>
-					<input
-						id={anonymousCheckboxId}
-						type="checkbox"
-						checked={isAnonymous}
-						onChange={(e) => setIsAnonymous(e.target.checked)}
-						className="mt-0.5 size-3.5 accent-primary"
-					/>
-					<div className="flex flex-col gap-0.5">
-						<span className="font-medium text-foreground">Post anonymously</span>
-						<span className="text-muted-foreground">
-							{isAdmin && item
-								? isAnonymous
-									? 'The published release will be credited to "Anonymous" upon approval.'
-									: `The published release will be credited to "${item.submittedBy?.name ?? "Unknown"}" upon approval.`
-								: isAnonymous
-									? 'The published release will be credited to "Anonymous". Admins can still see your account name during review.'
-									: `The published release will be credited to "${userName}".`}
-						</span>
-					</div>
-				</label>
+				<FieldLabel htmlFor={anonymousCheckboxId} className="cursor-pointer">
+					<Field orientation="horizontal">
+						<Checkbox
+							id={anonymousCheckboxId}
+							checked={isAnonymous}
+							onCheckedChange={(checked) => setIsAnonymous(checked)}
+						/>
+						<FieldContent>
+							<FieldTitle>Post anonymously</FieldTitle>
+							<FieldDescription>
+								{isAdmin && item
+									? isAnonymous
+										? 'The published release will be credited to "Anonymous" upon approval.'
+										: `The published release will be credited to "${item.submittedBy?.name ?? "Unknown"}" upon approval.`
+									: isAnonymous
+										? 'The published release will be credited to "Anonymous". Admins can still see your account name during review.'
+										: `The published release will be credited to "${userName}".`}
+							</FieldDescription>
+						</FieldContent>
+					</Field>
+				</FieldLabel>
 			</div>
 
 			<DialogFooter className="border-t border-border/60 pt-3">
@@ -804,11 +810,9 @@ export function QuickApproveSubmissionDialog({
 				item ? (
 					<>
 						Publish{" "}
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-							{item.title}
-						</code>{" "}
+						<code className="bg-accent px-1 py-0.5 text-foreground">{item.title}</code>{" "}
 						to{" "}
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+						<code className="bg-accent px-1 py-0.5 text-foreground">
 							{getShareChannelTag(item.channel)}
 						</code>{" "}
 						as{" "}
@@ -873,9 +877,7 @@ export function RejectSubmissionDialog({
 					<DialogTitle>Reject submission</DialogTitle>
 					<DialogDescription>
 						Reject{" "}
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-							{item?.title}
-						</code>
+						<code className="bg-accent px-1 py-0.5 text-foreground">{item?.title}</code>
 						? Any uploaded cover images will be deleted.
 					</DialogDescription>
 				</DialogHeader>
@@ -900,7 +902,7 @@ export function RejectSubmissionDialog({
 					{error && (
 						<div
 							role="alert"
-							className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+							className="border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
 						>
 							{error}
 						</div>
@@ -960,10 +962,8 @@ export function WithdrawSubmissionDialog({
 			description={
 				<>
 					Withdraw and delete your pending submission{" "}
-					<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-						{item?.title}
-					</code>
-					? This action cannot be undone.
+					<code className="bg-accent px-1 py-0.5 text-foreground">{item?.title}</code>?
+					This action cannot be undone.
 				</>
 			}
 			confirmLabel="Withdraw"

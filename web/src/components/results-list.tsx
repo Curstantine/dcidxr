@@ -60,7 +60,7 @@ export function ResultListItem({
 	return (
 		<li
 			className={cn(
-				"flex flex-col border p-2 not-last:border-b-0 first:rounded-t-md last:rounded-b-md",
+				"flex flex-col border p-2 not-last:border-b-0",
 				deferred && "circle-item-deferred",
 				className,
 			)}

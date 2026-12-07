@@ -1,6 +1,7 @@
+import { cn } from "cn";
 import { LucideChevronLeft, LucideChevronRight, LucideImagePlus, LucideX } from "lucide-react";
 
-import { Button } from "@/components/button";
+import { Button, buttonVariants } from "@/components/button";
 import { FieldLegend, FieldSet } from "@/components/field";
 
 export type ImageDraftItem =
@@ -27,7 +28,7 @@ export function SharingCoverManager({
 	const isLimitReached = images.length >= MAX_SHARING_IMAGES || disabled;
 
 	return (
-		<FieldSet className="gap-1.5 rounded-md border border-border p-2">
+		<FieldSet className="gap-1.5 border border-border p-2">
 			<div className="flex items-center justify-between gap-1.5">
 				<FieldLegend variant="label" className="mb-0">
 					Cover images ({images.length}/{MAX_SHARING_IMAGES})
@@ -47,7 +48,10 @@ export function SharingCoverManager({
 					/>
 					<label
 						htmlFor={fileInputId}
-						className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border px-2 text-xs font-medium transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-disabled:pointer-events-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50 hover:bg-input/50"
+						className={cn(
+							buttonVariants({ variant: "outline", size: "sm" }),
+							"cursor-pointer peer-focus-visible:border-ring peer-focus-visible:ring-1 peer-focus-visible:ring-ring/50 peer-disabled:pointer-events-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
+						)}
 					>
 						<LucideImagePlus className="size-3" aria-hidden="true" />
 						Upload images
@@ -66,7 +70,7 @@ export function SharingCoverManager({
 						return (
 							<div
 								key={img.id}
-								className="relative flex flex-col gap-0.5 rounded border border-border bg-muted/20 p-1"
+								className="relative flex flex-col gap-0.5 border border-border bg-muted/20 p-1"
 							>
 								<div className="aspect-square w-full overflow-hidden bg-muted">
 									<img

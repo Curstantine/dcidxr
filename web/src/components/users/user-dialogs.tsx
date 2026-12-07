@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import * as z from "zod/mini";
 
 import { Button } from "@/components/button";
+import { Checkbox } from "@/components/checkbox";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import {
 	Dialog,
@@ -287,21 +288,19 @@ export function ResetPasswordDialog({
 						<FieldError />
 					</Field>
 
-					<div className="flex items-center gap-2">
-						<input
+					<Field orientation="horizontal">
+						<Checkbox
 							id={revokeSessionsId}
 							name="revokeSessions"
-							type="checkbox"
 							checked={revokeSessions}
-							onChange={(e) => setRevokeSessions(e.target.checked)}
-							className="size-3.5 accent-primary"
+							onCheckedChange={(checked) => setRevokeSessions(checked)}
 						/>
-						<label htmlFor={revokeSessionsId} className="text-xs text-foreground">
+						<FieldLabel htmlFor={revokeSessionsId} className="cursor-pointer">
 							{user?.isCurrentUser
 								? "Revoke other active sessions"
 								: "Revoke active sessions"}
-						</label>
-					</div>
+						</FieldLabel>
+					</Field>
 
 					<DialogFooter className="mt-1">
 						<Button
@@ -352,17 +351,13 @@ export function ToggleAdminRoleDialog({
 				user?.isAdmin ? (
 					<>
 						This will revoke admin privileges from{" "}
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-							{user.email}
-						</code>
-						. They will no longer be able to access user management.
+						<code className="bg-accent px-1 py-0.5 text-foreground">{user.email}</code>.
+						They will no longer be able to access user management.
 					</>
 				) : (
 					<>
 						This will grant admin privileges to{" "}
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-							{user?.email}
-						</code>
+						<code className="bg-accent px-1 py-0.5 text-foreground">{user?.email}</code>
 						, allowing them to manage users and roles.
 					</>
 				)
@@ -403,17 +398,13 @@ export function RevokeSessionsDialog({
 				user?.isCurrentUser ? (
 					<>
 						This will sign out all other active sessions for{" "}
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-							{user.email}
-						</code>
-						, keeping your current session signed in.
+						<code className="bg-accent px-1 py-0.5 text-foreground">{user.email}</code>,
+						keeping your current session signed in.
 					</>
 				) : (
 					<>
 						This will immediately sign out all active sessions for{" "}
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-							{user?.email}
-						</code>
+						<code className="bg-accent px-1 py-0.5 text-foreground">{user?.email}</code>
 						.
 					</>
 				)
@@ -450,9 +441,7 @@ export function DeleteUserDialog({
 			description={
 				<>
 					Permanently delete{" "}
-					<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-						{user?.email}
-					</code>{" "}
+					<code className="bg-accent px-1 py-0.5 text-foreground">{user?.email}</code>{" "}
 					along with all linked accounts and sessions? This action cannot be undone.
 				</>
 			}

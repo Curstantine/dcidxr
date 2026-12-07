@@ -234,7 +234,7 @@ function CircleFormInner({
 				{serverError && (
 					<div
 						role="alert"
-						className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+						className="border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
 					>
 						{serverError}
 					</div>
@@ -320,7 +320,7 @@ function CircleFormInner({
 
 				<form.Field name="releases" mode="array">
 					{(releasesField) => (
-						<FieldSet className="gap-1.5 rounded-md border border-border p-2">
+						<FieldSet className="gap-1.5 border border-border p-2">
 							<div className="flex items-center justify-between gap-1.5">
 								<FieldLegend variant="label" className="mb-0">
 									Releases ({releasesField.state.value.length})
@@ -349,7 +349,7 @@ function CircleFormInner({
 										return (
 											<div
 												key={rel.key}
-												className="flex flex-col gap-1 rounded-md border border-border/80 bg-muted/20 p-1.5"
+												className="flex flex-col gap-1 border border-border/80 bg-muted/20 p-1.5"
 											>
 												<div className="flex items-center justify-between gap-1.5">
 													<span className="text-[11px] leading-none font-medium text-muted-foreground">
@@ -518,7 +518,7 @@ function CircleFormInner({
 
 												<form.Field name={`releases[${idx}].tracksText`}>
 													{(tracksField) => (
-														<details className="group/tracks rounded border border-border/60 px-1.5 py-0.5">
+														<details className="group/tracks border border-border/60 px-1.5 py-0.5">
 															<summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
 																<LucideChevronRight
 																	className="size-3 transition-transform group-open/tracks:rotate-90"
@@ -602,9 +602,7 @@ export function DeleteCircleDialog({
 			description={
 				<>
 					Permanently delete{" "}
-					<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-						{circle?.name}
-					</code>{" "}
+					<code className="bg-accent px-1 py-0.5 text-foreground">{circle?.name}</code>{" "}
 					along with all its releases and tracks? This action cannot be undone.
 				</>
 			}

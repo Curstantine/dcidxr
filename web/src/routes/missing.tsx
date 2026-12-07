@@ -84,8 +84,7 @@ function RouteComponent() {
 			isAdmin={isAdmin}
 			title={
 				<>
-					Doujin Cafe - <code className="rounded bg-accent p-0.5">#missing-discogs</code>{" "}
-					index
+					Doujin Cafe - <code className="bg-accent p-0.5">#missing-discogs</code> index
 				</>
 			}
 			footer={<ServerMetaFooter keys={MISSING_META_KEYS} />}

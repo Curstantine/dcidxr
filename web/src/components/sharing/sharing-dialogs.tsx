@@ -259,7 +259,7 @@ function SharedReleaseFormInner({
 				{serverError && (
 					<div
 						role="alert"
-						className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+						className="border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
 					>
 						{serverError}
 					</div>
@@ -375,7 +375,7 @@ function SharedReleaseFormInner({
 
 				<form.Field name="downloadLinks" mode="array">
 					{(dlField) => (
-						<FieldSet className="gap-1.5 rounded-md border border-border p-2">
+						<FieldSet className="gap-1.5 border border-border p-2">
 							<div className="flex items-center justify-between gap-1.5">
 								<FieldLegend variant="label" className="mb-0">
 									Download links ({dlField.state.value.length})
@@ -413,7 +413,7 @@ function SharedReleaseFormInner({
 														const hostPreview =
 															extractUrlHost(currentUrl);
 														return (
-															<div className="hidden size-7 items-center justify-center border border-input bg-input/20 sm:flex dark:bg-input/30">
+															<div className="hidden size-8 items-center justify-center border border-input bg-transparent sm:flex dark:bg-input/30">
 																{hostPreview ? (
 																	<DownloadHostIcon
 																		host={hostPreview}
@@ -522,7 +522,7 @@ function SharedReleaseFormInner({
 
 				<form.Field name="infoLinks" mode="array">
 					{(infoField) => (
-						<FieldSet className="gap-1.5 rounded-md border border-border p-2">
+						<FieldSet className="gap-1.5 border border-border p-2">
 							<div className="flex items-center justify-between gap-1.5">
 								<FieldLegend variant="label" className="mb-0">
 									Info links ({infoField.state.value.length})
@@ -716,9 +716,7 @@ export function DeleteSharedReleaseDialog({
 			description={
 				<>
 					Permanently delete{" "}
-					<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-						{item?.title}
-					</code>
+					<code className="bg-accent px-1 py-0.5 text-foreground">{item?.title}</code>
 					{item && item.imageKeys.length > 0
 						? ` and its ${item.imageKeys.length} cover image${item.imageKeys.length === 1 ? "" : "s"} from storage`
 						: ""}

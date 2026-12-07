@@ -51,11 +51,7 @@ export function FormFieldError({ errors, show }: { errors: readonly unknown[]; s
 	if (!message) return null;
 
 	return (
-		<p
-			role="alert"
-			data-slot="field-error"
-			className="text-xs/relaxed font-normal text-destructive"
-		>
+		<p role="alert" data-slot="field-error" className="text-xs font-normal text-destructive">
 			{message}
 		</p>
 	);

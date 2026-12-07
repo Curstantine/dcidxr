@@ -43,7 +43,7 @@ export function ActiveFilterBanner({
 	return (
 		<div
 			className={cn(
-				"mt-2 flex items-center justify-between gap-2 rounded-md border bg-muted/50 px-2.5 py-1.5 text-xs",
+				"mt-2 flex items-center justify-between gap-2 border bg-muted/50 px-2.5 py-1.5 text-xs",
 				className,
 			)}
 		>

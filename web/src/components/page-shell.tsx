@@ -35,7 +35,7 @@ export function PageShell({
 		<div className="mx-auto max-w-4xl px-2">
 			<a
 				href={skipTo}
-				className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-ring"
+				className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-none focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-1 focus:ring-ring/50"
 			>
 				{skipLabel}
 			</a>

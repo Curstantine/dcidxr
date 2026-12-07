@@ -171,7 +171,7 @@ function ChangeLogFormInner({
 				{serverError && (
 					<div
 						role="alert"
-						className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+						className="border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
 					>
 						{serverError}
 					</div>
@@ -338,7 +338,7 @@ export function DeleteChangeLogDialog({
 						<>
 							{" "}
 							for{" "}
-							<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+							<code className="bg-accent px-1 py-0.5 text-foreground">
 								{entry.circleName}
 							</code>
 						</>

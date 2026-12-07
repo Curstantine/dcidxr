@@ -234,7 +234,6 @@ export function SubmissionCard({
 					<li key={`${link.url}-${idx}`}>
 						<Badge
 							variant="outline"
-							className="text-xs"
 							render={<a href={link.url} target="_blank" rel="noopener noreferrer" />}
 						>
 							<DownloadHostIcon host={link.host} />
@@ -279,7 +278,7 @@ export function SubmissionCard({
 						) : null}
 					</div>
 					{item.reviewNote && (
-						<p className="rounded border border-border/60 bg-muted/40 px-2.5 py-1.5 whitespace-pre-line text-foreground">
+						<p className="border border-border/60 bg-muted/40 px-2.5 py-1.5 whitespace-pre-line text-foreground">
 							{item.reviewNote}
 						</p>
 					)}

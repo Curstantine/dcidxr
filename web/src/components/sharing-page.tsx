@@ -167,8 +167,7 @@ export function SharingPage({
 			isAdmin={isAdmin}
 			title={
 				<>
-					Doujin Cafe - <code className="rounded bg-accent p-0.5">{channelTag}</code>{" "}
-					index
+					Doujin Cafe - <code className="bg-accent p-0.5">{channelTag}</code> index
 				</>
 			}
 			footer={<ServerMetaFooter keys={META_KEY_BY_CHANNEL[channel]} />}
@@ -301,7 +300,7 @@ function SharingForm({
 	return (
 		<SearchBar
 			onSubmit={handleSubmit}
-			className="grid-cols-[1fr_1fr_1fr_auto] items-center gap-1 xs:grid-cols-[1fr_1fr_1fr_auto] md:grid-cols-[7rem_1fr_7rem_8rem_auto]"
+			className="grid-cols-[1fr_1fr_1fr_auto] items-center gap-1 xs:grid-cols-[1fr_1fr_1fr_auto] md:grid-cols-[7rem_1fr_7rem_auto_auto]"
 		>
 			<FilterSelect<ShareSearchType>
 				name="searchType"
@@ -534,7 +533,6 @@ function SharedReleaseCard({
 					<li key={`${link.url}-${idx}`}>
 						<Badge
 							variant="outline"
-							className="text-xs"
 							render={<a href={link.url} target="_blank" rel="noopener noreferrer" />}
 						>
 							<DownloadHostIcon host={link.host} />

@@ -48,24 +48,24 @@ export function UserCard({
 				{user.isAdmin && <Badge variant="default">Admin</Badge>}
 				{user.isCurrentUser && <Badge variant="outline">You</Badge>}
 				{hasCredential && (
-					<Badge
-						variant="secondary"
+					<span
+						role="img"
 						title="Email"
 						aria-label="Email account"
-						className="px-1.5"
+						className="inline-flex items-center text-muted-foreground"
 					>
-						<LucideMail aria-hidden="true" />
-					</Badge>
+						<LucideMail aria-hidden="true" className="size-3.5" />
+					</span>
 				)}
 				{hasDiscord && (
-					<Badge
-						variant="discord"
+					<span
+						role="img"
 						title="Discord"
 						aria-label="Discord account"
-						className="px-1.5"
+						className="inline-flex items-center text-discord"
 					>
-						<span aria-hidden="true" className="iconify size-3 bxl--discord-alt" />
-					</Badge>
+						<span aria-hidden="true" className="iconify size-4 bxl--discord-alt" />
+					</span>
 				)}
 
 				<div className="flex-1" />

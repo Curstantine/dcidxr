@@ -100,7 +100,7 @@ function RouteComponent() {
 		<main className="mx-auto flex min-h-dvh flex-col items-center justify-center px-4 pb-12 sm:max-w-sm sm:px-0">
 			<StatusAnnouncementBanner className="mb-4 w-full" />
 			{hasAccess !== undefined && !hasAccess && (
-				<div className="border border-current p-2 text-center text-red-500 dark:text-red-400">
+				<div className="mb-4 w-full border border-destructive/40 bg-destructive/10 px-3 py-2 text-center text-xs text-destructive">
 					<p>You do not have access to the certain server and channel!!</p>
 				</div>
 			)}
@@ -139,7 +139,7 @@ function RouteComponent() {
 					<FieldError />
 				</Field>
 
-				{error && <p className="text-sm text-red-500 dark:text-red-400">{error}</p>}
+				{error && <p className="text-xs text-destructive">{error}</p>}
 
 				<Button type="submit" size="lg" disabled={isLoading}>
 					{isLoading ? "Signing in..." : "Sign in with Email"}

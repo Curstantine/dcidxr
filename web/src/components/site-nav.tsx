@@ -155,16 +155,16 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 				isWide && "is-wide",
 			)}
 		>
-			<div className="flex h-10 items-center justify-between gap-2 py-2">
+			<div className="flex h-10 items-center justify-between gap-2 py-1.5">
 				<div className="flex flex-1 items-center">
 					<Button
-						size="sm"
+						size="icon-sm"
 						variant="ghost"
 						nativeButton={false}
 						aria-label="Search guide"
 						title="Search guide"
 						render={<Link to="/help" />}
-						className="-ml-2 text-muted-foreground hover:text-foreground"
+						className="-ml-1.5 text-muted-foreground hover:text-foreground"
 					>
 						<LucideCircleHelp className="size-3.5" aria-hidden="true" />
 					</Button>
@@ -176,7 +176,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 					{isAdmin && <StatusAnnouncementTrigger />}
 					<Button
 						type="button"
-						size="sm"
+						size="icon-sm"
 						variant="ghost"
 						aria-label="Logout"
 						onClick={async () => {

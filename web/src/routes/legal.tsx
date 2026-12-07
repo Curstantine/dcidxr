@@ -15,7 +15,7 @@ function RouteComponent() {
 		<div className="mx-auto max-w-4xl px-2 pb-8">
 			<nav
 				aria-label="Primary"
-				className="sticky top-0 z-50 flex h-10 items-center justify-between bg-background py-2 text-sm"
+				className="sticky top-0 z-50 flex h-10 items-center justify-between bg-background py-1.5 text-sm"
 			>
 				<div className="flex flex-1 items-center">
 					<Button
@@ -70,7 +70,7 @@ function RouteComponent() {
 								</strong>{" "}
 								UI settings (such as cover visibility) are stored locally in your
 								browser via{" "}
-								<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+								<code className="bg-accent px-1 py-0.5 text-foreground">
 									localStorage
 								</code>{" "}
 								and are not sent to external analytics services.

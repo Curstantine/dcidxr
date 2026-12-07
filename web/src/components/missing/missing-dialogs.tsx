@@ -240,7 +240,7 @@ function MissingFormInner({
 				{serverError && (
 					<div
 						role="alert"
-						className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+						className="border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
 					>
 						{serverError}
 					</div>
@@ -296,7 +296,7 @@ function MissingFormInner({
 
 				<form.Field name="releases" mode="array">
 					{(releasesField) => (
-						<FieldSet className="gap-1.5 rounded-md border border-border p-2">
+						<FieldSet className="gap-1.5 border border-border p-2">
 							<div className="flex items-center justify-between gap-1.5">
 								<FieldLegend variant="label" className="mb-0">
 									Missing releases ({releasesField.state.value.length})
@@ -329,7 +329,7 @@ function MissingFormInner({
 									{releasesField.state.value.map((rel, idx) => (
 										<div
 											key={rel.key}
-											className="flex flex-col gap-1 rounded-md border border-border/80 bg-muted/20 p-1.5"
+											className="flex flex-col gap-1 border border-border/80 bg-muted/20 p-1.5"
 										>
 											<div className="flex items-center justify-between gap-1.5">
 												<span className="text-[11px] leading-none font-medium text-muted-foreground">
@@ -595,7 +595,7 @@ export function DeleteMissingDialog({
 			description={
 				<>
 					Permanently delete the missing discography entry for{" "}
-					<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+					<code className="bg-accent px-1 py-0.5 text-foreground">
 						{discography?.circleName}
 					</code>
 					? This action cannot be undone.

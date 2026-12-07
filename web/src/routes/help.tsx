@@ -13,7 +13,7 @@ function RouteComponent() {
 		<div className="mx-auto max-w-4xl px-2 pb-8">
 			<nav
 				aria-label="Primary"
-				className="sticky top-0 z-50 flex h-10 items-center justify-between bg-background py-2 text-sm"
+				className="sticky top-0 z-50 flex h-10 items-center justify-between bg-background py-1.5 text-sm"
 			>
 				<div className="flex flex-1 items-center">
 					<Button
@@ -45,31 +45,28 @@ function RouteComponent() {
 						to focus the search bar and <Kbd>Enter</Kbd> to search. When using{" "}
 						<strong>All</strong>, websearch syntax is supported:
 					</p>
-					<ul className="space-y-1 rounded-md border border-border bg-card px-3 py-2 text-muted-foreground">
+					<ul className="space-y-1 border border-border bg-card px-3 py-2 text-muted-foreground">
 						<li>
-							<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+							<code className="bg-accent px-1 py-0.5 text-foreground">
 								touhou reitaisai
 							</code>{" "}
 							&mdash; matches both terms
 						</li>
 						<li>
-							<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+							<code className="bg-accent px-1 py-0.5 text-foreground">
 								&quot;undead corporation&quot;
 							</code>{" "}
 							&mdash; exact phrase
 						</li>
 						<li>
-							<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+							<code className="bg-accent px-1 py-0.5 text-foreground">
 								iosys OR alstroemeria
 							</code>{" "}
 							&mdash; either term (uppercase{" "}
-							<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-								OR
-							</code>
-							)
+							<code className="bg-accent px-1 py-0.5 text-foreground">OR</code>)
 						</li>
 						<li>
-							<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+							<code className="bg-accent px-1 py-0.5 text-foreground">
 								imperial circus -dead
 							</code>{" "}
 							&mdash; exclude a term
@@ -81,7 +78,7 @@ function RouteComponent() {
 					<h2 id="search-types" className="font-medium">
 						Search types
 					</h2>
-					<dl className="divide-y divide-border rounded-md border border-border bg-card">
+					<dl className="divide-y divide-border border border-border bg-card">
 						<div className="px-3 py-2">
 							<dt className="font-medium">All (default)</dt>
 							<dd className="text-muted-foreground">
@@ -110,7 +107,7 @@ function RouteComponent() {
 					<h2 id="tracks-toggle" className="font-medium">
 						Exclude / Include tracks
 					</h2>
-					<dl className="divide-y divide-border rounded-md border border-border bg-card">
+					<dl className="divide-y divide-border border border-border bg-card">
 						<div className="px-3 py-2">
 							<dt className="font-medium">Exclude tracks (default)</dt>
 							<dd className="text-muted-foreground">
@@ -137,12 +134,12 @@ function RouteComponent() {
 							Missing
 						</Link>{" "}
 						page indexes missing releases from{" "}
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+						<code className="bg-accent px-1 py-0.5 text-foreground">
 							#missing-discogs
 						</code>
 						, grouped by the quality needed:
 					</p>
-					<dl className="divide-y divide-border rounded-md border border-border bg-card">
+					<dl className="divide-y divide-border border border-border bg-card">
 						<div className="px-3 py-2">
 							<dt className="font-medium">Any Format</dt>
 							<dd className="text-muted-foreground">
@@ -175,25 +172,20 @@ function RouteComponent() {
 							Upload
 						</Link>{" "}
 						(
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
+						<code className="bg-accent px-1 py-0.5 text-foreground">
 							#upload-sharing
 						</code>
 						),{" "}
 						<Link to="/ost" className="underline underline-offset-4">
 							OST
 						</Link>{" "}
-						(
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-							#ost-sharing
-						</code>
+						(<code className="bg-accent px-1 py-0.5 text-foreground">#ost-sharing</code>
 						), and{" "}
 						<Link to="/misc" className="underline underline-offset-4">
 							Misc
 						</Link>{" "}
 						(
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-							#misc-sharing
-						</code>
+						<code className="bg-accent px-1 py-0.5 text-foreground">#misc-sharing</code>
 						). Results are sorted newest-first by default and can be filtered by{" "}
 						<strong>Lossless</strong>, <strong>Lossy</strong>, or <strong>Other</strong>{" "}
 						formats, or searched by <strong>Artist</strong>, <strong>Title</strong>, or{" "}
@@ -211,14 +203,10 @@ function RouteComponent() {
 							Changelog
 						</Link>{" "}
 						page indexes updates made to{" "}
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-							#collections
-						</code>{" "}
+						<code className="bg-accent px-1 py-0.5 text-foreground">#collections</code>{" "}
 						from{" "}
-						<code className="rounded bg-accent px-1 py-0.5 text-foreground">
-							#change-log
-						</code>
-						, filterable by action (<strong>Added</strong>, <strong>Re-tagged</strong>,{" "}
+						<code className="bg-accent px-1 py-0.5 text-foreground">#change-log</code>,
+						filterable by action (<strong>Added</strong>, <strong>Re-tagged</strong>,{" "}
 						<strong>Updated</strong>, <strong>Changed</strong>, <strong>Removed</strong>
 						) and searchable by circle or release name.
 					</p>

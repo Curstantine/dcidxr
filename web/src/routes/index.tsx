@@ -80,8 +80,7 @@ function RouteComponent() {
 			isAdmin={isAdmin}
 			title={
 				<>
-					Doujin Cafe - <code className="rounded bg-accent p-0.5">#collections</code>{" "}
-					index
+					Doujin Cafe - <code className="bg-accent p-0.5">#collections</code> index
 				</>
 			}
 			footer={<ServerMetaFooter keys={COLLECTIONS_META_KEYS} />}
@@ -164,8 +163,8 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				className={cn(
 					"items-center gap-1",
 					isAdmin
-						? "grid-cols-[1fr_8rem_auto] sm:grid-cols-[7rem_1fr_8rem_auto]"
-						: "grid-cols-[1fr_8rem] sm:grid-cols-[7rem_1fr_8rem]",
+						? "grid-cols-[1fr_auto_auto] sm:grid-cols-[7rem_1fr_auto_auto]"
+						: "grid-cols-[1fr_auto] sm:grid-cols-[7rem_1fr_auto]",
 				)}
 			>
 				<FilterSelect<SearchType>

@@ -53,7 +53,7 @@ export function DownloadHostIcon({ host }: { host: string }) {
 			data-icon="inline-start"
 			className={cn(
 				icon.colored ? "iconify-color" : "iconify",
-				"pointer-events-none size-2.5 shrink-0",
+				"pointer-events-none size-3 shrink-0",
 				icon.className,
 			)}
 		/>
