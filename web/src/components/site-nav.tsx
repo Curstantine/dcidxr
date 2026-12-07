@@ -230,8 +230,8 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 								{item.key === "submissions" &&
 									isAdmin &&
 									(pendingCount ?? 0) > 0 && (
-										<span className="inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-4 font-medium text-primary-foreground">
-											{(pendingCount ?? 0) > 99 ? "99+" : pendingCount}
+										<span className="text-muted-foreground">
+											[{(pendingCount ?? 0) > 99 ? "99+" : pendingCount}]
 										</span>
 									)}
 							</Link>

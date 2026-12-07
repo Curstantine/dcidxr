@@ -28,10 +28,8 @@ import {
 import { Textarea } from "@/components/textarea";
 import { toast } from "@/components/toast";
 
-import { cleanupSharingImages, uploadSharingImages } from "@/queries/sharing";
 import {
 	approveSharedReleaseSubmission,
-	approveSharedReleaseSubmissionInput,
 	cleanupSubmissionImages,
 	createSharedReleaseSubmission,
 	createSharedReleaseSubmissionInput,
@@ -45,7 +43,6 @@ import {
 } from "@/queries/submissions";
 
 import { FormFieldError, shouldShowFieldError, useAppForm } from "@/integrations/form";
-import { fromDateTimeLocalValue, toDateTimeLocalValue } from "@/utils/date";
 import { validateHttpUrl } from "@/utils/form-validators";
 import {
 	getShareChannelTag,
@@ -65,12 +62,14 @@ export function SubmitReleaseDialog({
 	initialChannel = "upload",
 	item = null,
 	userName,
+	isAdmin = false,
 }: {
 	open: boolean;
 	onClose: () => void;
 	initialChannel?: ShareChannel;
 	item?: SubmissionItem | null;
 	userName: string;
+	isAdmin?: boolean;
 }) {
 	const isEdit = item !== null;
 	const titleId = useId();
@@ -89,7 +88,9 @@ export function SubmitReleaseDialog({
 					</DialogTitle>
 					<DialogDescription>
 						{isEdit
-							? "Update your pending submission before an admin reviews it."
+							? isAdmin
+								? "Update this pending submission before approving or rejecting it."
+								: "Update your pending submission before an admin reviews it."
 							: "Submitted releases are reviewed by an admin before appearing on the channel page."}
 					</DialogDescription>
 				</DialogHeader>
@@ -101,6 +102,7 @@ export function SubmitReleaseDialog({
 						initialChannel={initialChannel}
 						item={item}
 						userName={userName}
+						isAdmin={isAdmin}
 						onClose={onClose}
 					/>
 				)}
@@ -114,12 +116,14 @@ function SubmitReleaseFormInner({
 	initialChannel,
 	item,
 	userName,
+	isAdmin,
 	onClose,
 }: {
 	titleId: string;
 	initialChannel: ShareChannel;
 	item: SubmissionItem | null;
 	userName: string;
+	isAdmin: boolean;
 	onClose: () => void;
 }) {
 	const isEdit = item !== null;
@@ -279,6 +283,18 @@ function SubmitReleaseFormInner({
 			className="flex min-h-0 flex-1 flex-col gap-3"
 		>
 			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+				{isAdmin && item && (
+					<div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1.5 text-xs">
+						<span className="text-muted-foreground">Submitted by:</span>
+						<span className="font-medium text-foreground">
+							{item.submittedBy
+								? `${item.submittedBy.name}${item.submittedBy.email ? ` (${item.submittedBy.email})` : ""}`
+								: "Deleted user"}
+						</span>
+						{item.isAnonymous && <Badge variant="outline">Requested Anonymous</Badge>}
+					</div>
+				)}
+
 				{serverError && (
 					<div
 						role="alert"
@@ -678,9 +694,13 @@ function SubmitReleaseFormInner({
 					<div className="flex flex-col gap-0.5">
 						<span className="font-medium text-foreground">Post anonymously</span>
 						<span className="text-muted-foreground">
-							{isAnonymous
-								? 'The published release will be credited to "Anonymous". Admins can still see your account name during review.'
-								: `The published release will be credited to "${userName}".`}
+							{isAdmin && item
+								? isAnonymous
+									? 'The published release will be credited to "Anonymous" upon approval.'
+									: `The published release will be credited to "${item.submittedBy?.name ?? "Unknown"}" upon approval.`
+								: isAnonymous
+									? 'The published release will be credited to "Anonymous". Admins can still see your account name during review.'
+									: `The published release will be credited to "${userName}".`}
 						</span>
 					</div>
 				</label>
@@ -709,648 +729,6 @@ function SubmitReleaseFormInner({
 									? "Saving..."
 									: "Submitting..."
 						}
-						isPending={isUploading}
-					/>
-				</form.AppForm>
-			</DialogFooter>
-		</form>
-	);
-}
-
-export function ReviewApproveSubmissionDialog({
-	item,
-	onClose,
-}: {
-	item: SubmissionItem | null;
-	onClose: () => void;
-}) {
-	const titleId = useId();
-
-	return (
-		<Dialog
-			open={item !== null}
-			onOpenChange={(nextOpen) => {
-				if (!nextOpen) onClose();
-			}}
-		>
-			<DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-2xl">
-				<DialogHeader>
-					<DialogTitle id={titleId}>Review &amp; approve submission</DialogTitle>
-					<DialogDescription>
-						Edit any metadata, channel, or cover images before publishing this release.
-					</DialogDescription>
-				</DialogHeader>
-
-				{item !== null && (
-					<ReviewApproveFormInner
-						key={`review-${item.id}`}
-						titleId={titleId}
-						item={item}
-						onClose={onClose}
-					/>
-				)}
-			</DialogContent>
-		</Dialog>
-	);
-}
-
-function ReviewApproveFormInner({
-	titleId,
-	item,
-	onClose,
-}: {
-	titleId: string;
-	item: SubmissionItem;
-	onClose: () => void;
-}) {
-	const queryClient = useQueryClient();
-	const fileInputId = useId();
-	const [serverError, setServerError] = useState<string | null>(null);
-
-	const {
-		images,
-		isUploading,
-		handleFilesSelected,
-		moveImage,
-		removeImage,
-		uploadPendingAndMerge,
-	} = useSharingImageDrafts(() =>
-		item.imageKeys.map((key, idx) => ({
-			kind: "existing" as const,
-			id: `${key}-${idx}`,
-			key,
-			url: item.images[idx] ?? key,
-		})),
-	);
-
-	const approveMutation = useMutation({
-		mutationFn: async (input: z.infer<typeof approveSharedReleaseSubmissionInput>) =>
-			approveSharedReleaseSubmission({ data: input }),
-	});
-
-	const defaultAuthorName = item.isAnonymous ? "Anonymous" : (item.submittedBy?.name ?? "");
-
-	const form = useAppForm({
-		defaultValues: {
-			channel: item.channel as string,
-			title: item.title,
-			artist: item.artist ?? "",
-			album: item.album ?? "",
-			event: item.event ?? "",
-			catalog: item.catalog ?? "",
-			genre: item.genre ?? "",
-			formatKind: item.formatKind as string,
-			format: item.format ?? "",
-			authorName: defaultAuthorName,
-			postedAt: toDateTimeLocalValue(),
-			downloadLinks: item.downloadLinks.map((l) => ({
-				key: crypto.randomUUID(),
-				label: l.label ?? "",
-				url: l.url,
-			})),
-			infoLinks: item.infoLinks.map((l) => ({
-				key: crypto.randomUUID(),
-				label: l.label,
-				url: l.url,
-			})),
-			notes: item.notes ?? "",
-			reviewNote: "",
-		},
-		onSubmit: async ({ value }) => {
-			setServerError(null);
-			const isoPostedAt = fromDateTimeLocalValue(value.postedAt);
-
-			const normalizedDownloads = normalizeDownloadLinkDrafts(value.downloadLinks);
-			if (normalizedDownloads.length === 0) {
-				setServerError("At least one valid download link is required.");
-				return;
-			}
-			const normalizedInfos = normalizeInfoLinkDrafts(value.infoLinks);
-			const targetChannel = value.channel as ShareChannel;
-
-			let finalImageKeys: string[] = [];
-			let newlyUploadedKeys: string[] = [];
-
-			try {
-				const uploaded = await uploadPendingAndMerge(async (files) => {
-					const formData = new FormData();
-					formData.set("channel", targetChannel);
-					for (const file of files) {
-						formData.append("files", file);
-					}
-					return await uploadSharingImages({ data: formData });
-				});
-				finalImageKeys = uploaded.finalImageKeys;
-				newlyUploadedKeys = uploaded.newlyUploadedKeys;
-			} catch (err) {
-				setServerError(
-					err instanceof Error ? err.message : "Failed to upload cover images.",
-				);
-				return;
-			}
-
-			const payload = {
-				id: item.id,
-				channel: targetChannel,
-				title: value.title,
-				artist: value.artist || null,
-				album: value.album || null,
-				event: value.event || null,
-				catalog: value.catalog || null,
-				format: value.format || null,
-				formatKind: value.formatKind as ShareFormatKind,
-				genre: value.genre || null,
-				authorName: value.authorName || null,
-				postedAt: isoPostedAt,
-				downloadLinks: normalizedDownloads,
-				infoLinks: normalizedInfos,
-				imageKeys: finalImageKeys,
-				notes: value.notes || null,
-				reviewNote: value.reviewNote || null,
-			};
-
-			try {
-				const parsed = approveSharedReleaseSubmissionInput.parse(payload);
-				const saved = await approveMutation.mutateAsync(parsed);
-				await Promise.all([
-					queryClient.invalidateQueries({ queryKey: ["submissions"] }),
-					queryClient.invalidateQueries({ queryKey: ["sharedReleases", saved.channel] }),
-				]);
-				toast.add({
-					type: "success",
-					title: `Approved & published "${saved.title}" to ${getShareChannelTag(saved.channel)}`,
-				});
-				onClose();
-			} catch (err) {
-				if (newlyUploadedKeys.length > 0) {
-					void cleanupSharingImages({
-						data: { channel: targetChannel, keys: newlyUploadedKeys },
-					}).catch(() => {});
-				}
-				setServerError(
-					err instanceof Error ? err.message : "Failed to approve submission.",
-				);
-			}
-		},
-	});
-
-	const submissionAttempts = useStore(form.store, (state) => state.submissionAttempts);
-
-	return (
-		<form
-			aria-labelledby={titleId}
-			noValidate
-			onSubmit={(e) => {
-				e.preventDefault();
-				e.stopPropagation();
-				void form.handleSubmit();
-			}}
-			className="flex min-h-0 flex-1 flex-col gap-3"
-		>
-			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-				<div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1.5 text-xs">
-					<span className="text-muted-foreground">Submitted by:</span>
-					<span className="font-medium text-foreground">
-						{item.submittedBy
-							? `${item.submittedBy.name}${item.submittedBy.email ? ` (${item.submittedBy.email})` : ""}`
-							: "Deleted user"}
-					</span>
-					{item.isAnonymous && <Badge variant="outline">Requested Anonymous</Badge>}
-				</div>
-
-				{serverError && (
-					<div
-						role="alert"
-						className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-					>
-						{serverError}
-					</div>
-				)}
-
-				<div className="grid grid-cols-1 gap-3 sm:grid-cols-[12rem_1fr]">
-					<form.AppField name="channel">
-						{(field) => (
-							<field.SelectField
-								label="Channel"
-								items={SHARE_CHANNEL_VALUE_ITEMS}
-								placeholder="Select channel"
-							/>
-						)}
-					</form.AppField>
-
-					<form.AppField
-						name="title"
-						validators={{
-							onChange: ({ value }) =>
-								value.trim().length === 0 ? "Title is required" : undefined,
-						}}
-					>
-						{(field) => (
-							<field.TextField label="Title" placeholder="Release title" required />
-						)}
-					</form.AppField>
-				</div>
-
-				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-					<form.AppField name="artist">
-						{(field) => (
-							<field.TextField label="Artist / Circle" placeholder="Optional" />
-						)}
-					</form.AppField>
-
-					<form.AppField name="album">
-						{(field) => <field.TextField label="Album" placeholder="Optional" />}
-					</form.AppField>
-				</div>
-
-				<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-					<form.AppField name="event">
-						{(field) => <field.TextField label="Event" placeholder="e.g. C104" />}
-					</form.AppField>
-
-					<form.AppField name="catalog">
-						{(field) => (
-							<field.TextField
-								label="Catalog"
-								placeholder="e.g. ABCD-0001"
-								autoCorrect="off"
-								autoCapitalize="none"
-								spellCheck={false}
-							/>
-						)}
-					</form.AppField>
-
-					<form.AppField name="genre">
-						{(field) => <field.TextField label="Genre" placeholder="Optional" />}
-					</form.AppField>
-				</div>
-
-				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-					<form.AppField name="formatKind">
-						{(field) => (
-							<field.SelectField
-								label="Format category"
-								items={SHARE_FORMAT_VALUE_ITEMS}
-								placeholder="Select category"
-							/>
-						)}
-					</form.AppField>
-
-					<form.AppField name="format">
-						{(field) => (
-							<field.TextField
-								label="Format label"
-								placeholder="e.g. FLAC 24bit, MP3 320"
-								autoCorrect="off"
-								autoCapitalize="none"
-								spellCheck={false}
-							/>
-						)}
-					</form.AppField>
-				</div>
-
-				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-					<form.AppField name="authorName">
-						{(field) => (
-							<field.TextField
-								label="Published author name"
-								placeholder="Leave blank for default"
-							/>
-						)}
-					</form.AppField>
-
-					<form.AppField
-						name="postedAt"
-						validators={{
-							onChange: ({ value }) =>
-								!fromDateTimeLocalValue(value)
-									? "Enter a valid posted date and time"
-									: undefined,
-						}}
-					>
-						{(field) => (
-							<field.TextField label="Posted at" type="datetime-local" required />
-						)}
-					</form.AppField>
-				</div>
-
-				<form.Field name="downloadLinks" mode="array">
-					{(dlField) => (
-						<FieldSet className="gap-1.5 rounded-md border border-border p-2">
-							<div className="flex items-center justify-between gap-1.5">
-								<FieldLegend variant="label" className="mb-0">
-									Download links ({dlField.state.value.length}) *
-								</FieldLegend>
-								<Button
-									type="button"
-									size="sm"
-									variant="outline"
-									onClick={() =>
-										dlField.pushValue({
-											key: crypto.randomUUID(),
-											label: "",
-											url: "",
-										})
-									}
-								>
-									<LucidePlus className="size-3" aria-hidden="true" />
-									Add link
-								</Button>
-							</div>
-
-							{dlField.state.value.length === 0 ? (
-								<p className="text-xs text-destructive">
-									At least one download link is required.
-								</p>
-							) : (
-								<div className="flex flex-col gap-1.5">
-									{dlField.state.value.map((link, idx) => (
-										<div key={link.key} className="flex flex-col gap-1">
-											<div className="grid grid-cols-[1fr_auto] items-start gap-1.5 sm:grid-cols-[auto_1fr_9rem_auto]">
-												<form.Subscribe
-													selector={(s) =>
-														s.values.downloadLinks[idx]?.url ?? ""
-													}
-												>
-													{(currentUrl) => {
-														const hostPreview =
-															extractUrlHost(currentUrl);
-														return (
-															<div className="hidden size-7 items-center justify-center border border-input bg-input/20 sm:flex dark:bg-input/30">
-																{hostPreview ? (
-																	<DownloadHostIcon
-																		host={hostPreview}
-																	/>
-																) : (
-																	<span className="text-[10px] text-muted-foreground">
-																		?
-																	</span>
-																)}
-															</div>
-														);
-													}}
-												</form.Subscribe>
-
-												<form.Field
-													name={`downloadLinks[${idx}].url`}
-													validators={{
-														onChange: ({ value }) => {
-															const rowLabel =
-																form.getFieldValue(
-																	`downloadLinks[${idx}].label`,
-																) ?? "";
-															return validateHttpUrl(
-																value,
-																rowLabel.trim().length > 0
-																	? "Download URL is required"
-																	: "Enter a download URL or remove this row",
-															);
-														},
-													}}
-												>
-													{(urlField) => {
-														const showError = shouldShowFieldError(
-															urlField.state.meta.isBlurred,
-															submissionAttempts,
-															urlField.state.meta.isValid,
-														);
-														return (
-															<div className="flex flex-col gap-1">
-																<Input
-																	name={urlField.name}
-																	type="url"
-																	value={urlField.state.value}
-																	onBlur={urlField.handleBlur}
-																	onChange={(e) =>
-																		urlField.handleChange(
-																			e.target.value,
-																		)
-																	}
-																	placeholder="https://mega.nz/..."
-																	aria-label={`Download link ${idx + 1} URL`}
-																	aria-invalid={
-																		showError || undefined
-																	}
-																	autoCorrect="off"
-																	autoCapitalize="none"
-																	spellCheck={false}
-																	required
-																/>
-																<FormFieldError
-																	errors={
-																		urlField.state.meta.errors
-																	}
-																	show={showError}
-																/>
-															</div>
-														);
-													}}
-												</form.Field>
-
-												<form.Field name={`downloadLinks[${idx}].label`}>
-													{(labelField) => (
-														<Input
-															name={labelField.name}
-															value={labelField.state.value}
-															onBlur={labelField.handleBlur}
-															onChange={(e) =>
-																labelField.handleChange(
-																	e.target.value,
-																)
-															}
-															placeholder="Label (optional)"
-															aria-label={`Download link ${idx + 1} label`}
-														/>
-													)}
-												</form.Field>
-
-												<Button
-													type="button"
-													size="icon-sm"
-													variant="ghost"
-													disabled={dlField.state.value.length <= 1}
-													aria-label={`Remove download link ${idx + 1}`}
-													title="Remove link"
-													onClick={() => dlField.removeValue(idx)}
-												>
-													<LucideTrash2 aria-hidden="true" />
-												</Button>
-											</div>
-										</div>
-									))}
-								</div>
-							)}
-						</FieldSet>
-					)}
-				</form.Field>
-
-				<form.Field name="infoLinks" mode="array">
-					{(infoField) => (
-						<FieldSet className="gap-1.5 rounded-md border border-border p-2">
-							<div className="flex items-center justify-between gap-1.5">
-								<FieldLegend variant="label" className="mb-0">
-									Info links ({infoField.state.value.length})
-								</FieldLegend>
-								<Button
-									type="button"
-									size="sm"
-									variant="outline"
-									onClick={() =>
-										infoField.pushValue({
-											key: crypto.randomUUID(),
-											label: "",
-											url: "",
-										})
-									}
-								>
-									<LucidePlus className="size-3" aria-hidden="true" />
-									Add link
-								</Button>
-							</div>
-
-							{infoField.state.value.length === 0 ? (
-								<p className="text-xs text-muted-foreground">No info links.</p>
-							) : (
-								<div className="flex flex-col gap-1.5">
-									{infoField.state.value.map((link, idx) => (
-										<div
-											key={link.key}
-											className="grid grid-cols-[1fr_auto] items-center gap-1.5 sm:grid-cols-[9rem_1fr_auto]"
-										>
-											<form.Field name={`infoLinks[${idx}].label`}>
-												{(labelField) => (
-													<Input
-														name={labelField.name}
-														value={labelField.state.value}
-														onBlur={labelField.handleBlur}
-														onChange={(e) =>
-															labelField.handleChange(e.target.value)
-														}
-														placeholder="Label (e.g. VGMdb)"
-														aria-label={`Info link ${idx + 1} label`}
-													/>
-												)}
-											</form.Field>
-
-											<form.Field
-												name={`infoLinks[${idx}].url`}
-												validators={{
-													onChange: ({ value }) =>
-														validateHttpUrl(
-															value,
-															"Enter an info URL or remove this row",
-														),
-												}}
-											>
-												{(urlField) => {
-													const showError = shouldShowFieldError(
-														urlField.state.meta.isBlurred,
-														submissionAttempts,
-														urlField.state.meta.isValid,
-													);
-													return (
-														<div className="flex flex-col gap-1">
-															<Input
-																name={urlField.name}
-																type="url"
-																value={urlField.state.value}
-																onBlur={urlField.handleBlur}
-																onChange={(e) =>
-																	urlField.handleChange(
-																		e.target.value,
-																	)
-																}
-																placeholder="https://vgmdb.net/..."
-																aria-label={`Info link ${idx + 1} URL`}
-																aria-invalid={
-																	showError || undefined
-																}
-																autoCorrect="off"
-																autoCapitalize="none"
-																spellCheck={false}
-																required
-															/>
-															<FormFieldError
-																errors={urlField.state.meta.errors}
-																show={showError}
-															/>
-														</div>
-													);
-												}}
-											</form.Field>
-
-											<Button
-												type="button"
-												size="icon-sm"
-												variant="ghost"
-												aria-label={`Remove info link ${idx + 1}`}
-												title="Remove info link"
-												onClick={() => infoField.removeValue(idx)}
-											>
-												<LucideTrash2 aria-hidden="true" />
-											</Button>
-										</div>
-									))}
-								</div>
-							)}
-						</FieldSet>
-					)}
-				</form.Field>
-
-				<form.Subscribe selector={(s) => s.isSubmitting}>
-					{(isSubmitting) => (
-						<SharingCoverManager
-							fileInputId={fileInputId}
-							images={images}
-							disabled={isSubmitting || isUploading}
-							onFilesSelected={(files) => handleFilesSelected(files, setServerError)}
-							onMoveImage={moveImage}
-							onRemoveImage={(idx) => {
-								const target = images[idx];
-								if (target) removeImage(target.id);
-							}}
-						/>
-					)}
-				</form.Subscribe>
-
-				<form.AppField name="notes">
-					{(field) => (
-						<field.TextareaField
-							label="Release notes"
-							placeholder="Optional notes..."
-							rows={2}
-						/>
-					)}
-				</form.AppField>
-
-				<form.AppField name="reviewNote">
-					{(field) => (
-						<field.TextareaField
-							label="Approval note (optional)"
-							placeholder="Optional note visible to the submitter..."
-							rows={2}
-						/>
-					)}
-				</form.AppField>
-			</div>
-
-			<DialogFooter className="border-t border-border/60 pt-3">
-				<form.Subscribe selector={(s) => s.isSubmitting}>
-					{(isSubmitting) => (
-						<Button
-							type="button"
-							variant="outline"
-							disabled={isSubmitting || isUploading}
-							onClick={onClose}
-						>
-							Cancel
-						</Button>
-					)}
-				</form.Subscribe>
-				<form.AppForm>
-					<form.SubmitButton
-						label="Approve & publish"
-						pendingLabel={isUploading ? "Uploading images..." : "Publishing..."}
 						isPending={isUploading}
 					/>
 				</form.AppForm>

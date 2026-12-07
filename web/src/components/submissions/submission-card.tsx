@@ -4,7 +4,6 @@ import {
 	LucideImages,
 	LucideLoader2,
 	LucidePencil,
-	LucideSlidersHorizontal,
 	LucideTrash2,
 	LucideX,
 } from "lucide-react";
@@ -41,7 +40,6 @@ type SubmissionCardProps = {
 	onEditPending: (item: SubmissionItem) => void;
 	onWithdrawPending: (item: SubmissionItem) => void;
 	onQuickApprove: (item: SubmissionItem) => void;
-	onEditAndApprove: (item: SubmissionItem) => void;
 	onReject: (item: SubmissionItem) => void;
 	onOpenLightbox: (images: string[], title: string) => void;
 };
@@ -55,7 +53,6 @@ export function SubmissionCard({
 	onEditPending,
 	onWithdrawPending,
 	onQuickApprove,
-	onEditAndApprove,
 	onReject,
 	onOpenLightbox,
 }: SubmissionCardProps) {
@@ -126,30 +123,33 @@ export function SubmissionCard({
 						<>
 							<Button
 								type="button"
-								size="sm"
+								size="icon-sm"
+								variant="outline"
+								aria-label={`Edit ${item.title}`}
+								title="Edit"
+								onClick={() => onEditPending(item)}
+							>
+								<LucidePencil aria-hidden="true" />
+							</Button>
+							<Button
+								type="button"
+								size="icon-sm"
 								variant="default"
+								aria-label={`Approve ${item.title}`}
+								title="Approve"
 								onClick={() => onQuickApprove(item)}
 							>
-								<LucideCheck className="size-3" aria-hidden="true" />
-								Approve
+								<LucideCheck aria-hidden="true" />
 							</Button>
 							<Button
 								type="button"
-								size="sm"
-								variant="outline"
-								onClick={() => onEditAndApprove(item)}
-							>
-								<LucideSlidersHorizontal className="size-3" aria-hidden="true" />
-								Edit &amp; Approve
-							</Button>
-							<Button
-								type="button"
-								size="sm"
+								size="icon-sm"
 								variant="destructive"
+								aria-label={`Reject ${item.title}`}
+								title="Reject"
 								onClick={() => onReject(item)}
 							>
-								<LucideX className="size-3" aria-hidden="true" />
-								Reject
+								<LucideX aria-hidden="true" />
 							</Button>
 						</>
 					)}
@@ -158,21 +158,23 @@ export function SubmissionCard({
 						<>
 							<Button
 								type="button"
-								size="sm"
+								size="icon-sm"
 								variant="outline"
+								aria-label={`Edit ${item.title}`}
+								title="Edit"
 								onClick={() => onEditPending(item)}
 							>
-								<LucidePencil className="size-3" aria-hidden="true" />
-								Edit
+								<LucidePencil aria-hidden="true" />
 							</Button>
 							<Button
 								type="button"
-								size="sm"
+								size="icon-sm"
 								variant="destructive"
+								aria-label={`Withdraw ${item.title}`}
+								title="Withdraw"
 								onClick={() => onWithdrawPending(item)}
 							>
-								<LucideTrash2 className="size-3" aria-hidden="true" />
-								Withdraw
+								<LucideTrash2 aria-hidden="true" />
 							</Button>
 						</>
 					)}

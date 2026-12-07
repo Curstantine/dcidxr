@@ -358,30 +358,20 @@ function SharingForm({
 				Show covers
 			</Toggle>
 
-			{isAdmin ? (
-				<Button
-					type="button"
-					size="icon"
-					aria-label={`Add ${getShareChannelHeading(channel)} release`}
-					title="Add release"
-					className="order-last xs:order-4 md:order-last"
-					onClick={onOpenCreate}
-				>
-					<LucidePlus aria-hidden="true" />
-				</Button>
-			) : (
-				<Button
-					type="button"
-					size="default"
-					aria-label={`Submit release to ${getShareChannelTag(channel)}`}
-					title="Submit release for approval"
-					className="order-last xs:order-4 md:order-last"
-					onClick={onOpenCreate}
-				>
-					<LucidePlus className="size-3.5" aria-hidden="true" />
-					<span className="hidden sm:inline">Submit</span>
-				</Button>
-			)}
+			<Button
+				type="button"
+				size="icon"
+				aria-label={
+					isAdmin
+						? `Add ${getShareChannelHeading(channel)} release`
+						: `Submit release to ${getShareChannelTag(channel)}`
+				}
+				title={isAdmin ? "Add release" : "Submit release for approval"}
+				className="order-last xs:order-4 md:order-last"
+				onClick={onOpenCreate}
+			>
+				<LucidePlus aria-hidden="true" />
+			</Button>
 		</SearchBar>
 	);
 }

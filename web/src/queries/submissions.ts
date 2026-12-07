@@ -441,6 +441,7 @@ export const updateSharedReleaseSubmission = createServerFn({ method: "POST" })
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(async ({ context, data }) => {
 		const userId = context.auth.session.user.id;
+		const isAdmin = isAdminRole(context.auth.session.user.role);
 		const [existing] = await db
 			.select({
 				id: sharedReleaseSubmission.id,
@@ -456,7 +457,7 @@ export const updateSharedReleaseSubmission = createServerFn({ method: "POST" })
 			setResponseStatus(404);
 			throw new Error("Submission not found.");
 		}
-		if (existing.submittedByUserId !== userId) {
+		if (!isAdmin && existing.submittedByUserId !== userId) {
 			setResponseStatus(403);
 			throw new Error("You can only edit your own submissions.");
 		}
@@ -465,7 +466,9 @@ export const updateSharedReleaseSubmission = createServerFn({ method: "POST" })
 			throw new Error("Reviewed submissions can no longer be edited.");
 		}
 
-		const images = validateUserSubmissionImageKeys(userId, data.imageKeys, existing.images);
+		const images = isAdmin
+			? validateImageKeys(data.channel, data.imageKeys)
+			: validateUserSubmissionImageKeys(userId, data.imageKeys, existing.images);
 		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
 
 		const [updated] = await db
@@ -489,8 +492,8 @@ export const updateSharedReleaseSubmission = createServerFn({ method: "POST" })
 			.where(
 				and(
 					eq(sharedReleaseSubmission.id, data.id),
-					eq(sharedReleaseSubmission.submittedByUserId, userId),
 					eq(sharedReleaseSubmission.status, "pending"),
+					...(isAdmin ? [] : [eq(sharedReleaseSubmission.submittedByUserId, userId)]),
 				),
 			)
 			.returning({

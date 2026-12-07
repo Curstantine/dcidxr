@@ -37,11 +37,6 @@ const SubmitReleaseDialog = lazy(() =>
 		default: m.SubmitReleaseDialog,
 	})),
 );
-const ReviewApproveSubmissionDialog = lazy(() =>
-	import("@/components/submissions/submission-dialogs").then((m) => ({
-		default: m.ReviewApproveSubmissionDialog,
-	})),
-);
 const QuickApproveSubmissionDialog = lazy(() =>
 	import("@/components/submissions/submission-dialogs").then((m) => ({
 		default: m.QuickApproveSubmissionDialog,
@@ -98,7 +93,6 @@ function RouteComponent() {
 	const [editPendingTarget, setEditPendingTarget] = useState<SubmissionItem | null>(null);
 	const [withdrawTarget, setWithdrawTarget] = useState<SubmissionItem | null>(null);
 	const [quickApproveTarget, setQuickApproveTarget] = useState<SubmissionItem | null>(null);
-	const [reviewTarget, setReviewTarget] = useState<SubmissionItem | null>(null);
 	const [rejectTarget, setRejectTarget] = useState<SubmissionItem | null>(null);
 	const [lightbox, setLightbox] = useState<{
 		title: string;
@@ -148,7 +142,6 @@ function RouteComponent() {
 					onEditPending={setEditPendingTarget}
 					onWithdrawPending={setWithdrawTarget}
 					onQuickApprove={setQuickApproveTarget}
-					onEditAndApprove={setReviewTarget}
 					onReject={setRejectTarget}
 					onOpenLightbox={handleOpenLightbox}
 				/>
@@ -169,12 +162,13 @@ function RouteComponent() {
 				</Suspense>
 			)}
 
-			{!isAdmin && (createOpen || editPendingTarget !== null) && (
+			{(editPendingTarget !== null || (!isAdmin && createOpen)) && (
 				<Suspense fallback={null}>
 					<SubmitReleaseDialog
 						open
 						item={editPendingTarget}
 						userName={user.name}
+						isAdmin={isAdmin}
 						onClose={() => {
 							setCreateOpen(false);
 							setEditPendingTarget(null);
@@ -197,15 +191,6 @@ function RouteComponent() {
 					<QuickApproveSubmissionDialog
 						item={quickApproveTarget}
 						onClose={() => setQuickApproveTarget(null)}
-					/>
-				</Suspense>
-			)}
-
-			{isAdmin && reviewTarget !== null && (
-				<Suspense fallback={null}>
-					<ReviewApproveSubmissionDialog
-						item={reviewTarget}
-						onClose={() => setReviewTarget(null)}
 					/>
 				</Suspense>
 			)}
@@ -259,7 +244,6 @@ function SubmissionsContent({
 	onEditPending,
 	onWithdrawPending,
 	onQuickApprove,
-	onEditAndApprove,
 	onReject,
 	onOpenLightbox,
 }: {
@@ -272,7 +256,6 @@ function SubmissionsContent({
 	onEditPending: (item: SubmissionItem) => void;
 	onWithdrawPending: (item: SubmissionItem) => void;
 	onQuickApprove: (item: SubmissionItem) => void;
-	onEditAndApprove: (item: SubmissionItem) => void;
 	onReject: (item: SubmissionItem) => void;
 	onOpenLightbox: (images: string[], title: string) => void;
 }) {
@@ -385,7 +368,6 @@ function SubmissionsContent({
 						onEditPending={onEditPending}
 						onWithdrawPending={onWithdrawPending}
 						onQuickApprove={onQuickApprove}
-						onEditAndApprove={onEditAndApprove}
 						onReject={onReject}
 						onOpenLightbox={onOpenLightbox}
 					/>

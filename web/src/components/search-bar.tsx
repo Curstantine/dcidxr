@@ -78,24 +78,23 @@ export function AdminCardActions({
 		<>
 			<Button
 				type="button"
-				variant="ghost"
+				variant="outline"
 				size="icon-sm"
 				onClick={onEdit}
 				aria-label={editLabel}
 				title={editLabel}
 			>
-				<LucidePencil className="size-3.5" aria-hidden="true" />
+				<LucidePencil aria-hidden="true" />
 			</Button>
 			<Button
 				type="button"
-				variant="ghost"
+				variant="destructive"
 				size="icon-sm"
 				onClick={onDelete}
 				aria-label={deleteLabel}
 				title={deleteLabel}
-				className="text-destructive hover:text-destructive"
 			>
-				<LucideTrash2 className="size-3.5" aria-hidden="true" />
+				<LucideTrash2 aria-hidden="true" />
 			</Button>
 		</>
 	);
