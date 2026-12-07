@@ -27,8 +27,8 @@ export function SharingCoverManager({
 	const isLimitReached = images.length >= MAX_SHARING_IMAGES || disabled;
 
 	return (
-		<FieldSet className="gap-2 rounded-md border border-border p-3">
-			<div className="flex items-center justify-between gap-2">
+		<FieldSet className="gap-1.5 rounded-md border border-border p-2">
+			<div className="flex items-center justify-between gap-1.5">
 				<FieldLegend variant="label" className="mb-0">
 					Cover images ({images.length}/{MAX_SHARING_IMAGES})
 				</FieldLegend>
@@ -55,18 +55,18 @@ export function SharingCoverManager({
 				</div>
 			</div>
 
-			<p className="text-xs/relaxed font-normal text-muted-foreground">
+			<p className="text-xs leading-snug font-normal text-muted-foreground">
 				JPEG, PNG, WebP, GIF, or AVIF up to 10 MB each.
 			</p>
 
 			{images.length > 0 && (
-				<div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+				<div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
 					{images.map((img, idx) => {
 						const src = img.kind === "existing" ? img.url : img.previewUrl;
 						return (
 							<div
 								key={img.id}
-								className="relative flex flex-col gap-1 rounded border border-border bg-muted/20 p-1"
+								className="relative flex flex-col gap-0.5 rounded border border-border bg-muted/20 p-1"
 							>
 								<div className="aspect-square w-full overflow-hidden bg-muted">
 									<img

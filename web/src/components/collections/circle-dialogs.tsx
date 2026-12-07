@@ -320,8 +320,8 @@ function CircleFormInner({
 
 				<form.Field name="releases" mode="array">
 					{(releasesField) => (
-						<FieldSet className="gap-2 rounded-md border border-border p-3">
-							<div className="flex items-center justify-between gap-2">
+						<FieldSet className="gap-1.5 rounded-md border border-border p-2">
+							<div className="flex items-center justify-between gap-1.5">
 								<FieldLegend variant="label" className="mb-0">
 									Releases ({releasesField.state.value.length})
 								</FieldLegend>
@@ -343,16 +343,16 @@ function CircleFormInner({
 									No releases added yet.
 								</p>
 							) : (
-								<div className="flex flex-col gap-2">
+								<div className="flex flex-col gap-1.5">
 									{releasesField.state.value.map((rel, idx) => {
 										const trackCount = splitLines(rel.tracksText).length;
 										return (
 											<div
 												key={rel.key}
-												className="flex flex-col gap-2 rounded-md border border-border/80 bg-muted/20 p-2.5"
+												className="flex flex-col gap-1 rounded-md border border-border/80 bg-muted/20 p-1.5"
 											>
-												<div className="flex items-center justify-between gap-2">
-													<span className="text-xs font-medium text-muted-foreground">
+												<div className="flex items-center justify-between gap-1.5">
+													<span className="text-[11px] leading-none font-medium text-muted-foreground">
 														Release #{idx + 1}
 													</span>
 													<Button
@@ -369,7 +369,7 @@ function CircleFormInner({
 													</Button>
 												</div>
 
-												<div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_6rem]">
+												<div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_6rem]">
 													<form.Field
 														name={`releases[${idx}].name`}
 														validators={{
@@ -518,15 +518,15 @@ function CircleFormInner({
 
 												<form.Field name={`releases[${idx}].tracksText`}>
 													{(tracksField) => (
-														<details className="group/tracks rounded border border-border/60 px-2 py-1">
-															<summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
+														<details className="group/tracks rounded border border-border/60 px-1.5 py-0.5">
+															<summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
 																<LucideChevronRight
 																	className="size-3 transition-transform group-open/tracks:rotate-90"
 																	aria-hidden="true"
 																/>
 																<span>Tracks ({trackCount})</span>
 															</summary>
-															<div className="pt-2">
+															<div className="pt-1 pb-0.5">
 																<Textarea
 																	name={tracksField.name}
 																	value={tracksField.state.value}
@@ -538,7 +538,8 @@ function CircleFormInner({
 																	}
 																	placeholder="One track name per line..."
 																	aria-label={`Release ${idx + 1} tracks`}
-																	rows={3}
+																	rows={2}
+																	className="min-h-12 py-1"
 																/>
 															</div>
 														</details>

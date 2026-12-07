@@ -296,8 +296,8 @@ function MissingFormInner({
 
 				<form.Field name="releases" mode="array">
 					{(releasesField) => (
-						<FieldSet className="gap-2 rounded-md border border-border p-3">
-							<div className="flex items-center justify-between gap-2">
+						<FieldSet className="gap-1.5 rounded-md border border-border p-2">
+							<div className="flex items-center justify-between gap-1.5">
 								<FieldLegend variant="label" className="mb-0">
 									Missing releases ({releasesField.state.value.length})
 								</FieldLegend>
@@ -325,14 +325,14 @@ function MissingFormInner({
 									No missing releases added.
 								</p>
 							) : (
-								<div className="flex flex-col gap-2">
+								<div className="flex flex-col gap-1.5">
 									{releasesField.state.value.map((rel, idx) => (
 										<div
 											key={rel.key}
-											className="flex flex-col gap-2 rounded-md border border-border/80 bg-muted/20 p-2.5"
+											className="flex flex-col gap-1 rounded-md border border-border/80 bg-muted/20 p-1.5"
 										>
-											<div className="flex items-center justify-between gap-2">
-												<span className="text-xs font-medium text-muted-foreground">
+											<div className="flex items-center justify-between gap-1.5">
+												<span className="text-[11px] leading-none font-medium text-muted-foreground">
 													Item #{idx + 1}
 												</span>
 												<div className="flex items-center gap-0.5">
@@ -380,7 +380,7 @@ function MissingFormInner({
 												</div>
 											</div>
 
-											<div className="grid grid-cols-1 gap-2 sm:grid-cols-[8.5rem_1fr]">
+											<div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[8.5rem_1fr]">
 												<form.Field name={`releases[${idx}].format`}>
 													{(formatField) => (
 														<Select<MissingFormat>

@@ -375,8 +375,8 @@ function SharedReleaseFormInner({
 
 				<form.Field name="downloadLinks" mode="array">
 					{(dlField) => (
-						<FieldSet className="gap-2 rounded-md border border-border p-3">
-							<div className="flex items-center justify-between gap-2">
+						<FieldSet className="gap-1.5 rounded-md border border-border p-2">
+							<div className="flex items-center justify-between gap-1.5">
 								<FieldLegend variant="label" className="mb-0">
 									Download links ({dlField.state.value.length})
 								</FieldLegend>
@@ -400,10 +400,10 @@ function SharedReleaseFormInner({
 							{dlField.state.value.length === 0 ? (
 								<p className="text-xs text-muted-foreground">No download links.</p>
 							) : (
-								<div className="flex flex-col gap-2">
+								<div className="flex flex-col gap-1.5">
 									{dlField.state.value.map((link, idx) => (
 										<div key={link.key} className="flex flex-col gap-1">
-											<div className="grid grid-cols-[1fr_auto] items-start gap-2 sm:grid-cols-[auto_1fr_9rem_auto]">
+											<div className="grid grid-cols-[1fr_auto] items-start gap-1.5 sm:grid-cols-[auto_1fr_9rem_auto]">
 												<form.Subscribe
 													selector={(s) =>
 														s.values.downloadLinks[idx]?.url ?? ""
@@ -522,8 +522,8 @@ function SharedReleaseFormInner({
 
 				<form.Field name="infoLinks" mode="array">
 					{(infoField) => (
-						<FieldSet className="gap-2 rounded-md border border-border p-3">
-							<div className="flex items-center justify-between gap-2">
+						<FieldSet className="gap-1.5 rounded-md border border-border p-2">
+							<div className="flex items-center justify-between gap-1.5">
 								<FieldLegend variant="label" className="mb-0">
 									Info links ({infoField.state.value.length})
 								</FieldLegend>
@@ -547,11 +547,11 @@ function SharedReleaseFormInner({
 							{infoField.state.value.length === 0 ? (
 								<p className="text-xs text-muted-foreground">No info links.</p>
 							) : (
-								<div className="flex flex-col gap-2">
+								<div className="flex flex-col gap-1.5">
 									{infoField.state.value.map((link, idx) => (
 										<div
 											key={link.key}
-											className="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[9rem_1fr_auto]"
+											className="grid grid-cols-[1fr_auto] items-center gap-1.5 sm:grid-cols-[9rem_1fr_auto]"
 										>
 											<form.Field name={`infoLinks[${idx}].label`}>
 												{(labelField) => (
