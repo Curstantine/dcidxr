@@ -1,6 +1,5 @@
 import { Field as FieldPrimitive } from "@base-ui/react/field";
-
-import { cn } from "@/utils/index";
+import { cn } from "cn";
 
 function Label({ className, ...props }: React.ComponentProps<"label">) {
 	return (

@@ -1,3 +1,5 @@
+import { cn } from "cn";
+
 import {
 	Select,
 	SelectContent,
@@ -8,7 +10,6 @@ import {
 } from "@/components/select";
 
 import type { SelectOption } from "@/utils/grammar";
-import { cn } from "@/utils/index";
 
 type FilterSelectProps<T extends string> = {
 	name: string;

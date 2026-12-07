@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
+import { cn } from "cn";
 import { LucideCircleHelp, LucideLogOut, LucideMenu } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
@@ -9,8 +10,6 @@ import { Button } from "@/components/button";
 import { StatusAnnouncementTrigger } from "@/components/status-announcement";
 
 import { pendingSubmissionsCountQueryOptions } from "@/queries/submissions";
-
-import { cn } from "@/utils/index";
 
 export type SiteNavCurrent =
 	| "index"

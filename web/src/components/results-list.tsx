@@ -1,6 +1,6 @@
-import { Button } from "@/components/button";
+import { cn } from "cn";
 
-import { cn } from "@/utils/index";
+import { Button } from "@/components/button";
 
 import type { ReactNode } from "react";
 

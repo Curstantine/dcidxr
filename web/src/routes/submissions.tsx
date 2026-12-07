@@ -1,5 +1,6 @@
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { cn } from "cn";
 import { LucideImages, LucidePlus } from "lucide-react";
 import { lazy, Suspense, useCallback, useState } from "react";
 
@@ -25,7 +26,6 @@ import { SHARE_CHANNEL_FILTER_ITEMS, SUBMISSION_STATUS_ITEMS } from "@/utils/gra
 import type { SubmissionChannelFilter, SubmissionStatusFilter } from "@/types/submissions";
 
 import { useShowCovers } from "@/hooks/use-show-covers";
-import { cn } from "@/utils";
 
 const ImageLightbox = lazy(() =>
 	import("@/components/image-lightbox").then((m) => ({

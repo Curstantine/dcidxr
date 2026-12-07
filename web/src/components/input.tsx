@@ -1,6 +1,5 @@
 import { Input as InputPrimitive } from "@base-ui/react/input";
-
-import { cn } from "@/utils/index";
+import { cn } from "cn";
 
 import type { ComponentProps } from "react";
 

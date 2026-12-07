@@ -1,5 +1,6 @@
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { LucidePlus } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
@@ -35,7 +36,6 @@ import type {
 } from "@/types/change-log";
 
 import { useSearchNavigation } from "@/hooks/use-search-navigation";
-import { cn } from "@/utils";
 
 const ChangeLogFormDialog = lazy(() =>
 	import("@/components/changelog/changelog-dialogs").then((m) => ({

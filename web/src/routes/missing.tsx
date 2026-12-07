@@ -1,5 +1,6 @@
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { LucideCopy, LucidePlus } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
@@ -27,7 +28,6 @@ import { renderTextWithLinks } from "@/utils/links";
 import type { MissingFormat, MissingFormatFilter, MissingSearchType } from "@/types/missing";
 
 import { useSearchNavigation } from "@/hooks/use-search-navigation";
-import { cn } from "@/utils";
 
 const MissingFormDialog = lazy(() =>
 	import("@/components/missing/missing-dialogs").then((m) => ({

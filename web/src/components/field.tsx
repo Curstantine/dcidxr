@@ -4,11 +4,10 @@ import {
 	type FieldRootProps,
 } from "@base-ui/react/field";
 import { cva, type VariantProps } from "class-variance-authority";
+import { cn } from "cn";
 
 import { Label } from "@/components/label";
 import { Separator } from "@/components/separator";
-
-import { cn } from "@/utils/index";
 
 import type { ComponentProps } from "react";
 

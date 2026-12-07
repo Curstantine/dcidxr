@@ -1,11 +1,10 @@
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { LucidePencil, LucideTrash2, LucideX } from "lucide-react";
 
 import { Button } from "@/components/button";
 
 import type { ReactNode, SubmitEvent } from "react";
-
-import { cn } from "@/utils";
 
 export function SearchBar({
 	onSubmit,

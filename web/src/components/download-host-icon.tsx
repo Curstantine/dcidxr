@@ -1,4 +1,4 @@
-import { cn } from "@/utils/index";
+import { cn } from "cn";
 
 type IconSpec = {
 	className: string;

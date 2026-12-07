@@ -1,5 +1,6 @@
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { LucideCopy, LucideMusic2, LucidePlus } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
@@ -27,7 +28,6 @@ import { SEARCH_TYPE_ITEMS } from "@/utils/grammar";
 import type { SearchType } from "@/types/circle";
 
 import { useSearchNavigation } from "@/hooks/use-search-navigation";
-import { cn } from "@/utils";
 
 const CircleFormDialog = lazy(() =>
 	import("@/components/collections/circle-dialogs").then((m) => ({

@@ -1,5 +1,6 @@
 import { Form } from "@base-ui/react/form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { cn } from "cn";
 import { LucideAlertTriangle, LucideInfo, LucideMegaphone, LucideOctagonAlert } from "lucide-react";
 import { useId, useState } from "react";
 import * as z from "zod/mini";
@@ -32,7 +33,6 @@ import {
 } from "@/queries/meta";
 
 import { STATUS_ANNOUNCEMENT_SEVERITY_ITEMS } from "@/utils/grammar";
-import { cn } from "@/utils/index";
 
 import type { StatusAnnouncementSeverity } from "@/types/meta";
 
