@@ -700,13 +700,16 @@ function SubmitReleaseFormInner({
 					)}
 				</form.AppField>
 
-				<FieldLabel htmlFor={anonymousCheckboxId} className="cursor-pointer">
-					<Field orientation="horizontal">
-						<Checkbox
-							id={anonymousCheckboxId}
-							checked={isAnonymous}
-							onCheckedChange={(checked) => setIsAnonymous(checked)}
-						/>
+				<Field
+					orientation="horizontal"
+					className="border border-border p-2 hover:bg-muted/50 has-data-checked:border-primary/30 has-data-checked:bg-primary/5 has-[:focus-visible]:border-ring has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-ring/50 dark:has-data-checked:border-primary/20 dark:has-data-checked:bg-primary/10"
+				>
+					<Checkbox
+						id={anonymousCheckboxId}
+						checked={isAnonymous}
+						onCheckedChange={(checked) => setIsAnonymous(checked)}
+					/>
+					<FieldLabel htmlFor={anonymousCheckboxId} className="w-full cursor-pointer">
 						<FieldContent>
 							<FieldTitle>Post anonymously</FieldTitle>
 							<FieldDescription>
@@ -719,8 +722,8 @@ function SubmitReleaseFormInner({
 										: `The published release will be credited to "${userName}".`}
 							</FieldDescription>
 						</FieldContent>
-					</Field>
-				</FieldLabel>
+					</FieldLabel>
+				</Field>
 			</div>
 
 			<DialogFooter className="border-t border-border/60 pt-3">
