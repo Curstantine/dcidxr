@@ -1,4 +1,3 @@
-import { LucideChevronLeft, LucideChevronRight, LucideLoader2, LucideX } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useRef } from "react";
 
 import { Button } from "@/components/button";
@@ -139,7 +138,7 @@ export function ImageLightbox({
 								aria-label="Close"
 								onClick={() => dialogRef.current?.close()}
 							>
-								<LucideX aria-hidden="true" />
+								<span className="iconify lucide--x" aria-hidden="true" />
 							</Button>
 						</div>
 					</header>
@@ -154,7 +153,7 @@ export function ImageLightbox({
 								onClick={() => handleStep(-1)}
 								className="absolute left-2 z-10 opacity-85 hover:opacity-100"
 							>
-								<LucideChevronLeft aria-hidden="true" />
+								<span className="iconify lucide--chevron-left" aria-hidden="true" />
 							</Button>
 						)}
 
@@ -163,7 +162,10 @@ export function ImageLightbox({
 								className="pointer-events-none absolute inset-0 flex items-center justify-center"
 								aria-hidden="true"
 							>
-								<LucideLoader2 className="size-6 animate-spin text-muted-foreground" />
+								<span
+									className="iconify size-6 animate-spin text-muted-foreground lucide--loader-2"
+									aria-hidden="true"
+								/>
 							</div>
 						)}
 
@@ -192,7 +194,10 @@ export function ImageLightbox({
 								onClick={() => handleStep(1)}
 								className="absolute right-2 z-10 opacity-85 hover:opacity-100"
 							>
-								<LucideChevronRight aria-hidden="true" />
+								<span
+									className="iconify lucide--chevron-right"
+									aria-hidden="true"
+								/>
 							</Button>
 						)}
 					</div>

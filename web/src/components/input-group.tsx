@@ -21,7 +21,7 @@ function InputGroup({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 const inputGroupAddonVariants = cva(
-	"flex h-auto cursor-text items-center justify-center gap-2 py-1.5 text-xs font-medium text-muted-foreground select-none group-data-[disabled=true]/input-group:opacity-50 [&>kbd]:rounded-none [&>svg:not([class*='size-'])]:size-4",
+	"flex h-auto cursor-text items-center justify-center gap-2 py-1.5 text-xs font-medium text-muted-foreground select-none group-data-[disabled=true]/input-group:opacity-50 [&>kbd]:rounded-none [&>:is(svg,.iconify):not([class*='size-'])]:size-4",
 	{
 		variants: {
 			align: {
@@ -65,10 +65,10 @@ function InputGroupAddon({
 const inputGroupButtonVariants = cva("flex items-center gap-2 text-xs shadow-none", {
 	variants: {
 		size: {
-			xs: "h-6 gap-1 rounded-none px-1.5 [&>svg:not([class*='size-'])]:size-3.5",
+			xs: "h-6 gap-1 rounded-none px-1.5 [&>:is(svg,.iconify):not([class*='size-'])]:size-3.5",
 			sm: "gap-1",
-			"icon-xs": "size-6 rounded-none p-0 has-[>svg]:p-0",
-			"icon-sm": "size-7 p-0 has-[>svg]:p-0",
+			"icon-xs": "size-6 rounded-none p-0 has-[>:is(svg,.iconify)]:p-0",
+			"icon-sm": "size-7 p-0 has-[>:is(svg,.iconify)]:p-0",
 		},
 	},
 	defaultVariants: {
@@ -101,7 +101,7 @@ function InputGroupText({ className, ...props }: React.ComponentProps<"span">) {
 	return (
 		<span
 			className={cn(
-				"flex items-center gap-2 text-xs text-muted-foreground [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
+				"flex items-center gap-2 text-xs text-muted-foreground [&_:is(svg,.iconify)]:pointer-events-none [&_:is(svg,.iconify):not([class*='size-'])]:size-4",
 				className,
 			)}
 			{...props}

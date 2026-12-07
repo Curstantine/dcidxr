@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { LucideCircleHelp, LucideLogOut, LucideMenu } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { authClient } from "@/auth/client";
@@ -166,7 +165,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 						render={<Link to="/help" />}
 						className="-ml-1.5 text-muted-foreground hover:text-foreground"
 					>
-						<LucideCircleHelp className="size-3.5" aria-hidden="true" />
+						<span className="iconify size-3.5 lucide--circle-help" aria-hidden="true" />
 					</Button>
 				</div>
 
@@ -185,7 +184,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 							router.navigate({ to: "/auth/login" });
 						}}
 					>
-						<LucideLogOut className="size-3.5" aria-hidden="true" />
+						<span className="iconify size-3.5 lucide--log-out" aria-hidden="true" />
 					</Button>
 				</div>
 			</div>
@@ -204,7 +203,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 					className="-ml-1.5 gap-1 px-1.5 text-xs text-muted-foreground [anchor-name:--menu-button] group-[.is-wide]/header:hidden hover:text-foreground"
 					{...popoverAttrs}
 				>
-					<LucideMenu className="size-3.5" aria-hidden="true" />
+					<span className="iconify size-3.5 lucide--menu" aria-hidden="true" />
 					<span>Menu</span>
 				</Button>
 				<ul

@@ -1,6 +1,5 @@
 import { noop, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { LucideUserPlus } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
 import { requireAdmin } from "@/auth/func";
@@ -202,7 +201,7 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 				onClick={onOpenCreate}
 				className="order-2 justify-self-end sm:order-3"
 			>
-				<LucideUserPlus className="size-3.5" aria-hidden="true" />
+				<span className="iconify size-3.5 lucide--user-plus" aria-hidden="true" />
 				Create user
 			</Button>
 		</SearchBar>

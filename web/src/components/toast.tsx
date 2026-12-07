@@ -1,13 +1,5 @@
 import { Toast as ToastPrimitive } from "@base-ui/react/toast";
 import { cn } from "cn";
-import {
-	XIcon,
-	CircleCheckIcon,
-	InfoIcon,
-	TriangleAlertIcon,
-	OctagonXIcon,
-	Loader2Icon,
-} from "lucide-react";
 import * as React from "react";
 
 import { Button } from "@/components/button";
@@ -127,7 +119,7 @@ function ToastClose({
 			)}
 			{...props}
 		>
-			{children ?? <XIcon aria-hidden="true" />}
+			{children ?? <span aria-hidden="true" className="iconify lucide--x" />}
 		</ToastPrimitive.Close>
 	);
 }
@@ -136,23 +128,23 @@ function ToastIcon({ type }: { type: string | undefined }) {
 	let icon: React.ReactNode = null;
 
 	if (type === "success") {
-		icon = <CircleCheckIcon aria-hidden="true" />;
+		icon = <span aria-hidden="true" className="iconify lucide--circle-check" />;
 	}
 
 	if (type === "info") {
-		icon = <InfoIcon aria-hidden="true" />;
+		icon = <span aria-hidden="true" className="iconify lucide--info" />;
 	}
 
 	if (type === "warning") {
-		icon = <TriangleAlertIcon aria-hidden="true" />;
+		icon = <span aria-hidden="true" className="iconify lucide--triangle-alert" />;
 	}
 
 	if (type === "error") {
-		icon = <OctagonXIcon className="text-destructive" aria-hidden="true" />;
+		icon = <span aria-hidden="true" className="iconify text-destructive lucide--octagon-x" />;
 	}
 
 	if (type === "loading") {
-		icon = <Loader2Icon className="animate-spin" aria-hidden="true" />;
+		icon = <span aria-hidden="true" className="iconify animate-spin lucide--loader-2" />;
 	}
 
 	if (!icon) {
@@ -162,7 +154,7 @@ function ToastIcon({ type }: { type: string | undefined }) {
 	return (
 		<span
 			data-slot="toast-icon"
-			className="shrink-0 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4"
+			className="inline-flex shrink-0 items-center justify-center [&_:is(svg,.iconify)]:pointer-events-none [&_:is(svg,.iconify):not([class*='size-'])]:size-4"
 		>
 			{icon}
 		</span>

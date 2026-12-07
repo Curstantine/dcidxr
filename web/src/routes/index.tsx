@@ -1,7 +1,6 @@
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { LucideCopy, LucideMusic2, LucidePlus } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
 import { requireSession } from "@/auth/func";
@@ -208,7 +207,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 						});
 					}}
 				>
-					<LucideMusic2 aria-hidden="true" />
+					<span className="iconify lucide--music-2" aria-hidden="true" />
 					Include tracks
 				</Toggle>
 
@@ -221,7 +220,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 						className="order-3 sm:order-4"
 						onClick={onOpenCreate}
 					>
-						<LucidePlus aria-hidden="true" />
+						<span className="iconify lucide--plus" aria-hidden="true" />
 					</Button>
 				)}
 			</SearchBar>
@@ -336,6 +335,7 @@ function CircleLine({
 						type="button"
 						size="sm"
 						variant="outline"
+						className="w-7 px-0 sm:w-auto sm:px-2.5"
 						onClick={() =>
 							void copyToClipboard(
 								megaLinks.join("\n"),
@@ -343,8 +343,8 @@ function CircleLine({
 							)
 						}
 					>
-						<LucideCopy className="size-3" aria-hidden="true" />
-						Copy Links
+						<span className="iconify size-3 lucide--copy" aria-hidden="true" />
+						<span className="sr-only sm:not-sr-only">Copy Links</span>
 					</Button>
 					{isAdmin && (
 						<AdminCardActions

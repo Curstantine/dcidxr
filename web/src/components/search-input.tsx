@@ -1,4 +1,3 @@
-import { LucideSearch } from "lucide-react";
 import { type ChangeEvent, type RefObject, useEffect } from "react";
 
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group";
@@ -56,7 +55,7 @@ export function SearchInput({
 					className="appearance-none"
 				/>
 				<InputGroupAddon align="inline-start">
-					<LucideSearch aria-hidden="true" />
+					<span className="iconify lucide--search" aria-hidden="true" />
 				</InputGroupAddon>
 				<InputGroupAddon align="inline-end" className="hidden sm:flex">
 					<Kbd>ctrl</Kbd>

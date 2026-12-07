@@ -1,5 +1,4 @@
 import { cn } from "cn";
-import { LucideChevronLeft, LucideChevronRight, LucideImagePlus, LucideX } from "lucide-react";
 
 import { Button, buttonVariants } from "@/components/button";
 import { FieldLegend, FieldSet } from "@/components/field";
@@ -53,7 +52,7 @@ export function SharingCoverManager({
 							"cursor-pointer peer-focus-visible:border-ring peer-focus-visible:ring-1 peer-focus-visible:ring-ring/50 peer-disabled:pointer-events-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
 						)}
 					>
-						<LucideImagePlus className="size-3" aria-hidden="true" />
+						<span className="iconify size-3 lucide--image-plus" aria-hidden="true" />
 						Upload images
 					</label>
 				</div>
@@ -92,7 +91,10 @@ export function SharingCoverManager({
 											title="Move left"
 											onClick={() => onMoveImage(idx, -1)}
 										>
-											<LucideChevronLeft aria-hidden="true" />
+											<span
+												className="iconify lucide--chevron-left"
+												aria-hidden="true"
+											/>
 										</Button>
 										<Button
 											type="button"
@@ -103,7 +105,10 @@ export function SharingCoverManager({
 											title="Move right"
 											onClick={() => onMoveImage(idx, 1)}
 										>
-											<LucideChevronRight aria-hidden="true" />
+											<span
+												className="iconify lucide--chevron-right"
+												aria-hidden="true"
+											/>
 										</Button>
 									</div>
 									<Button
@@ -115,7 +120,7 @@ export function SharingCoverManager({
 										className="text-destructive hover:text-destructive"
 										onClick={() => onRemoveImage(idx)}
 									>
-										<LucideX aria-hidden="true" />
+										<span className="iconify lucide--x" aria-hidden="true" />
 									</Button>
 								</div>
 							</div>

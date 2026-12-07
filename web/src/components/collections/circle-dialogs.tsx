@@ -1,6 +1,5 @@
 import { useStore } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LucideChevronRight, LucidePlus, LucideTrash2 } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Button } from "@/components/button";
@@ -333,7 +332,10 @@ function CircleFormInner({
 										releasesField.pushValue(createEmptyReleaseDraft())
 									}
 								>
-									<LucidePlus className="size-3" aria-hidden="true" />
+									<span
+										className="iconify size-3 lucide--plus"
+										aria-hidden="true"
+									/>
 									Add release
 								</Button>
 							</div>
@@ -365,7 +367,10 @@ function CircleFormInner({
 															releasesField.removeValue(idx)
 														}
 													>
-														<LucideTrash2 aria-hidden="true" />
+														<span
+															className="iconify lucide--trash-2"
+															aria-hidden="true"
+														/>
 													</Button>
 												</div>
 
@@ -520,8 +525,8 @@ function CircleFormInner({
 													{(tracksField) => (
 														<details className="group/tracks border border-border/60 px-1.5 py-0.5">
 															<summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
-																<LucideChevronRight
-																	className="size-3 transition-transform group-open/tracks:rotate-90"
+																<span
+																	className="iconify size-3 transition-transform lucide--chevron-right group-open/tracks:rotate-90"
 																	aria-hidden="true"
 																/>
 																<span>Tracks ({trackCount})</span>

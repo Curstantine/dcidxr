@@ -1,5 +1,4 @@
 import { noop, type QueryClient, useSuspenseInfiniteQuery } from "@tanstack/react-query";
-import { LucideCopy, LucideImages, LucideLoader2, LucidePlus } from "lucide-react";
 import { lazy, Suspense, useCallback, useState } from "react";
 
 import { Badge } from "@/components/badge";
@@ -353,7 +352,7 @@ function SharingForm({
 				className="order-3 col-span-2 xs:col-span-1 md:order-4"
 				onPressedChange={onShowCoversChange}
 			>
-				<LucideImages aria-hidden="true" />
+				<span className="iconify lucide--images" aria-hidden="true" />
 				Show covers
 			</Toggle>
 
@@ -369,7 +368,7 @@ function SharingForm({
 				className="order-last xs:order-4 md:order-last"
 				onClick={onOpenCreate}
 			>
-				<LucidePlus aria-hidden="true" />
+				<span className="iconify lucide--plus" aria-hidden="true" />
 			</Button>
 		</SearchBar>
 	);
@@ -491,6 +490,7 @@ function SharedReleaseCard({
 						type="button"
 						size="sm"
 						variant="outline"
+						className="w-7 px-0 sm:w-auto sm:px-2.5"
 						onClick={() =>
 							void copyToClipboard(
 								item.downloadLinks.map((l) => l.url).join("\n"),
@@ -498,8 +498,8 @@ function SharedReleaseCard({
 							)
 						}
 					>
-						<LucideCopy className="size-3" aria-hidden="true" />
-						Copy Links
+						<span className="iconify size-3 lucide--copy" aria-hidden="true" />
+						<span className="sr-only sm:not-sr-only">Copy Links</span>
 					</Button>
 					{isAdmin && (
 						<AdminCardActions
@@ -581,7 +581,10 @@ function SharedReleaseCard({
 								className="pointer-events-none absolute inset-0 flex items-center justify-center bg-muted"
 								aria-hidden="true"
 							>
-								<LucideLoader2 className="size-4 animate-spin text-muted-foreground" />
+								<span
+									className="iconify size-4 animate-spin text-muted-foreground lucide--loader-2"
+									aria-hidden="true"
+								/>
 							</div>
 						)}
 						<img
@@ -601,7 +604,10 @@ function SharedReleaseCard({
 						/>
 						{item.images.length > 1 && (
 							<span className="pointer-events-none absolute right-1 bottom-1 inline-flex items-center gap-0.5 bg-background/85 px-1 py-0.5 text-[10px] font-medium text-foreground backdrop-blur-xs">
-								<LucideImages className="size-2.5" aria-hidden="true" />
+								<span
+									className="iconify size-2.5 lucide--images"
+									aria-hidden="true"
+								/>
 								{item.images.length}
 							</span>
 						)}

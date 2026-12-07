@@ -1,5 +1,4 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { LucideArrowLeft } from "lucide-react";
 
 import { Button } from "@/components/button";
 
@@ -25,7 +24,7 @@ function RouteComponent() {
 						render={<Link to="/" />}
 						className="-ml-2 gap-1.5 text-muted-foreground hover:text-foreground"
 					>
-						<LucideArrowLeft className="size-3.5" aria-hidden="true" />
+						<span className="iconify size-3.5 lucide--arrow-left" aria-hidden="true" />
 						<span>Back</span>
 					</Button>
 				</div>

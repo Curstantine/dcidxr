@@ -1,4 +1,3 @@
-import { LucideCopy, LucideEye, LucideEyeOff, LucideRefreshCw } from "lucide-react";
 import { type ComponentProps, useState } from "react";
 
 import {
@@ -66,7 +65,7 @@ export function PasswordInput({
 						title="Generate password"
 						onClick={handleGenerate}
 					>
-						<LucideRefreshCw aria-hidden="true" />
+						<span className="iconify lucide--refresh-cw" aria-hidden="true" />
 					</InputGroupButton>
 				)}
 				{allowCopy && (
@@ -78,7 +77,7 @@ export function PasswordInput({
 						disabled={!value}
 						onClick={handleCopy}
 					>
-						<LucideCopy aria-hidden="true" />
+						<span className="iconify lucide--copy" aria-hidden="true" />
 					</InputGroupButton>
 				)}
 				<InputGroupButton
@@ -89,9 +88,9 @@ export function PasswordInput({
 					onClick={() => setShowPassword((prev) => !prev)}
 				>
 					{showPassword ? (
-						<LucideEyeOff aria-hidden="true" />
+						<span className="iconify lucide--eye-off" aria-hidden="true" />
 					) : (
-						<LucideEye aria-hidden="true" />
+						<span className="iconify lucide--eye" aria-hidden="true" />
 					)}
 				</InputGroupButton>
 			</InputGroupAddon>

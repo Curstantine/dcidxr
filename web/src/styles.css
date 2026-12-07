@@ -59,7 +59,7 @@
 }
 
 @plugin "@iconify/tailwind4" {
-	prefixes: bxl, custom;
+	prefixes: bxl, lucide, custom;
 	icon-sets: from-folder(custom, "./src/assets/icons");
 }
 

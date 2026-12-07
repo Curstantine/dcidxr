@@ -1,7 +1,6 @@
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { LucideImages, LucidePlus } from "lucide-react";
 import { lazy, Suspense, useCallback, useState } from "react";
 
 import { requireSession, sessionQueryOptions } from "@/auth/func";
@@ -318,7 +317,7 @@ function SubmissionsContent({
 					className="col-span-full sm:col-span-1"
 					onPressedChange={onShowCoversChange}
 				>
-					<LucideImages aria-hidden="true" />
+					<span className="iconify lucide--images" aria-hidden="true" />
 					Show covers
 				</Toggle>
 
@@ -337,7 +336,7 @@ function SubmissionsContent({
 						className="col-span-full sm:col-span-1"
 						onClick={onOpenCreate}
 					>
-						<LucidePlus className="size-3.5" aria-hidden="true" />
+						<span className="iconify size-3.5 lucide--plus" aria-hidden="true" />
 						{atPendingLimit
 							? `Limit reached (${pendingCount}/${MAX_PENDING_SUBMISSIONS_PER_USER})`
 							: "Submit release"}

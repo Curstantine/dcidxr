@@ -1,7 +1,6 @@
 import { Form } from "@base-ui/react/form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
-import { LucideAlertTriangle, LucideInfo, LucideMegaphone, LucideOctagonAlert } from "lucide-react";
 import { useId, useState } from "react";
 import * as z from "zod/mini";
 
@@ -36,21 +35,18 @@ import { STATUS_ANNOUNCEMENT_SEVERITY_ITEMS } from "@/utils/grammar";
 
 import type { StatusAnnouncementSeverity } from "@/types/meta";
 
-const SEVERITY_STYLES: Record<
-	StatusAnnouncementSeverity,
-	{ container: string; icon: typeof LucideInfo }
-> = {
+const SEVERITY_STYLES: Record<StatusAnnouncementSeverity, { container: string; icon: string }> = {
 	info: {
 		container: "border-border bg-card text-foreground",
-		icon: LucideInfo,
+		icon: "lucide--info",
 	},
 	warning: {
 		container: "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300",
-		icon: LucideAlertTriangle,
+		icon: "lucide--triangle-alert",
 	},
 	outage: {
 		container: "border-destructive/40 bg-destructive/10 text-destructive",
-		icon: LucideOctagonAlert,
+		icon: "lucide--octagon-alert",
 	},
 };
 
@@ -59,7 +55,7 @@ export function StatusAnnouncementBanner({ className }: { className?: string }) 
 
 	if (!data) return null;
 
-	const { container, icon: Icon } = SEVERITY_STYLES[data.severity];
+	const { container, icon } = SEVERITY_STYLES[data.severity];
 	const isOutage = data.severity === "outage";
 
 	return (
@@ -72,7 +68,7 @@ export function StatusAnnouncementBanner({ className }: { className?: string }) 
 				className,
 			)}
 		>
-			<Icon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+			<span className={cn("iconify mt-0.5 size-3.5 shrink-0", icon)} aria-hidden="true" />
 			<p className="min-w-0 flex-1 whitespace-pre-wrap">{data.message}</p>
 		</div>
 	);
@@ -91,7 +87,7 @@ export function StatusAnnouncementTrigger() {
 				title="Announcement"
 				onClick={() => setOpen(true)}
 			>
-				<LucideMegaphone className="size-3.5" aria-hidden="true" />
+				<span className="iconify size-3.5 lucide--megaphone" aria-hidden="true" />
 			</Button>
 
 			{open && <StatusAnnouncementDialog open={open} onClose={() => setOpen(false)} />}

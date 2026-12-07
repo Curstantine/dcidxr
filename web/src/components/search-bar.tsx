@@ -1,6 +1,5 @@
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { LucidePencil, LucideTrash2, LucideX } from "lucide-react";
 
 import { Button } from "@/components/button";
 
@@ -54,7 +53,7 @@ export function ActiveFilterBanner({
 				nativeButton={false}
 				render={
 					<Link to={clearTo} search={clearSearch as never}>
-						<LucideX className="size-3.5" aria-hidden="true" />
+						<span className="iconify size-3.5 lucide--x" aria-hidden="true" />
 						<span>{clearLabel}</span>
 					</Link>
 				}
@@ -84,7 +83,7 @@ export function AdminCardActions({
 				aria-label={editLabel}
 				title={editLabel}
 			>
-				<LucidePencil aria-hidden="true" />
+				<span className="iconify lucide--pencil" aria-hidden="true" />
 			</Button>
 			<Button
 				type="button"
@@ -94,7 +93,7 @@ export function AdminCardActions({
 				aria-label={deleteLabel}
 				title={deleteLabel}
 			>
-				<LucideTrash2 aria-hidden="true" />
+				<span className="iconify lucide--trash-2" aria-hidden="true" />
 			</Button>
 		</>
 	);

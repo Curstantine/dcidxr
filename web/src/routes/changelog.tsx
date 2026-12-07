@@ -1,7 +1,6 @@
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { LucidePlus } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
 import { requireSession } from "@/auth/func";
@@ -228,7 +227,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					className="order-3 sm:order-4"
 					onClick={onOpenCreate}
 				>
-					<LucidePlus aria-hidden="true" />
+					<span className="iconify lucide--plus" aria-hidden="true" />
 				</Button>
 			)}
 		</SearchBar>

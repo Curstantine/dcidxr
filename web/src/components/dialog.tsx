@@ -1,6 +1,5 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { cn } from "cn";
-import { XIcon } from "lucide-react";
 import * as React from "react";
 
 import { Button } from "@/components/button";
@@ -65,7 +64,7 @@ function DialogContent({
 							/>
 						}
 					>
-						<XIcon />
+						<span aria-hidden className="iconify lucide--x" />
 						<span className="sr-only">Close</span>
 					</DialogPrimitive.Close>
 				)}

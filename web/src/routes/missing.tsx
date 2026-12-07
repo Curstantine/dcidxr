@@ -1,7 +1,6 @@
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { LucideCopy, LucidePlus } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
 import { requireSession } from "@/auth/func";
@@ -233,7 +232,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 						className="order-3 sm:order-4"
 						onClick={onOpenCreate}
 					>
-						<LucidePlus aria-hidden="true" />
+						<span className="iconify lucide--plus" aria-hidden="true" />
 					</Button>
 				)}
 			</SearchBar>
@@ -408,7 +407,7 @@ function MissingDiscographyCard({
 
 				<div className="flex shrink-0 items-center gap-1">
 					<Button type="button" size="sm" variant="outline" onClick={copyMissingList}>
-						<LucideCopy className="size-3" aria-hidden="true" />
+						<span className="iconify size-3 lucide--copy" aria-hidden="true" />
 						Copy
 					</Button>
 					{isAdmin && (

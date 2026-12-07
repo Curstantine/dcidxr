@@ -1,6 +1,5 @@
 import { useStore } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LucideArrowDown, LucideArrowUp, LucidePlus, LucideTrash2 } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Button } from "@/components/button";
@@ -315,7 +314,10 @@ function MissingFormInner({
 										);
 									}}
 								>
-									<LucidePlus className="size-3" aria-hidden="true" />
+									<span
+										className="iconify size-3 lucide--plus"
+										aria-hidden="true"
+									/>
 									Add release
 								</Button>
 							</div>
@@ -347,7 +349,10 @@ function MissingFormInner({
 															releasesField.swapValues(idx, idx - 1)
 														}
 													>
-														<LucideArrowUp aria-hidden="true" />
+														<span
+															className="iconify lucide--arrow-up"
+															aria-hidden="true"
+														/>
 													</Button>
 													<Button
 														type="button"
@@ -363,7 +368,10 @@ function MissingFormInner({
 															releasesField.swapValues(idx, idx + 1)
 														}
 													>
-														<LucideArrowDown aria-hidden="true" />
+														<span
+															className="iconify lucide--arrow-down"
+															aria-hidden="true"
+														/>
 													</Button>
 													<Button
 														type="button"
@@ -375,7 +383,10 @@ function MissingFormInner({
 															releasesField.removeValue(idx)
 														}
 													>
-														<LucideTrash2 aria-hidden="true" />
+														<span
+															className="iconify lucide--trash-2"
+															aria-hidden="true"
+														/>
 													</Button>
 												</div>
 											</div>

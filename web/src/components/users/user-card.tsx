@@ -1,12 +1,3 @@
-import {
-	LucideKeyRound,
-	LucideMail,
-	LucideShieldMinus,
-	LucideShieldOff,
-	LucideShieldPlus,
-	LucideTrash2,
-} from "lucide-react";
-
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { ResultListItem } from "@/components/results-list";
@@ -54,7 +45,7 @@ export function UserCard({
 						aria-label="Email account"
 						className="inline-flex items-center text-muted-foreground"
 					>
-						<LucideMail aria-hidden="true" className="size-3.5" />
+						<span className="iconify size-3.5 lucide--mail" aria-hidden="true" />
 					</span>
 				)}
 				{hasDiscord && (
@@ -80,7 +71,7 @@ export function UserCard({
 							title="Reset password"
 							onClick={() => onResetPassword(user)}
 						>
-							<LucideKeyRound aria-hidden="true" />
+							<span className="iconify lucide--key-round" aria-hidden="true" />
 						</Button>
 					)}
 					<Button
@@ -92,12 +83,12 @@ export function UserCard({
 					>
 						{user.isAdmin ? (
 							<>
-								<LucideShieldMinus aria-hidden="true" />
+								<span className="iconify lucide--shield-minus" aria-hidden="true" />
 								Remove admin
 							</>
 						) : (
 							<>
-								<LucideShieldPlus aria-hidden="true" />
+								<span className="iconify lucide--shield-plus" aria-hidden="true" />
 								Make admin
 							</>
 						)}
@@ -109,7 +100,7 @@ export function UserCard({
 						disabled={!canRevoke}
 						onClick={() => onRevokeSessions(user)}
 					>
-						<LucideShieldOff aria-hidden="true" />
+						<span className="iconify lucide--shield-off" aria-hidden="true" />
 						{user.isCurrentUser ? "Revoke other sessions" : "Revoke sessions"}
 					</Button>
 					<Button
@@ -121,7 +112,7 @@ export function UserCard({
 						title="Delete"
 						onClick={() => onDelete(user)}
 					>
-						<LucideTrash2 aria-hidden="true" />
+						<span className="iconify lucide--trash-2" aria-hidden="true" />
 					</Button>
 				</div>
 			</div>

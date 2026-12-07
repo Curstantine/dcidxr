@@ -1,6 +1,5 @@
 import { useStore } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { LucidePlus, LucideTrash2 } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Button } from "@/components/button";
@@ -392,7 +391,10 @@ function SharedReleaseFormInner({
 										})
 									}
 								>
-									<LucidePlus className="size-3" aria-hidden="true" />
+									<span
+										className="iconify size-3 lucide--plus"
+										aria-hidden="true"
+									/>
 									Add link
 								</Button>
 							</div>
@@ -509,7 +511,10 @@ function SharedReleaseFormInner({
 													title="Remove link"
 													onClick={() => dlField.removeValue(idx)}
 												>
-													<LucideTrash2 aria-hidden="true" />
+													<span
+														className="iconify lucide--trash-2"
+														aria-hidden="true"
+													/>
 												</Button>
 											</div>
 										</div>
@@ -539,7 +544,10 @@ function SharedReleaseFormInner({
 										})
 									}
 								>
-									<LucidePlus className="size-3" aria-hidden="true" />
+									<span
+										className="iconify size-3 lucide--plus"
+										aria-hidden="true"
+									/>
 									Add link
 								</Button>
 							</div>
@@ -623,7 +631,10 @@ function SharedReleaseFormInner({
 												title="Remove info link"
 												onClick={() => infoField.removeValue(idx)}
 											>
-												<LucideTrash2 aria-hidden="true" />
+												<span
+													className="iconify lucide--trash-2"
+													aria-hidden="true"
+												/>
 											</Button>
 										</div>
 									))}

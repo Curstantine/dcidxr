@@ -1,6 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { LucideGitBranch } from "lucide-react";
 import { type ReactNode, Suspense } from "react";
 
 import { SiteNav, type SiteNavCurrent } from "@/components/site-nav";
@@ -62,7 +61,7 @@ export function PageShell({
 					rel="noopener noreferrer"
 					aria-label="Source"
 				>
-					<LucideGitBranch className="size-4" aria-hidden="true" />
+					<span className="iconify size-4 lucide--git-branch" aria-hidden="true" />
 				</a>
 			</footer>
 		</div>
