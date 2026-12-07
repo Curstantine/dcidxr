@@ -576,7 +576,7 @@ function SharedReleaseCard({
 						type="button"
 						onClick={() => onOpenLightbox(item.images, displayTitle)}
 						aria-label={`View ${item.images.length} cover image${item.images.length === 1 ? "" : "s"} for ${displayTitle}`}
-						className="relative mx-auto aspect-square w-full max-w-64 shrink-0 cursor-pointer overflow-hidden border border-border bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:mx-0 sm:size-24"
+						className="relative mx-auto aspect-square w-full max-w-64 shrink-0 cursor-pointer overflow-hidden border border-border bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:mx-0 sm:size-32"
 					>
 						{isCoverLoading && (
 							<div
@@ -590,8 +590,8 @@ function SharedReleaseCard({
 							ref={imgRef}
 							src={coverSrc}
 							alt=""
-							width={96}
-							height={96}
+							width={128}
+							height={128}
 							decoding="async"
 							fetchPriority={index === 0 ? "high" : undefined}
 							loading={index >= 2 ? "lazy" : undefined}
