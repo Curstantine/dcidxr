@@ -50,7 +50,7 @@ func Romaji(text string) (string, error) {
 	if cached, ok := cache.Load(text); ok {
 		return cached.(string), nil
 	}
-	converted, err := ToRomaji(text)
+	converted, err := toRomajiUnchecked(text)
 	if err != nil {
 		return "", err
 	}
@@ -58,11 +58,37 @@ func Romaji(text string) (string, error) {
 	return converted, nil
 }
 
+// RomajiIfJapanese converts text to romaji if it contains Japanese characters,
+// returning ("", false, nil) for non-Japanese strings in a single pass.
+// When useCache is true, results are memoized in the shared cache.
+func RomajiIfJapanese(text string, useCache bool) (string, bool, error) {
+	if !HasJapanese(text) {
+		return "", false, nil
+	}
+	if useCache {
+		if cached, ok := cache.Load(text); ok {
+			return cached.(string), true, nil
+		}
+	}
+	converted, err := toRomajiUnchecked(text)
+	if err != nil {
+		return "", false, err
+	}
+	if useCache {
+		cache.Store(text, converted)
+	}
+	return converted, true, nil
+}
+
 // ToRomaji converts Japanese text to compact (unspaced) ASCII Hepburn romaji.
 func ToRomaji(text string) (string, error) {
 	if !HasJapanese(text) {
 		return text, nil
 	}
+	return toRomajiUnchecked(text)
+}
+
+func toRomajiUnchecked(text string) (string, error) {
 	tokInst, err := loadTokenizer()
 	if err != nil {
 		return "", err

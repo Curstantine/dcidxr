@@ -66,3 +66,37 @@ func TestToRomajiKanjiAndConcurrency(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestRomajiIfJapanese(t *testing.T) {
+	ClearCache()
+	if err := Init(); err != nil {
+		t.Fatalf("Init failed: %v", err)
+	}
+
+	// Non-Japanese string returns ("", false, nil) without caching.
+	if got, ok, err := RomajiIfJapanese("English Title 123", true); err != nil || ok || got != "" {
+		t.Fatalf("RomajiIfJapanese ASCII = (%q, %v, %v), want (\"\", false, nil)", got, ok, err)
+	}
+
+	// Uncached Japanese conversion should not populate cache.
+	got, ok, err := RomajiIfJapanese("東京", false)
+	if err != nil || !ok || got != "toukyou" {
+		t.Fatalf("RomajiIfJapanese uncached = (%q, %v, %v), want (\"toukyou\", true, nil)", got, ok, err)
+	}
+	if _, cached := cache.Load("東京"); cached {
+		t.Fatal("expected useCache=false not to store in cache")
+	}
+
+	// Cached Japanese conversion should populate cache and return same result on hit.
+	got, ok, err = RomajiIfJapanese("東方", true)
+	if err != nil || !ok || got != "touhou" {
+		t.Fatalf("RomajiIfJapanese cached = (%q, %v, %v), want (\"touhou\", true, nil)", got, ok, err)
+	}
+	if _, cached := cache.Load("東方"); !cached {
+		t.Fatal("expected useCache=true to store in cache")
+	}
+	got2, ok2, err2 := RomajiIfJapanese("東方", true)
+	if err2 != nil || !ok2 || got2 != "touhou" {
+		t.Fatalf("RomajiIfJapanese cache hit = (%q, %v, %v), want (\"touhou\", true, nil)", got2, ok2, err2)
+	}
+}

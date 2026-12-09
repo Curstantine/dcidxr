@@ -27,7 +27,7 @@ func SearchVectorSQLExpr(aText, aRomaji, bText, bRomaji, cText, cRomaji string) 
 		"setweight(to_tsvector('simple', " + cRomaji + "), 'C')"
 }
 
-func toSearchTextAndRomaji(inputs []string) (string, string, error) {
+func toSearchTextAndRomaji(inputs []string, useCache bool) (string, string, error) {
 	if len(inputs) == 0 {
 		return "", "", nil
 	}
@@ -49,14 +49,12 @@ func toSearchTextAndRomaji(inputs []string) (string, string, error) {
 
 	var romajiParts []string
 	for _, s := range unique {
-		if romaji.HasJapanese(s) {
-			r, err := romaji.Romaji(s)
-			if err != nil {
-				return "", "", err
-			}
-			if r != "" {
-				romajiParts = append(romajiParts, r)
-			}
+		r, ok, err := romaji.RomajiIfJapanese(s, useCache)
+		if err != nil {
+			return "", "", err
+		}
+		if ok && r != "" {
+			romajiParts = append(romajiParts, r)
 		}
 	}
 
@@ -69,15 +67,15 @@ func toSearchTextAndRomaji(inputs []string) (string, string, error) {
 }
 
 func PrepareWeightedSearchVector(a, b, c []string) (WeightedSearchFields, error) {
-	aText, aRom, err := toSearchTextAndRomaji(a)
+	aText, aRom, err := toSearchTextAndRomaji(a, true)
 	if err != nil {
 		return WeightedSearchFields{}, err
 	}
-	bText, bRom, err := toSearchTextAndRomaji(b)
+	bText, bRom, err := toSearchTextAndRomaji(b, true)
 	if err != nil {
 		return WeightedSearchFields{}, err
 	}
-	cText, cRom, err := toSearchTextAndRomaji(c)
+	cText, cRom, err := toSearchTextAndRomaji(c, false)
 	if err != nil {
 		return WeightedSearchFields{}, err
 	}
