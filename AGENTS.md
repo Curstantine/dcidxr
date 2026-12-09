@@ -6,14 +6,13 @@ Guidance for coding agents working in the `dcidxr` monorepo.
 
 - `db/` (`db` workspace package): Drizzle ORM PostgreSQL schema (`src/schema.ts`, `src/schema.auth.ts`), relations (`src/relations.ts`), and `drizzle-kit` configuration (`drizzle.config.ts`).
 - `web/` (`web` workspace package): TanStack Start + React 19 + Vite + Cloudflare Workers (`@cloudflare/vite-plugin` / `wrangler`) + Tailwind CSS v4 + Base UI / shadcn UI + Better Auth (`node-postgres` Drizzle client via Cloudflare Hyperdrive).
-- `crawler/` (`crawler` workspace package): Node.js (`--experimental-strip-types`) CLI pipeline for `collections`, `missing`, `misc`, `ost`, `upload`, and `change-log` (`@neondatabase/serverless` Drizzle client + `kuroshiro-enhance` romaji indexing + `megajs`).
-- `megajs/`: Internal MEGA.nz client workspace package. Leave untouched unless explicitly asked.
+- `crawler/` (Go CLI module): Pure-Go (`zero-CGO`) CLI pipeline for `collections`, `missing`, `misc`, `ost`, `upload`, and `change-log` (`pgx/v5` PostgreSQL driver + `kagome/v2` IPADIC romaji indexing + native MEGA client + pure-Go WebP optimization).
 
 ## Environment & Tooling
 
-- Node version is pinned in `.node-version` (`v26.14.0`). Package manager is `pnpm@12.26.0`.
+- Node version is pinned in `.node-version` (`v26.14.0`). Package manager is `pnpm@12.26.0`. Go `1.24+` is used for `crawler/`.
 - Formatting and linting use `oxfmt` and `oxlint` (tabs for indentation, double quotes, configured in `.oxfmtrc.json` and `.oxlintrc.json`).
-- Always verify changes with `pnpm --filter <pkg> check` (or `pnpm run check` at root), which runs `oxlint && oxfmt --check && tsc --noEmit` in `db`, `web`, and `crawler`.
+- Always verify JS/TS changes with `pnpm --filter <pkg> check` (or `pnpm run check` at root), which runs `oxlint && oxfmt --check && tsc --noEmit` in `db` and `web`, and Go changes with `go vet ./... && go test ./...` in `crawler/`.
 
 ## Database & Shared Schema
 
@@ -31,11 +30,11 @@ Guidance for coding agents working in the `dcidxr` monorepo.
 
 ## Crawler (`crawler/`)
 
-- Entry point is `crawler/src/index.ts`, dispatched as `all` or `<group> <action> [arg1] [arg2]`:
-    - `all`: runs all channel pipelines in sequence (skips Discord `fetch` when `DISCORD_BOT_TOKEN` is unset, and skips image download/upload when R2 env vars are unset)
+- Entry point is `crawler/cmd/crawler/main.go`, dispatched as `all` or `<group> <action> [arg1] [arg2]`:
+    - `all`: runs all channel pipelines as a 3-phase concurrent DAG (skips Discord `fetch` when `DISCORD_BOT_TOKEN` is unset, and skips image download/upload when R2 env vars are unset)
     - `collections`: `fetch`, `transform`, `crawl`, `push`
     - `missing`: `fetch`, `transform`, `push`
     - `misc` | `ost` | `upload`: `fetch`, `transform`, `download-images`, `upload-images`, `images`, `push`
     - `change-log`: `fetch`, `transform`, `push`
-- `crawler/src/utils/prelude.ts` loads `.env.local` and `.env` from `crawler/`.
-- `crawler/src/utils/db.ts` handles Neon serverless pooling, database wakeup retries, Kuroshiro romaji initialization, and weighted search vector generation.
+- `crawler/internal/config/env.go` loads `.env.local` and `.env` from the working directory (or `--dir <path>`).
+- `crawler/internal/db/` handles `pgxpool` connections, Neon wakeup retries, `kagome/v2` IPADIC romaji indexing, and weighted `tsvector` generation.

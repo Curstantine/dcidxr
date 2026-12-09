@@ -6,12 +6,12 @@ A monorepo for indexing and browsing doujin music collections, missing releases,
 
 - **[db](./db)** - Shared Drizzle ORM PostgreSQL schema and relations
 - **[web](./web)** - TanStack Start web app (Cloudflare Workers) for browsing and searching the indexed data
-- **[crawler](./crawler)** - CLI data pipeline for transforming, fetching MEGA metadata, optimizing/uploading sharing images to Cloudflare R2, and syncing to PostgreSQL
-- **megajs** - Internal MEGA.nz client library (workspace package)
+- **[crawler](./crawler)** - Go CLI data pipeline for fetching Discord channels, transforming exports, crawling MEGA metadata, optimizing/uploading sharing images to Cloudflare R2, and syncing to PostgreSQL
 
 ## Prerequisites
 
 - Node.js (see [`.node-version`](./.node-version) for required version, or use `nix develop` with [`flake.nix`](./flake.nix))
+- Go `1.24+` (for `crawler/`, also included in `flake.nix`)
 - pnpm `12.26.0+` (via Corepack)
 - PostgreSQL database
 - Cloudflare R2 bucket (optional, for sharing channel cover images)

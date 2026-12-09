@@ -1,8 +1,6 @@
 packages:
     - db
     - web
-    - crawler
-    - megajs
 allowBuilds:
     core-js: true
     esbuild: true

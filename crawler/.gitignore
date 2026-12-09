@@ -1,2 +1,6 @@
-dist/
-.env.local
+/dist/
+/bin/
+/.env
+/.env.local
+/crawler
+/crawler.exe
