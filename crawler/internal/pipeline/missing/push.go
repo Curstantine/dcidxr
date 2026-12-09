@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
 	"github.com/Curstantine/dcidxr/crawler/internal/db"
+	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
-	"github.com/Curstantine/dcidxr/crawler/internal/util"
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -21,6 +24,23 @@ const (
 	syncConcurrency = 8
 	chunkSize       = 1000
 	txChunkSize     = 25
+)
+
+var (
+	insertMissingDiscographySQL = fmt.Sprintf(`
+		INSERT INTO missing_discography (circle_name, circle_id, message_id, message_index, notes, search_vector)
+		VALUES ($1, $2, $3, $4, $5, %s)
+		RETURNING id
+	`, db.SearchVectorSQLExpr("$6", "$7", "$8", "$9", "$10", "$11"))
+
+	updateMissingDiscographySQL = fmt.Sprintf(`
+		UPDATE missing_discography
+		SET circle_name = $1,
+			circle_id = $2,
+			notes = $3,
+			search_vector = %s
+		WHERE id = $4
+	`, db.SearchVectorSQLExpr("$5", "$6", "$7", "$8", "$9", "$10"))
 )
 
 type existingDiscographyRow struct {
@@ -37,6 +57,19 @@ type releaseSigItem struct {
 	formatLabel string
 	content     string
 	position    int
+}
+
+type preparedEntry struct {
+	entry           model.MissingDiscographyEntry
+	resolvedCircle  *int32
+	existingID      *int32
+	releasesChanged bool
+	search          db.WeightedSearchFields
+}
+
+type chunkStat struct {
+	inserted int
+	updated  int
 }
 
 func buildReleasesSignature(releases []releaseSigItem) string {
@@ -63,29 +96,150 @@ func entryReleasesSignature(releases []model.MissingReleaseEntry) string {
 	return buildReleasesSignature(items)
 }
 
-func Push(ctx context.Context, baseDir, inputArg, collectionsArg string, existingPool *pgxpool.Pool) error {
-	inputPath := config.ResolvePath(baseDir, inputArg, "dist/missing/transformed.json")
-	collectionsPath := config.ResolvePath(baseDir, collectionsArg, "dist/collections/transformed.json")
+func loadExistingDiscographies(ctx context.Context, pool *pgxpool.Pool) ([]existingDiscographyRow, map[string]existingDiscographyRow, error) {
+	rows, err := pool.Query(ctx, `
+		SELECT id, message_id, message_index, circle_name, circle_id, notes
+		FROM missing_discography
+	`)
+	if err != nil {
+		return nil, nil, err
+	}
+	existingRows, err := pgx.CollectRows(rows, pgx.RowToStructByPos[existingDiscographyRow])
+	if err != nil {
+		return nil, nil, err
+	}
+	existingByKey := make(map[string]existingDiscographyRow, len(existingRows))
+	for _, r := range existingRows {
+		existingByKey[db.EntryKey(r.messageID, r.messageIndex)] = r
+	}
+	return existingRows, existingByKey, nil
+}
 
-	input, err := util.ReadJSONFile[model.MissingTransformOutputPayload](inputPath)
+func loadExistingReleases(ctx context.Context, pool *pgxpool.Pool, existingIDs []int32) (map[int32][]releaseSigItem, error) {
+	existingReleases := make(map[int32][]releaseSigItem)
+	if len(existingIDs) == 0 {
+		return existingReleases, nil
+	}
+	rRows, err := pool.Query(ctx, `
+		SELECT discography_id, format::text, format_label, content, position
+		FROM missing_release
+		WHERE discography_id = ANY($1::int4[])
+		ORDER BY position
+	`, existingIDs)
+	if err != nil {
+		return nil, err
+	}
+	type relRow struct {
+		DiscID int32
+		Item   releaseSigItem
+	}
+	rows, err := pgx.CollectRows(rRows, func(row pgx.CollectableRow) (relRow, error) {
+		var rr relRow
+		err := row.Scan(&rr.DiscID, &rr.Item.format, &rr.Item.formatLabel, &rr.Item.content, &rr.Item.position)
+		return rr, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, rr := range rows {
+		existingReleases[rr.DiscID] = append(existingReleases[rr.DiscID], rr.Item)
+	}
+	return existingReleases, nil
+}
+
+func applyDiscographyPlans(ctx context.Context, pool *pgxpool.Pool, plans []*preparedEntry) (chunkStat, error) {
+	var stat chunkStat
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		for _, plan := range plans {
+			var discID int32
+			shouldReplaceReleases := false
+
+			if plan.existingID == nil {
+				if err := tx.QueryRow(ctx, insertMissingDiscographySQL,
+					plan.entry.CircleName,
+					plan.resolvedCircle,
+					plan.entry.MessageID,
+					plan.entry.MessageIndex,
+					plan.entry.Notes,
+					plan.search.AText,
+					plan.search.ARomaji,
+					plan.search.BText,
+					plan.search.BRomaji,
+					plan.search.CText,
+					plan.search.CRomaji,
+				).Scan(&discID); err != nil {
+					return err
+				}
+				stat.inserted++
+				shouldReplaceReleases = len(plan.entry.Releases) > 0
+			} else {
+				discID = *plan.existingID
+				stat.updated++
+				if _, err := tx.Exec(ctx, updateMissingDiscographySQL,
+					plan.entry.CircleName,
+					plan.resolvedCircle,
+					plan.entry.Notes,
+					discID,
+					plan.search.AText,
+					plan.search.ARomaji,
+					plan.search.BText,
+					plan.search.BRomaji,
+					plan.search.CText,
+					plan.search.CRomaji,
+				); err != nil {
+					return err
+				}
+				if plan.releasesChanged {
+					if _, err := tx.Exec(ctx, "DELETE FROM missing_release WHERE discography_id = $1", discID); err != nil {
+						return err
+					}
+					shouldReplaceReleases = len(plan.entry.Releases) > 0
+				}
+			}
+
+			if shouldReplaceReleases && len(plan.entry.Releases) > 0 {
+				_, err := tx.CopyFrom(
+					ctx,
+					pgx.Identifier{"missing_release"},
+					[]string{"discography_id", "format", "format_label", "content", "position"},
+					pgx.CopyFromSlice(len(plan.entry.Releases), func(i int) ([]any, error) {
+						r := plan.entry.Releases[i]
+						return []any{discID, string(r.Format), r.FormatLabel, r.Content, int32(r.Position)}, nil
+					}),
+				)
+				if err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	return stat, err
+}
+
+func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg string, existingPool *pgxpool.Pool) error {
+	inputPath := cfg.ResolvePath(inputArg, "dist/missing/transformed.json")
+	collectionsPath := cfg.ResolvePath(collectionsArg, "dist/collections/transformed.json")
+
+	input, err := jsonfile.Read[model.MissingTransformOutputPayload](inputPath)
 	if err != nil {
 		return err
 	}
 	if input.Discographies == nil {
-		return errors.New("invalid input JSON: expected top-level 'discographies' array")
+		return errors.New("missing: invalid input JSON: expected top-level 'discographies' array")
 	}
 	entries := input.Discographies
 	if len(entries) == 0 {
-		log.Println("No missing discographies found. Nothing to push.")
+		slog.Info("no missing discographies found; nothing to push")
 		return nil
 	}
 
-	collections, hasCollections, err := util.ReadOptionalJSONFile[model.TransformOutputPayload](collectionsPath)
+	collections, hasCollections, err := jsonfile.ReadOptional[model.TransformOutputPayload](collectionsPath)
 	if err != nil {
 		return err
 	}
 
-	return db.WithPool(ctx, existingPool, func(pool *pgxpool.Pool) error {
+	return db.WithPool(ctx, existingPool, cfg.DatabaseURL, func(pool *pgxpool.Pool) error {
 		lookup, err := db.LoadCircleIDLookup(ctx, pool)
 		if err != nil {
 			return err
@@ -97,9 +251,8 @@ func Push(ctx context.Context, baseDir, inputArg, collectionsArg string, existin
 				if g.MissingMessageID == nil || *g.MissingMessageID == "" {
 					continue
 				}
-				cName := g.Circle
-				if cid := lookup.Resolve(&cName); cid != nil {
-					circleIDByMessageID[*g.MissingMessageID] = *cid
+				if cid, ok := lookup.Resolve(g.Circle); ok {
+					circleIDByMessageID[*g.MissingMessageID] = cid
 				}
 			}
 		}
@@ -110,44 +263,23 @@ func Push(ctx context.Context, baseDir, inputArg, collectionsArg string, existin
 		}
 
 		resolveCircleID := func(e model.MissingDiscographyEntry) *int32 {
-			cName := e.CircleName
-			if cid := lookup.Resolve(&cName); cid != nil {
-				return cid
+			if cid, ok := lookup.Resolve(e.CircleName); ok {
+				return new(cid)
 			}
 			if countPerMessageID[e.MessageID] == 1 {
 				for _, msgID := range e.MessageIDs {
 					if cid, ok := circleIDByMessageID[msgID]; ok {
-						v := cid
-						return &v
+						return new(cid)
 					}
 				}
 			}
 			return nil
 		}
 
-		rows, err := pool.Query(ctx, `
-			SELECT id, message_id, message_index, circle_name, circle_id, notes
-			FROM missing_discography
-		`)
+		existingRows, existingByKey, err := loadExistingDiscographies(ctx, pool)
 		if err != nil {
 			return err
 		}
-		var existingRows []existingDiscographyRow
-		existingByKey := make(map[string]existingDiscographyRow)
-		for rows.Next() {
-			var r existingDiscographyRow
-			if err := rows.Scan(&r.id, &r.messageID, &r.messageIndex, &r.circleName, &r.circleID, &r.notes); err != nil {
-				rows.Close()
-				return err
-			}
-			existingRows = append(existingRows, r)
-			existingByKey[db.EntryKey(r.messageID, r.messageIndex)] = r
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return err
-		}
-		rows.Close()
 
 		incomingKeys := make(map[string]struct{}, len(entries))
 		for _, e := range entries {
@@ -164,71 +296,61 @@ func Push(ctx context.Context, baseDir, inputArg, collectionsArg string, existin
 			return err
 		}
 
-		type preparedEntry struct {
-			entry           model.MissingDiscographyEntry
-			resolvedCircle  *int32
-			existingID      *int32
-			releasesChanged bool
-			search          db.WeightedSearchFields
-		}
-
-		entryChunks := util.ChunkSlice(entries, txChunkSize)
+		entryChunks := slices.Collect(slices.Chunk(entries, txChunkSize))
 		var processed atomic.Int64
 
-		type chunkStat struct {
-			inserted int
-			updated  int
-		}
-
-		stats, err := util.MapConcurrent(ctx, entryChunks, syncConcurrency, 3, nil, func(ctx context.Context, chunk []model.MissingDiscographyEntry, _ int) (chunkStat, error) {
-			var existingIDs []int32
-			for _, e := range chunk {
-				if row, ok := existingByKey[db.EntryKey(e.MessageID, e.MessageIndex)]; ok {
-					existingIDs = append(existingIDs, row.id)
+		stats, err := work.Map(ctx, entryChunks, syncConcurrency, func(ctx context.Context, chunk []model.MissingDiscographyEntry) (chunkStat, error) {
+			return work.DoValue(ctx, work.RetryOptions{
+				MaxAttempts: 3,
+				BaseDelay:   time.Second,
+			}, func(ctx context.Context) (chunkStat, error) {
+				var existingIDs []int32
+				for _, e := range chunk {
+					if row, ok := existingByKey[db.EntryKey(e.MessageID, e.MessageIndex)]; ok {
+						existingIDs = append(existingIDs, row.id)
+					}
 				}
-			}
 
-			existingReleases := make(map[int32][]releaseSigItem)
-			if len(existingIDs) > 0 {
-				rRows, err := pool.Query(ctx, `
-					SELECT discography_id, format::text, format_label, content, position
-					FROM missing_release
-					WHERE discography_id = ANY($1::int4[])
-					ORDER BY position
-				`, existingIDs)
+				existingReleases, err := loadExistingReleases(ctx, pool, existingIDs)
 				if err != nil {
 					return chunkStat{}, err
 				}
-				for rRows.Next() {
-					var discID int32
-					var item releaseSigItem
-					if err := rRows.Scan(&discID, &item.format, &item.formatLabel, &item.content, &item.position); err != nil {
-						rRows.Close()
-						return chunkStat{}, err
+
+				maybePlans, err := work.Map(ctx, chunk, max(1, runtime.GOMAXPROCS(0)), func(_ context.Context, entry model.MissingDiscographyEntry) (*preparedEntry, error) {
+					resolvedCircle := resolveCircleID(entry)
+					existing, ok := existingByKey[db.EntryKey(entry.MessageID, entry.MessageIndex)]
+
+					relContents := make([]string, len(entry.Releases))
+					for i, r := range entry.Releases {
+						relContents[i] = r.Content
 					}
-					existingReleases[discID] = append(existingReleases[discID], item)
-				}
-				if err := rRows.Err(); err != nil {
-					rRows.Close()
-					return chunkStat{}, err
-				}
-				rRows.Close()
-			}
+					var noteSlice []string
+					if entry.Notes != nil && *entry.Notes != "" {
+						noteSlice = []string{*entry.Notes}
+					}
 
-			maybePlans, err := util.MapConcurrent(ctx, chunk, max(1, runtime.GOMAXPROCS(0)), 0, nil, func(_ context.Context, entry model.MissingDiscographyEntry, _ int) (*preparedEntry, error) {
-				resolvedCircle := resolveCircleID(entry)
-				existing, ok := existingByKey[db.EntryKey(entry.MessageID, entry.MessageIndex)]
+					if !ok {
+						search, err := db.PrepareWeightedSearchVector([]string{entry.CircleName}, relContents, noteSlice)
+						if err != nil {
+							return nil, err
+						}
+						return &preparedEntry{
+							entry:           entry,
+							resolvedCircle:  resolvedCircle,
+							releasesChanged: len(entry.Releases) > 0,
+							search:          search,
+						}, nil
+					}
 
-				relContents := make([]string, len(entry.Releases))
-				for i, r := range entry.Releases {
-					relContents[i] = r.Content
-				}
-				var noteSlice []string
-				if entry.Notes != nil && *entry.Notes != "" {
-					noteSlice = []string{*entry.Notes}
-				}
+					releasesChanged := entryReleasesSignature(entry.Releases) != buildReleasesSignature(existingReleases[existing.id])
+					metaChanged := existing.circleName != entry.CircleName ||
+						!work.PtrEqual(existing.circleID, resolvedCircle) ||
+						!work.PtrEqual(existing.notes, entry.Notes)
 
-				if !ok {
+					if !releasesChanged && !metaChanged {
+						return nil, nil
+					}
+
 					search, err := db.PrepareWeightedSearchVector([]string{entry.CircleName}, relContents, noteSlice)
 					if err != nil {
 						return nil, err
@@ -236,135 +358,36 @@ func Push(ctx context.Context, baseDir, inputArg, collectionsArg string, existin
 					return &preparedEntry{
 						entry:           entry,
 						resolvedCircle:  resolvedCircle,
-						releasesChanged: len(entry.Releases) > 0,
+						existingID:      new(existing.id),
+						releasesChanged: releasesChanged,
 						search:          search,
 					}, nil
-				}
-
-				releasesChanged := entryReleasesSignature(entry.Releases) != buildReleasesSignature(existingReleases[existing.id])
-				metaChanged := existing.circleName != entry.CircleName ||
-					!util.Int32PtrEq(existing.circleID, resolvedCircle) ||
-					!util.StrPtrEq(existing.notes, entry.Notes)
-
-				if !releasesChanged && !metaChanged {
-					return nil, nil
-				}
-
-				search, err := db.PrepareWeightedSearchVector([]string{entry.CircleName}, relContents, noteSlice)
+				})
 				if err != nil {
-					return nil, err
+					return chunkStat{}, err
 				}
-				eid := existing.id
-				return &preparedEntry{
-					entry:           entry,
-					resolvedCircle:  resolvedCircle,
-					existingID:      &eid,
-					releasesChanged: releasesChanged,
-					search:          search,
-				}, nil
-			})
-			if err != nil {
-				return chunkStat{}, err
-			}
 
-			var plans []*preparedEntry
-			for _, p := range maybePlans {
-				if p != nil {
-					plans = append(plans, p)
+				var plans []*preparedEntry
+				for _, p := range maybePlans {
+					if p != nil {
+						plans = append(plans, p)
+					}
 				}
-			}
-			if len(plans) == 0 {
+				if len(plans) == 0 {
+					n := processed.Add(int64(len(chunk)))
+					slog.Info("synchronized missing discographies", "progress", n, "total", len(entries))
+					return chunkStat{}, nil
+				}
+
+				stat, err := applyDiscographyPlans(ctx, pool, plans)
+				if err != nil {
+					return chunkStat{}, err
+				}
+
 				n := processed.Add(int64(len(chunk)))
-				log.Printf("[%d/%d] Synchronized missing discographies", n, len(entries))
-				return chunkStat{}, nil
-			}
-
-			var stat chunkStat
-			err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-				for _, plan := range plans {
-					var discID int32
-					shouldReplaceReleases := false
-
-					if plan.existingID == nil {
-						insertSQL := fmt.Sprintf(`
-							INSERT INTO missing_discography (circle_name, circle_id, message_id, message_index, notes, search_vector)
-							VALUES ($1, $2, $3, $4, $5, %s)
-							RETURNING id
-						`, db.SearchVectorSQLExpr("$6", "$7", "$8", "$9", "$10", "$11"))
-						if err := tx.QueryRow(ctx, insertSQL,
-							plan.entry.CircleName,
-							plan.resolvedCircle,
-							plan.entry.MessageID,
-							plan.entry.MessageIndex,
-							plan.entry.Notes,
-							plan.search.AText,
-							plan.search.ARomaji,
-							plan.search.BText,
-							plan.search.BRomaji,
-							plan.search.CText,
-							plan.search.CRomaji,
-						).Scan(&discID); err != nil {
-							return err
-						}
-						stat.inserted++
-						shouldReplaceReleases = len(plan.entry.Releases) > 0
-					} else {
-						discID = *plan.existingID
-						stat.updated++
-						updateSQL := fmt.Sprintf(`
-							UPDATE missing_discography
-							SET circle_name = $1,
-								circle_id = $2,
-								notes = $3,
-								search_vector = %s
-							WHERE id = $4
-						`, db.SearchVectorSQLExpr("$5", "$6", "$7", "$8", "$9", "$10"))
-						if _, err := tx.Exec(ctx, updateSQL,
-							plan.entry.CircleName,
-							plan.resolvedCircle,
-							plan.entry.Notes,
-							discID,
-							plan.search.AText,
-							plan.search.ARomaji,
-							plan.search.BText,
-							plan.search.BRomaji,
-							plan.search.CText,
-							plan.search.CRomaji,
-						); err != nil {
-							return err
-						}
-						if plan.releasesChanged {
-							if _, err := tx.Exec(ctx, "DELETE FROM missing_release WHERE discography_id = $1", discID); err != nil {
-								return err
-							}
-							shouldReplaceReleases = len(plan.entry.Releases) > 0
-						}
-					}
-
-					if shouldReplaceReleases && len(plan.entry.Releases) > 0 {
-						_, err := tx.CopyFrom(
-							ctx,
-							pgx.Identifier{"missing_release"},
-							[]string{"discography_id", "format", "format_label", "content", "position"},
-							pgx.CopyFromSlice(len(plan.entry.Releases), func(i int) ([]any, error) {
-								r := plan.entry.Releases[i]
-								return []any{discID, string(r.Format), r.FormatLabel, r.Content, int32(r.Position)}, nil
-							}),
-						)
-						if err != nil {
-							return err
-						}
-					}
-				}
-				return nil
+				slog.Info("synchronized missing discographies", "progress", n, "total", len(entries))
+				return stat, nil
 			})
-			if err != nil {
-				return chunkStat{}, err
-			}
-
-			n := processed.Add(int64(len(chunk)))
-			log.Printf("[%d/%d] Synchronized missing discographies", n, len(entries))
-			return stat, nil
 		})
 		if err != nil {
 			return err
@@ -384,8 +407,13 @@ func Push(ctx context.Context, baseDir, inputArg, collectionsArg string, existin
 		for _, e := range entries {
 			totalReleases += len(e.Releases)
 		}
-		log.Printf("Synchronized %d missing discographies (%d releases).\n  - insertions: %d\n  - updates: %d\n  - deletions: %d",
-			len(entries), totalReleases, iCount, uCount, dCount)
+		slog.Info("synchronized missing discographies complete",
+			"discographies", len(entries),
+			"releases", totalReleases,
+			"insertions", iCount,
+			"updates", uCount,
+			"deletions", dCount,
+		)
 		return nil
 	})
 }

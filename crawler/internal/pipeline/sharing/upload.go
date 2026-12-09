@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -12,9 +12,10 @@ import (
 	"time"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
+	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
 	"github.com/Curstantine/dcidxr/crawler/internal/r2"
-	"github.com/Curstantine/dcidxr/crawler/internal/util"
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 )
 
 const (
@@ -23,26 +24,26 @@ const (
 	uploadProgressInterval = 100
 )
 
-func UploadImages(ctx context.Context, baseDir string, channel model.ShareChannel, inputArg, outputArg, manifestPathOverride string) error {
-	transformedPath := config.ResolvePath(baseDir, inputArg, fmt.Sprintf("dist/%s/transformed.json", channel))
+func UploadImages(ctx context.Context, cfg config.Config, channel model.ShareChannel, inputArg, outputArg, manifestPathOverride string) error {
+	transformedPath := cfg.ResolvePath(inputArg, fmt.Sprintf("dist/%s/transformed.json", channel))
 	manifestPath := manifestPathOverride
 	if manifestPath == "" {
 		manifestPath = filepath.Join(filepath.Dir(transformedPath), "images-manifest.json")
 	}
-	outputPath := config.ResolvePath(baseDir, outputArg, fmt.Sprintf("dist/%s/images.json", channel))
+	outputPath := cfg.ResolvePath(outputArg, fmt.Sprintf("dist/%s/images.json", channel))
 	manifestBaseDir := filepath.Dir(manifestPath)
 
-	client, err := r2.NewClient(ctx)
+	client, err := r2.NewClient(ctx, cfg.R2)
 	if err != nil {
 		return err
 	}
 
-	transformed, err := util.ReadJSONFile[model.SharingTransformOutputPayload](transformedPath)
+	transformed, err := jsonfile.Read[model.SharingTransformOutputPayload](transformedPath)
 	if err != nil {
 		return err
 	}
 	if transformed.Releases == nil {
-		return errors.New("invalid transformed JSON: expected top-level 'releases' array")
+		return errors.New("sharing: invalid transformed JSON: expected top-level 'releases' array")
 	}
 
 	manifest, err := loadManifest(manifestPath, channel)
@@ -54,7 +55,7 @@ func UploadImages(ctx context.Context, baseDir string, channel model.ShareChanne
 	if err != nil {
 		return err
 	}
-	log.Printf("Found %d existing %s objects in R2 bucket %q.", len(existingKeys), channel, client.Bucket)
+	slog.Info("listed existing R2 objects", "count", len(existingKeys), "channel", channel, "bucket", client.Bucket)
 
 	var uploadTasks []model.DownloadedImageRecord
 	skippedExisting := 0
@@ -69,30 +70,30 @@ func UploadImages(ctx context.Context, baseDir string, channel model.ShareChanne
 	var keysMu sync.Mutex
 	var uploadedCount, missingLocalCount, failedCount, processedCount atomic.Int64
 
-	_, err = util.MapConcurrent(ctx, uploadTasks, uploadConcurrency, 0, nil, func(ctx context.Context, rec model.DownloadedImageRecord, _ int) (struct{}, error) {
+	err = work.ForEach(ctx, uploadTasks, uploadConcurrency, func(ctx context.Context, rec model.DownloadedImageRecord) error {
 		fullLocalPath := filepath.Join(manifestBaseDir, filepath.FromSlash(rec.LocalPath))
 		body, err := os.ReadFile(fullLocalPath)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				missingLocalCount.Add(1)
-				log.Printf("[%s] Missing local file %s; skipping.", rec.Key, fullLocalPath)
+				slog.Warn("missing local image file, skipping", "key", rec.Key, "path", fullLocalPath)
 			} else {
 				failedCount.Add(1)
-				log.Printf("[%s] Failed reading local file: %v", rec.Key, err)
+				slog.Warn("failed reading local image file", "key", rec.Key, "err", err)
 			}
 			processedCount.Add(1)
-			return struct{}{}, nil
+			return nil
 		}
 
-		_, err = util.WithRetry(ctx, util.RetryOptions{
+		err = work.Do(ctx, work.RetryOptions{
 			MaxAttempts: maxUploadAttempts,
 			BaseDelay:   750 * time.Millisecond,
-		}, func(ctx context.Context) (struct{}, error) {
-			return struct{}{}, client.UploadObject(ctx, rec.Key, body, "image/webp")
+		}, func(ctx context.Context) error {
+			return client.UploadObject(ctx, rec.Key, body, "image/webp")
 		})
 		if err != nil {
 			failedCount.Add(1)
-			log.Printf("[%s] R2 upload failed: %v", rec.Key, err)
+			slog.Warn("R2 upload failed", "key", rec.Key, "err", err)
 		} else {
 			keysMu.Lock()
 			existingKeys[rec.Key] = struct{}{}
@@ -102,9 +103,15 @@ func UploadImages(ctx context.Context, baseDir string, channel model.ShareChanne
 
 		n := processedCount.Add(1)
 		if n%uploadProgressInterval == 0 {
-			log.Printf("[%d/%d] Uploaded %d %s images to R2 (failed: %d)", n, len(uploadTasks), uploadedCount.Load(), channel, failedCount.Load())
+			slog.Info("R2 upload progress",
+				"progress", n,
+				"total", len(uploadTasks),
+				"uploaded", uploadedCount.Load(),
+				"channel", channel,
+				"failed", failedCount.Load(),
+			)
 		}
-		return struct{}{}, nil
+		return nil
 	})
 	if err != nil {
 		return err
@@ -133,11 +140,19 @@ func UploadImages(ctx context.Context, baseDir string, channel model.ShareChanne
 		Channel:           channel,
 		ImagesByMessageID: imagesByMessageID,
 	}
-	if err := util.WriteJSONFile(outputPath, outPayload); err != nil {
+	if err := jsonfile.Write(outputPath, outPayload); err != nil {
 		return err
 	}
 
-	log.Printf("Completed %s R2 upload: %d uploaded, %d already in R2, %d missing local, %d failed. Indexed %d images across %d messages to %s",
-		channel, uploadedCount.Load(), skippedExisting, missingLocalCount.Load(), failedCount.Load(), indexedImageCount, len(imagesByMessageID), outputPath)
+	slog.Info("completed R2 upload",
+		"channel", channel,
+		"uploaded", uploadedCount.Load(),
+		"alreadyInR2", skippedExisting,
+		"missingLocal", missingLocalCount.Load(),
+		"failed", failedCount.Load(),
+		"indexedImages", indexedImageCount,
+		"messages", len(imagesByMessageID),
+		"path", outputPath,
+	)
 	return nil
 }

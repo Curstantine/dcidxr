@@ -1,17 +1,20 @@
 package missing
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
 	"github.com/Curstantine/dcidxr/crawler/internal/discord"
+	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
-	"github.com/Curstantine/dcidxr/crawler/internal/util"
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 )
 
 var (
@@ -21,7 +24,6 @@ var (
 	codeBlockRe        = regexp.MustCompile("```([\\s\\S]*?)```")
 	backtickCodeRe     = regexp.MustCompile("`([^`]+)`")
 	multiSpaceRe       = regexp.MustCompile(`[\s\p{Zs}]+`)
-	lineSplitRe        = regexp.MustCompile(`\r?\n`)
 	parenHeaderTrailRe = regexp.MustCompile(`^(\([^)]+\))(.*)$`)
 	notesCommercialRe  = regexp.MustCompile(`(?i)^(?:notes?|missing\s+commercial\s+releases)\b`)
 	missingPrefixRe    = regexp.MustCompile(`(?i)^missin\w*\b`)
@@ -64,7 +66,7 @@ type mutableEntry struct {
 type parsedHeader struct {
 	circleName    string
 	defaultFormat formatState
-	remainderBody *string
+	remainderBody string
 }
 
 type messageSegment struct {
@@ -127,18 +129,16 @@ func parseCircleHeader(line string, allowPlainBold bool) *parsedHeader {
 	}
 
 	circleName := baseCircleName
-	var remainderBody *string
+	var remainderBody string
 
 	if trailing != "" {
 		if strings.HasPrefix(trailing, "```") || strings.HasPrefix(trailing, "__") {
-			remainderBody = &trailing
+			remainderBody = trailing
 		} else if pm := parenHeaderTrailRe.FindStringSubmatch(trailing); len(pm) > 2 {
 			circleName = circleName + " " + strings.TrimSpace(pm[1])
-			if rest := strings.TrimSpace(pm[2]); rest != "" {
-				remainderBody = &rest
-			}
+			remainderBody = strings.TrimSpace(pm[2])
 		} else if !allowPlainBold || strings.Contains(trailing, "```") || strings.Contains(trailing, "__") {
-			remainderBody = &trailing
+			remainderBody = trailing
 		}
 	}
 
@@ -179,17 +179,13 @@ func classifyFormat(rawLabel string) formatState {
 		return formatState{format: model.MissingLossless, formatLabel: label}
 	}
 
-	label := cleaned
-	if label == "" {
-		label = "Other"
-	}
-	return formatState{format: model.MissingOther, formatLabel: label}
+	return formatState{format: model.MissingOther, formatLabel: cmp.Or(cleaned, "Other")}
 }
 
 func cleanNoteSegment(rawText string) string {
 	withoutHeaders := sectionHeaderRe.ReplaceAllString(discord.StripInvisible(rawText), "")
 	var lines []string
-	for _, l := range lineSplitRe.Split(withoutHeaders, -1) {
+	for l := range work.Lines(withoutHeaders) {
 		t := strings.TrimSpace(l)
 		if t != "" && !discord.IsClearedSlot(t) {
 			lines = append(lines, t)
@@ -212,7 +208,7 @@ func parseBodyIntoEntry(body string, entry *mutableEntry) {
 		}
 
 		blockContent := discord.StripInvisible(body[loc[2]:loc[3]])
-		for _, rawLine := range lineSplitRe.Split(blockContent, -1) {
+		for rawLine := range work.Lines(blockContent) {
 			line := strings.TrimSpace(rawLine)
 			if line == "" {
 				continue
@@ -238,7 +234,6 @@ func parseBodyIntoEntry(body string, entry *mutableEntry) {
 }
 
 func splitMessageSegments(content string, hasCodeBlock bool) []messageSegment {
-	lines := lineSplitRe.Split(content, -1)
 	type rawSeg struct {
 		header    *parsedHeader
 		bodyLines []string
@@ -251,34 +246,29 @@ func splitMessageSegments(content string, hasCodeBlock bool) []messageSegment {
 	var currentBodyLines []string
 
 	hasNonEmpty := func(ls []string) bool {
-		for _, l := range ls {
-			if strings.TrimSpace(l) != "" {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(ls, func(l string) bool {
+			return strings.TrimSpace(l) != ""
+		})
 	}
 
-	for _, rawLine := range lines {
+	for rawLine := range work.Lines(content) {
 		line := discord.StripInvisible(rawLine)
 		trimmed := strings.TrimSpace(line)
 
-		fenceCount := strings.Count(line, "```")
 		wasInCodeBlock := inCodeBlock
-		if fenceCount%2 == 1 {
+		if strings.Count(line, "```")%2 == 1 {
 			inCodeBlock = !inCodeBlock
 		}
 
 		if !wasInCodeBlock {
 			isFirstMeaningful := !sawMeaningfulLine && trimmed != "" && !discord.IsClearedSlot(trimmed)
-			ph := parseCircleHeader(line, isFirstMeaningful && hasCodeBlock)
-			if ph != nil {
+			if ph := parseCircleHeader(line, isFirstMeaningful && hasCodeBlock); ph != nil {
 				if currentHeader != nil || hasNonEmpty(currentBodyLines) {
 					segments = append(segments, rawSeg{header: currentHeader, bodyLines: currentBodyLines})
 				}
 				currentHeader = ph
-				if ph.remainderBody != nil {
-					currentBodyLines = []string{*ph.remainderBody}
+				if ph.remainderBody != "" {
+					currentBodyLines = []string{ph.remainderBody}
 				} else {
 					currentBodyLines = nil
 				}
@@ -307,15 +297,6 @@ func splitMessageSegments(content string, hasCodeBlock bool) []messageSegment {
 	return out
 }
 
-func containsString(slice []string, target string) bool {
-	for _, s := range slice {
-		if s == target {
-			return true
-		}
-	}
-	return false
-}
-
 func CollectMissingDiscographies(messages []model.DiscordMessage) []model.MissingDiscographyEntry {
 	var entries []*mutableEntry
 	var lastEntry *mutableEntry
@@ -339,13 +320,9 @@ func CollectMissingDiscographies(messages []model.DiscordMessage) []model.Missin
 		}
 
 		segments := splitMessageSegments(rawContent, hasCodeBlock)
-		hasAnyHeader := false
-		for _, s := range segments {
-			if s.header != nil {
-				hasAnyHeader = true
-				break
-			}
-		}
+		hasAnyHeader := slices.ContainsFunc(segments, func(s messageSegment) bool {
+			return s.header != nil
+		})
 
 		if hasAnyHeader {
 			messageIndex := 0
@@ -370,7 +347,7 @@ func CollectMissingDiscographies(messages []model.DiscordMessage) []model.Missin
 				messageIndex++
 			}
 		} else if lastEntry != nil {
-			if !containsString(lastEntry.messageIDs, messageID) {
+			if !slices.Contains(lastEntry.messageIDs, messageID) {
 				lastEntry.messageIDs = append(lastEntry.messageIDs, messageID)
 			}
 			parseBodyIntoEntry(rawContent, lastEntry)
@@ -381,8 +358,7 @@ func CollectMissingDiscographies(messages []model.DiscordMessage) []model.Missin
 	for _, e := range entries {
 		var notes *string
 		if len(e.notesParts) > 0 {
-			joined := strings.Join(e.notesParts, "\n\n")
-			notes = &joined
+			notes = new(strings.Join(e.notesParts, "\n\n"))
 		}
 		if len(e.releases) == 0 && notes == nil {
 			continue
@@ -399,19 +375,19 @@ func CollectMissingDiscographies(messages []model.DiscordMessage) []model.Missin
 	return out
 }
 
-func Transform(_ context.Context, baseDir, inputArg, outputArg string) error {
-	inputPath := config.ResolvePath(baseDir, inputArg, "dist/missing/input.json")
-	outputPath := config.ResolvePath(baseDir, outputArg, "dist/missing/transformed.json")
+func Transform(_ context.Context, cfg config.Config, inputArg, outputArg string) error {
+	inputPath := cfg.ResolvePath(inputArg, "dist/missing/input.json")
+	outputPath := cfg.ResolvePath(outputArg, "dist/missing/transformed.json")
 
-	input, err := util.ReadJSONFile[model.DiscordExportPayload](inputPath)
+	input, err := jsonfile.Read[model.DiscordExportPayload](inputPath)
 	if err != nil {
 		return err
 	}
 	if input.Messages == nil {
-		return errors.New("invalid input JSON: expected top-level 'messages' array")
+		return errors.New("missing: invalid input JSON: expected top-level 'messages' array")
 	}
 
-	guildID, channelID := discord.ResolveDiscordIDs(input, discord.DefaultChannelIDs[model.GroupMissing])
+	guildID, channelID := discord.ResolveDiscordIDs(input, discord.DefaultChannelID(model.GroupMissing))
 	discographies := CollectMissingDiscographies(input.Messages)
 
 	payload := model.MissingTransformOutputPayload{
@@ -419,7 +395,7 @@ func Transform(_ context.Context, baseDir, inputArg, outputArg string) error {
 		ChannelID:     channelID,
 		Discographies: discographies,
 	}
-	if err := util.WriteJSONFile(outputPath, payload); err != nil {
+	if err := jsonfile.Write(outputPath, payload); err != nil {
 		return err
 	}
 
@@ -431,6 +407,6 @@ func Transform(_ context.Context, baseDir, inputArg, outputArg string) error {
 			withNotes++
 		}
 	}
-	log.Printf("Wrote %d missing discographies (%d releases, %d with notes) to %s", len(discographies), totalReleases, withNotes, outputPath)
+	slog.Info("wrote missing discographies", "discographies", len(discographies), "releases", totalReleases, "withNotes", withNotes, "path", outputPath)
 	return nil
 }

@@ -1,22 +1,25 @@
 package discord
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
+	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
-	"github.com/Curstantine/dcidxr/crawler/internal/util"
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 	"golang.org/x/time/rate"
 )
 
@@ -89,45 +92,45 @@ func (e *httpError) Error() string {
 }
 
 func isRetryableDiscordError(err error) bool {
-	var he *httpError
-	if errors.As(err, &he) {
-		return he.Status == 429 || he.Status >= 500
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	if _, ok := errors.AsType[*json.SyntaxError](err); ok {
+		return false
+	}
+	if _, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
+		return false
+	}
+	if he, ok := errors.AsType[*httpError](err); ok {
+		return he.Status == http.StatusTooManyRequests || he.Status >= http.StatusInternalServerError
 	}
 	return true
 }
 
 // Client fetches Discord channel messages with a shared global rate limiter.
 type Client struct {
+	token   string
 	http    *http.Client
 	limiter *rate.Limiter
 }
 
-func NewClient() *Client {
+// NewClient constructs a Discord REST client configured with the given bot token.
+func NewClient(token string) *Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 64
+	transport.MaxIdleConnsPerHost = 16
+	transport.IdleConnTimeout = 90 * time.Second
+	transport.ForceAttemptHTTP2 = true
+
 	return &Client{
+		token: strings.TrimSpace(token),
 		http: &http.Client{
-			Timeout: 30 * time.Second,
-			Transport: &http.Transport{
-				MaxIdleConns:        64,
-				MaxIdleConnsPerHost: 16,
-				IdleConnTimeout:     90 * time.Second,
-				ForceAttemptHTTP2:   true,
-			},
+			Timeout:   30 * time.Second,
+			Transport: transport,
 		},
 		// Stay safely under Discord's 50 req/s global rate limit across concurrent channels.
 		limiter: rate.NewLimiter(rate.Limit(45), 5),
 	}
-}
-
-func HasBotToken() bool {
-	return config.GetEnvTrimmed("DISCORD_BOT_TOKEN") != ""
-}
-
-func requireBotToken() (string, error) {
-	tok := config.GetEnvTrimmed("DISCORD_BOT_TOKEN")
-	if tok == "" {
-		return "", errors.New("DISCORD_BOT_TOKEN is not set. Add it to crawler/.env.local or your environment")
-	}
-	return tok, nil
 }
 
 func parseRetryAfter(resp *http.Response, body []byte) time.Duration {
@@ -145,18 +148,17 @@ func parseRetryAfter(resp *http.Response, body []byte) time.Duration {
 	return 1500 * time.Millisecond
 }
 
-func requestJSON[T any](ctx context.Context, c *Client, endpoint, token string) (T, error) {
-	return util.WithRetry(ctx, util.RetryOptions{
+func requestJSON[T any](ctx context.Context, c *Client, endpoint string) (T, error) {
+	return work.DoValue(ctx, work.RetryOptions{
 		MaxAttempts: maxFetchAttempts,
-		BaseDelay:   1 * time.Second,
+		BaseDelay:   time.Second,
 		IsRetryable: isRetryableDiscordError,
 		OnRetry: func(err error, nextAttempt int, delay time.Duration) {
-			var he *httpError
-			if errors.As(err, &he) && he.Status == 429 {
-				log.Printf("[discord] Rate limited; retrying (attempt %d/%d)...", nextAttempt, maxFetchAttempts)
+			if he, ok := errors.AsType[*httpError](err); ok && he.Status == http.StatusTooManyRequests {
+				slog.Warn("discord rate limited, retrying", "attempt", nextAttempt, "maxAttempts", maxFetchAttempts)
 				return
 			}
-			log.Printf("[discord] Request failed (%v); retrying in %s (attempt %d/%d)...", err, delay.Round(time.Millisecond), nextAttempt, maxFetchAttempts)
+			slog.Warn("discord request failed, retrying", "err", err, "delay", delay.Round(time.Millisecond), "attempt", nextAttempt, "maxAttempts", maxFetchAttempts)
 		},
 	}, func(ctx context.Context) (T, error) {
 		var zero T
@@ -168,7 +170,7 @@ func requestJSON[T any](ctx context.Context, c *Client, endpoint, token string) 
 		if err != nil {
 			return zero, err
 		}
-		req.Header.Set("Authorization", "Bot "+token)
+		req.Header.Set("Authorization", "Bot "+c.token)
 		req.Header.Set("User-Agent", discordUserAgent)
 
 		resp, err := c.http.Do(req)
@@ -178,29 +180,22 @@ func requestJSON[T any](ctx context.Context, c *Client, endpoint, token string) 
 		defer resp.Body.Close()
 
 		body, readErr := io.ReadAll(resp.Body)
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			if resp.StatusCode == 429 {
+		if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+			if resp.StatusCode == http.StatusTooManyRequests {
 				retryAfter := parseRetryAfter(resp, body)
-				timer := time.NewTimer(retryAfter)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					return zero, ctx.Err()
-				case <-timer.C:
+				if err := work.Sleep(ctx, retryAfter); err != nil {
+					return zero, err
 				}
 				return zero, &httpError{
-					Status:     429,
-					Message:    fmt.Sprintf("Discord rate limit hit on %s", endpoint),
+					Status:     http.StatusTooManyRequests,
+					Message:    fmt.Sprintf("discord rate limit hit on %s", endpoint),
 					RetryAfter: retryAfter,
 				}
 			}
-			msg := strings.TrimSpace(string(body))
-			if msg == "" {
-				msg = resp.Status
-			}
+			msg := cmp.Or(strings.TrimSpace(string(body)), resp.Status)
 			return zero, &httpError{
 				Status:  resp.StatusCode,
-				Message: fmt.Sprintf("Discord API error %d for %s: %s", resp.StatusCode, endpoint, msg),
+				Message: fmt.Sprintf("discord API error %d for %s: %s", resp.StatusCode, endpoint, msg),
 			}
 		}
 		if readErr != nil {
@@ -210,12 +205,8 @@ func requestJSON[T any](ctx context.Context, c *Client, endpoint, token string) 
 		if resp.Header.Get("x-ratelimit-remaining") == "0" {
 			if resetSec, err := strconv.ParseFloat(resp.Header.Get("x-ratelimit-reset-after"), 64); err == nil && resetSec > 0 {
 				waitDur := time.Duration(math.Ceil(resetSec*1000))*time.Millisecond + 50*time.Millisecond
-				timer := time.NewTimer(waitDur)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					return zero, ctx.Err()
-				case <-timer.C:
+				if err := work.Sleep(ctx, waitDur); err != nil {
+					return zero, err
 				}
 			}
 		}
@@ -234,10 +225,7 @@ func resolveInlineMentions(content string, mentions []model.DiscordMention) stri
 	}
 	mentionMap := make(map[string]string, len(mentions))
 	for _, m := range mentions {
-		display := strings.TrimSpace(m.Nickname)
-		if display == "" {
-			display = strings.TrimSpace(m.Name)
-		}
+		display := cmp.Or(strings.TrimSpace(m.Nickname), strings.TrimSpace(m.Name))
 		if m.ID != "" && display != "" {
 			mentionMap[m.ID] = "@" + display
 		}
@@ -261,8 +249,10 @@ func mapMessage(m apiMessage) model.DiscordMessage {
 	for _, u := range m.Mentions {
 		name := strings.TrimSpace(u.Username)
 		nick := name
-		if u.GlobalName != nil && strings.TrimSpace(*u.GlobalName) != "" {
-			nick = strings.TrimSpace(*u.GlobalName)
+		if u.GlobalName != nil {
+			if gn := strings.TrimSpace(*u.GlobalName); gn != "" {
+				nick = gn
+			}
 		}
 		mentions = append(mentions, model.DiscordMention{
 			ID:       u.ID,
@@ -318,25 +308,22 @@ func mapMessage(m apiMessage) model.DiscordMessage {
 	}
 }
 
+// FetchChannelMessages downloads all messages in a Discord channel and writes them chronologically.
 func (c *Client) FetchChannelMessages(ctx context.Context, baseDir string, group model.ChannelGroup, outputArg, channelIDArg string) error {
-	token, err := requireBotToken()
-	if err != nil {
-		return err
+	if c.token == "" {
+		return errors.New("discord: DISCORD_BOT_TOKEN is not set; add it to crawler/.env.local or your environment")
 	}
 
 	channelID := ResolveChannelID(group, channelIDArg)
 	outputPath := config.ResolvePath(baseDir, outputArg, fmt.Sprintf("dist/%s/input.json", group))
 
-	log.Printf("Fetching Discord channel %s (%s)...", channelID, group)
-	channelInfo, err := requestJSON[apiChannel](ctx, c, "/channels/"+channelID, token)
+	slog.Info("fetching Discord channel", "channelId", channelID, "group", group)
+	channelInfo, err := requestJSON[apiChannel](ctx, c, "/channels/"+channelID)
 	if err != nil {
 		return err
 	}
 
-	guildID := strings.TrimSpace(channelInfo.GuildID)
-	if guildID == "" {
-		guildID = DefaultGuildID
-	}
+	guildID := cmp.Or(strings.TrimSpace(channelInfo.GuildID), DefaultGuildID)
 
 	var pages [][]apiMessage
 	var before string
@@ -348,7 +335,7 @@ func (c *Client) FetchChannelMessages(ctx context.Context, baseDir string, group
 			endpoint += "&before=" + before
 		}
 
-		batch, err := requestJSON[[]apiMessage](ctx, c, endpoint, token)
+		batch, err := requestJSON[[]apiMessage](ctx, c, endpoint)
 		if err != nil {
 			return err
 		}
@@ -360,7 +347,7 @@ func (c *Client) FetchChannelMessages(ctx context.Context, baseDir string, group
 		totalFetched += len(batch)
 
 		if totalFetched%1000 == 0 || len(batch) < pageLimit {
-			log.Printf("[%s] Fetched %d messages...", group, totalFetched)
+			slog.Info("fetched Discord messages", "group", group, "count", totalFetched)
 		}
 
 		if len(batch) < pageLimit {
@@ -373,21 +360,14 @@ func (c *Client) FetchChannelMessages(ctx context.Context, baseDir string, group
 	}
 
 	messages := make([]model.DiscordMessage, 0, totalFetched)
-	for i := len(pages) - 1; i >= 0; i-- {
-		page := pages[i]
-		for j := len(page) - 1; j >= 0; j-- {
-			messages = append(messages, mapMessage(page[j]))
+	for _, page := range slices.Backward(pages) {
+		for _, m := range slices.Backward(page) {
+			messages = append(messages, mapMessage(m))
 		}
 	}
 
-	chID := channelInfo.ID
-	if chID == "" {
-		chID = channelID
-	}
-	chName := channelInfo.Name
-	if chName == "" {
-		chName = string(group)
-	}
+	chID := cmp.Or(channelInfo.ID, channelID)
+	chName := cmp.Or(channelInfo.Name, string(group))
 
 	payload := model.DiscordExportPayload{
 		Guild:      &model.DiscordGuild{ID: guildID},
@@ -396,9 +376,9 @@ func (c *Client) FetchChannelMessages(ctx context.Context, baseDir string, group
 		Messages:   messages,
 	}
 
-	if err := util.WriteJSONFile(outputPath, payload); err != nil {
+	if err := jsonfile.Write(outputPath, payload); err != nil {
 		return err
 	}
-	log.Printf("Wrote %d %s messages to %s", len(messages), group, outputPath)
+	slog.Info("wrote Discord messages", "count", len(messages), "group", group, "path", outputPath)
 	return nil
 }

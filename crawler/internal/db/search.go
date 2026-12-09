@@ -17,7 +17,7 @@ type WeightedSearchFields struct {
 }
 
 // SearchVectorSQLExpr builds a PostgreSQL tsvector expression from 6 column/parameter references.
-// Using to_tsvector('simple', '') produces an empty tsvector which is an identity under ||.
+// Using to_tsvector('simple', ”) produces an empty tsvector which is an identity under ||.
 func SearchVectorSQLExpr(aText, aRomaji, bText, bRomaji, cText, cRomaji string) string {
 	return "setweight(to_tsvector('simple', " + aText + "), 'A') || " +
 		"setweight(to_tsvector('simple', " + aRomaji + "), 'A') || " +
@@ -50,7 +50,7 @@ func toSearchTextAndRomaji(inputs []string) (string, string, error) {
 	var romajiParts []string
 	for _, s := range unique {
 		if romaji.HasJapanese(s) {
-			r, err := romaji.GetRomaji(s)
+			r, err := romaji.Romaji(s)
 			if err != nil {
 				return "", "", err
 			}

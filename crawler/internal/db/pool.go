@@ -4,14 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/Curstantine/dcidxr/crawler/internal/config"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
 	"github.com/Curstantine/dcidxr/crawler/internal/romaji"
-	"github.com/Curstantine/dcidxr/crawler/internal/util"
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -36,15 +36,15 @@ func EntryKey(messageID string, messageIndex int) string {
 	return fmt.Sprintf("%s:%d", messageID, messageIndex)
 }
 
-func OpenPool(ctx context.Context) (*pgxpool.Pool, error) {
-	connStr := config.GetEnvTrimmed("DATABASE_URL")
+func OpenPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
+	connStr := strings.TrimSpace(databaseURL)
 	if connStr == "" {
-		return nil, errors.New("[pgx]: DATABASE_URL is not set")
+		return nil, errors.New("db: DATABASE_URL is not set")
 	}
 
 	poolCfg, err := pgxpool.ParseConfig(connStr)
 	if err != nil {
-		return nil, fmt.Errorf("[pgx]: invalid DATABASE_URL: %w", err)
+		return nil, fmt.Errorf("db: invalid DATABASE_URL: %w", err)
 	}
 	poolCfg.MaxConns = dbPoolMax
 	poolCfg.MinConns = 1
@@ -65,11 +65,11 @@ func OpenPool(ctx context.Context) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-func WithPool(ctx context.Context, existing *pgxpool.Pool, fn func(*pgxpool.Pool) error) error {
+func WithPool(ctx context.Context, existing *pgxpool.Pool, databaseURL string, fn func(*pgxpool.Pool) error) error {
 	if existing != nil {
 		return fn(existing)
 	}
-	pool, err := OpenPool(ctx)
+	pool, err := OpenPool(ctx, databaseURL)
 	if err != nil {
 		return err
 	}
@@ -82,23 +82,18 @@ func WithPool(ctx context.Context, existing *pgxpool.Pool, fn func(*pgxpool.Pool
 
 func Wakeup(ctx context.Context, pool *pgxpool.Pool, retries int) error {
 	for i := range retries {
-		log.Println("Checking database connection (waking up if asleep)...")
-		var one int
-		err := pool.QueryRow(ctx, "SELECT 1").Scan(&one)
-		if err == nil {
-			log.Println("Database is awake and ready!")
+		slog.Info("checking database connection (waking up if asleep)")
+		if err := pool.Ping(ctx); err == nil {
+			slog.Info("database is awake and ready")
 			return nil
+		} else {
+			slog.Warn("database ping failed, retrying in 1s", "attempt", i+1, "maxAttempts", retries, "err", err)
 		}
-		log.Printf("Connection failed (Attempt %d/%d): %v. Retrying in 1 second...", i+1, retries, err)
-		timer := time.NewTimer(1 * time.Second)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
+		if err := work.Sleep(ctx, time.Second); err != nil {
+			return err
 		}
 	}
-	return errors.New("failed to wake up the database after multiple attempts")
+	return errors.New("db: failed to wake up the database after multiple attempts")
 }
 
 func UpdateServerMeta(ctx context.Context, q Querier, key model.ServerMetaKey) error {
@@ -115,8 +110,15 @@ func DeleteByIDsInChunks(ctx context.Context, q Querier, table, idCol string, id
 	if len(ids) == 0 {
 		return nil
 	}
-	query := fmt.Sprintf("DELETE FROM %s WHERE %s = ANY($1::int4[])", table, idCol)
-	for _, chunk := range util.ChunkSlice(ids, chunkSize) {
+	if chunkSize <= 0 {
+		chunkSize = len(ids)
+	}
+	query := fmt.Sprintf(
+		"DELETE FROM %s WHERE %s = ANY($1::int4[])",
+		pgx.Identifier{table}.Sanitize(),
+		pgx.Identifier{idCol}.Sanitize(),
+	)
+	for chunk := range slices.Chunk(ids, chunkSize) {
 		if _, err := q.Exec(ctx, query, chunk); err != nil {
 			return err
 		}
@@ -155,39 +157,47 @@ func LoadCircleIDLookup(ctx context.Context, q Querier) (*CircleLookup, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	byName := make(map[string]int32)
-	for rows.Next() {
-		var id int32
-		var name string
-		if err := rows.Scan(&id, &name); err != nil {
-			return nil, err
-		}
-		byName[strings.ToLower(strings.TrimSpace(name))] = id
+	type circleRow struct {
+		ID   int32
+		Name string
 	}
-	if err := rows.Err(); err != nil {
+	collected, err := pgx.CollectRows(rows, pgx.RowToStructByPos[circleRow])
+	if err != nil {
 		return nil, err
+	}
+
+	byName := make(map[string]int32, len(collected))
+	for _, r := range collected {
+		byName[strings.ToLower(strings.TrimSpace(r.Name))] = r.ID
 	}
 	return &CircleLookup{byName: byName}, nil
 }
 
-func (l *CircleLookup) Resolve(circleName *string) *int32 {
-	if l == nil || circleName == nil {
-		return nil
+func (l *CircleLookup) Resolve(circleName string) (int32, bool) {
+	if l == nil {
+		return 0, false
 	}
-	normalized := strings.ToLower(strings.TrimSpace(*circleName))
+	normalized := strings.ToLower(strings.TrimSpace(circleName))
 	if normalized == "" {
-		return nil
+		return 0, false
 	}
 	if id, ok := l.byName[normalized]; ok {
-		return &id
+		return id, true
 	}
-	if idx := strings.Index(normalized, " ("); idx > 0 {
-		baseName := strings.TrimSpace(normalized[:idx])
-		if id, ok := l.byName[baseName]; ok {
-			return &id
+	if base, _, found := strings.Cut(normalized, " ("); found && base != "" {
+		if id, ok := l.byName[strings.TrimSpace(base)]; ok {
+			return id, true
 		}
+	}
+	return 0, false
+}
+
+func (l *CircleLookup) ResolvePtr(circleName *string) *int32 {
+	if circleName == nil {
+		return nil
+	}
+	if id, ok := l.Resolve(*circleName); ok {
+		return new(id)
 	}
 	return nil
 }

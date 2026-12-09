@@ -3,15 +3,17 @@ package collections
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
 	"github.com/Curstantine/dcidxr/crawler/internal/discord"
+	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
-	"github.com/Curstantine/dcidxr/crawler/internal/util"
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 )
 
 const missingChannelID = "790914061066829824"
@@ -31,7 +33,6 @@ var (
 	allBracketsRe   = regexp.MustCompile(`\[[^\]]+\]`)
 	nonAlphaRe      = regexp.MustCompile(`[^a-z]`)
 	multiSpaceRe    = regexp.MustCompile(`[\s\p{Zs}]+`)
-	lineSplitRe     = regexp.MustCompile(`\r?\n`)
 )
 
 type mutableGroup struct {
@@ -61,19 +62,16 @@ func normalizeCircleStatus(raw string) *string {
 	compact := nonAlphaRe.ReplaceAllString(strings.ToLower(cleaned), "")
 	switch {
 	case strings.HasPrefix(compact, "incomplete") || strings.HasPrefix(compact, "incompleted"):
-		s := "incomplete"
-		return &s
+		return new("incomplete")
 	case strings.HasPrefix(compact, "missing"):
-		s := "missing"
-		return &s
+		return new("missing")
 	case strings.HasPrefix(compact, "completed") ||
 		strings.HasPrefix(compact, "complete") ||
 		strings.HasSuffix(compact, "completed") ||
 		strings.HasPrefix(compact, "compelted"):
-		s := "completed"
-		return &s
+		return new("completed")
 	default:
-		return &cleaned
+		return new(cleaned)
 	}
 }
 
@@ -97,8 +95,7 @@ func parseStatusLine(line string) (status *string, statusMeta *string, ok bool) 
 	}
 
 	if mm := bracketMetaRe.FindStringSubmatch(withoutUpdate); len(mm) > 1 {
-		meta := strings.TrimSpace(mm[1])
-		statusMeta = &meta
+		statusMeta = new(strings.TrimSpace(mm[1]))
 	}
 
 	withoutMeta := allBracketsRe.ReplaceAllString(withoutUpdate, " ")
@@ -115,20 +112,19 @@ func hasCollectionSignal(line string) bool {
 	return isFieldLine(line) || megaLinkRe.MatchString(line)
 }
 
-func parseBoldHeader(line string) *string {
+func parseBoldHeader(line string) (string, bool) {
 	m := boldHeaderRe.FindStringSubmatch(line)
 	if len(m) < 2 {
-		return nil
+		return "", false
 	}
 	inner := strings.TrimSpace(m[1])
 	if inner == "" || discord.IsClearedSlot(inner) || nonCircleBoldRe.MatchString(inner) || strings.HasSuffix(inner, ":") {
-		return nil
+		return "", false
 	}
-	return &inner
+	return inner, true
 }
 
 func splitMessageIntoBlocks(content string) [][]string {
-	rawLines := lineSplitRe.Split(content, -1)
 	var blocks [][]string
 	var current []string
 	currentHasSignal := false
@@ -141,13 +137,13 @@ func splitMessageIntoBlocks(content string) [][]string {
 		}
 	}
 
-	for _, rawLine := range rawLines {
+	for rawLine := range work.Lines(content) {
 		line := strings.TrimSpace(discord.StripInvisible(rawLine))
 		if line == "" || discord.IsClearedSlot(line) {
 			flush()
 			continue
 		}
-		if currentHasSignal && parseBoldHeader(line) != nil {
+		if _, ok := parseBoldHeader(line); ok && currentHasSignal {
 			flush()
 		}
 		current = append(current, line)
@@ -161,8 +157,8 @@ func splitMessageIntoBlocks(content string) [][]string {
 
 func extractBlockCircle(lines []string) string {
 	for _, line := range lines {
-		if c := parseBoldHeader(line); c != nil {
-			return *c
+		if c, ok := parseBoldHeader(line); ok {
+			return c
 		}
 	}
 	if len(lines) > 0 {
@@ -181,12 +177,10 @@ func extractMissingMessageID(line string) *string {
 	}
 	for _, m := range matches {
 		if m[1] == missingChannelID {
-			id := m[2]
-			return &id
+			return new(m[2])
 		}
 	}
-	id := matches[0][2]
-	return &id
+	return new(matches[0][2])
 }
 
 func extractBlockLinks(lines []string) []string {
@@ -221,26 +215,19 @@ func extractBlockLinks(lines []string) []string {
 
 func CollectGroups(ctx context.Context, messages []model.DiscordMessage) ([]model.GroupBase, error) {
 	// Parse each message's blocks in parallel, then merge in chronological order.
-	perMsg, err := util.MapConcurrent(ctx, messages, max(1, runtime.GOMAXPROCS(0)), 0, nil, func(_ context.Context, msg model.DiscordMessage, _ int) ([]blockUpdate, error) {
+	perMsg, err := work.Map(ctx, messages, max(1, runtime.GOMAXPROCS(0)), func(_ context.Context, msg model.DiscordMessage) ([]blockUpdate, error) {
 		if msg.Content == "" {
 			return nil, nil
 		}
 		var msgID *string
 		if s := strings.TrimSpace(msg.ID); s != "" {
-			msgID = &s
+			msgID = new(s)
 		}
 
 		blocks := splitMessageIntoBlocks(msg.Content)
 		var updates []blockUpdate
 		for _, blockLines := range blocks {
-			hasSignal := false
-			for _, line := range blockLines {
-				if hasCollectionSignal(line) {
-					hasSignal = true
-					break
-				}
-			}
-			if !hasSignal {
+			if !slices.ContainsFunc(blockLines, hasCollectionSignal) {
 				continue
 			}
 
@@ -325,16 +312,16 @@ func CollectGroups(ctx context.Context, messages []model.DiscordMessage) ([]mode
 	return out, nil
 }
 
-func Transform(ctx context.Context, baseDir, inputArg, outputArg string) error {
-	inputPath := config.ResolvePath(baseDir, inputArg, "dist/collections/input.json")
-	outputPath := config.ResolvePath(baseDir, outputArg, "dist/collections/transformed.json")
+func Transform(ctx context.Context, cfg config.Config, inputArg, outputArg string) error {
+	inputPath := cfg.ResolvePath(inputArg, "dist/collections/input.json")
+	outputPath := cfg.ResolvePath(outputArg, "dist/collections/transformed.json")
 
-	input, err := util.ReadJSONFile[model.DiscordExportPayload](inputPath)
+	input, err := jsonfile.Read[model.DiscordExportPayload](inputPath)
 	if err != nil {
 		return err
 	}
 	if input.Messages == nil {
-		return errors.New("invalid input JSON: expected top-level 'messages' array")
+		return errors.New("collections: invalid input JSON: expected top-level 'messages' array")
 	}
 
 	groups, err := CollectGroups(ctx, input.Messages)
@@ -342,7 +329,7 @@ func Transform(ctx context.Context, baseDir, inputArg, outputArg string) error {
 		return err
 	}
 
-	if err := util.WriteJSONFile(outputPath, model.TransformOutputPayload{Groups: groups}); err != nil {
+	if err := jsonfile.Write(outputPath, model.TransformOutputPayload{Groups: groups}); err != nil {
 		return err
 	}
 
@@ -350,6 +337,6 @@ func Transform(ctx context.Context, baseDir, inputArg, outputArg string) error {
 	for _, g := range groups {
 		totalLinks += len(g.Links)
 	}
-	log.Printf("Wrote %d circles and %d MEGA links to %s", len(groups), totalLinks, outputPath)
+	slog.Info("wrote collections transform", "circles", len(groups), "megaLinks", totalLinks, "path", outputPath)
 	return nil
 }

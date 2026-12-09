@@ -4,15 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"runtime"
+	"slices"
 	"sync/atomic"
 	"time"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
 	"github.com/Curstantine/dcidxr/crawler/internal/db"
+	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
-	"github.com/Curstantine/dcidxr/crawler/internal/util"
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -22,6 +24,26 @@ const (
 	batchSize       = 500
 	deleteChunkSize = 1000
 )
+
+var upsertChangeLogSQL = fmt.Sprintf(`
+	INSERT INTO change_log (
+		message_id, message_index, collection_message_id, posted_at,
+		action, circle_name, circle_id, releases, previous_format, notes, search_vector
+	) VALUES (
+		$1, $2, $3, $4,
+		$5::change_log_action, $6, $7, $8, $9, $10, %s
+	)
+	ON CONFLICT (message_id, message_index) DO UPDATE SET
+		collection_message_id = EXCLUDED.collection_message_id,
+		posted_at = EXCLUDED.posted_at,
+		action = EXCLUDED.action,
+		circle_name = EXCLUDED.circle_name,
+		circle_id = EXCLUDED.circle_id,
+		releases = EXCLUDED.releases,
+		previous_format = EXCLUDED.previous_format,
+		notes = EXCLUDED.notes,
+		search_vector = EXCLUDED.search_vector
+`, db.SearchVectorSQLExpr("$11", "$12", "$13", "$14", "$15", "$16"))
 
 type existingChangeLogRow struct {
 	id                  int32
@@ -37,60 +59,163 @@ type existingChangeLogRow struct {
 	notes               *string
 }
 
-func Push(ctx context.Context, baseDir, inputArg string, existingPool *pgxpool.Pool) error {
-	inputPath := config.ResolvePath(baseDir, inputArg, "dist/change-log/transformed.json")
-	input, err := util.ReadJSONFile[model.ChangeLogTransformOutputPayload](inputPath)
+func loadExistingChangeLogRows(ctx context.Context, pool *pgxpool.Pool) ([]existingChangeLogRow, map[string]existingChangeLogRow, error) {
+	rows, err := pool.Query(ctx, `
+		SELECT id, message_id, message_index, collection_message_id, posted_at,
+		       action::text, circle_name, circle_id, releases, previous_format, notes
+		FROM change_log
+	`)
+	if err != nil {
+		return nil, nil, err
+	}
+	existingRows, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (existingChangeLogRow, error) {
+		var r existingChangeLogRow
+		var act string
+		err := row.Scan(
+			&r.id, &r.messageID, &r.messageIndex, &r.collectionMessageID, &r.postedAt,
+			&act, &r.circleName, &r.circleID, &r.releases, &r.previousFormat, &r.notes,
+		)
+		r.action = model.ChangeLogAction(act)
+		return r, err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	existingByKey := make(map[string]existingChangeLogRow, len(existingRows))
+	for _, r := range existingRows {
+		existingByKey[db.EntryKey(r.messageID, r.messageIndex)] = r
+	}
+	return existingRows, existingByKey, nil
+}
+
+func diffChangeLogEntries(
+	entries []model.ChangeLogEntryItem,
+	existingByKey map[string]existingChangeLogRow,
+	lookup *db.CircleLookup,
+) []model.ChangeLogEntryItem {
+	var changed []model.ChangeLogEntryItem
+	for _, entry := range entries {
+		existing, ok := existingByKey[db.EntryKey(entry.MessageID, entry.MessageIndex)]
+		if !ok {
+			changed = append(changed, entry)
+			continue
+		}
+		postedAt, _ := time.Parse(time.RFC3339Nano, entry.PostedAt)
+		resolvedCircleID := lookup.ResolvePtr(entry.CircleName)
+		if !work.PtrEqual(existing.collectionMessageID, entry.CollectionMessageID) ||
+			!existing.postedAt.Equal(postedAt) ||
+			existing.action != entry.Action ||
+			!work.PtrEqual(existing.circleName, entry.CircleName) ||
+			!work.PtrEqual(existing.circleID, resolvedCircleID) ||
+			!work.PtrEqual(existing.previousFormat, entry.PreviousFormat) ||
+			!work.PtrEqual(existing.notes, entry.Notes) ||
+			!slices.Equal(existing.releases, entry.Releases) {
+			changed = append(changed, entry)
+		}
+	}
+	return changed
+}
+
+func syncChangeLogBatch(ctx context.Context, pool *pgxpool.Pool, batch []model.ChangeLogEntryItem, lookup *db.CircleLookup) error {
+	type preparedRow struct {
+		entry    model.ChangeLogEntryItem
+		postedAt time.Time
+		circleID *int32
+		search   db.WeightedSearchFields
+	}
+
+	prepared, err := work.Map(ctx, batch, max(1, runtime.GOMAXPROCS(0)), func(_ context.Context, e model.ChangeLogEntryItem) (preparedRow, error) {
+		postedAt, err := time.Parse(time.RFC3339Nano, e.PostedAt)
+		if err != nil {
+			return preparedRow{}, err
+		}
+		var a []string
+		if e.CircleName != nil {
+			a = []string{*e.CircleName}
+		}
+		var c []string
+		if e.PreviousFormat != nil {
+			c = append(c, *e.PreviousFormat)
+		}
+		if e.Notes != nil {
+			c = append(c, *e.Notes)
+		}
+		search, err := db.PrepareWeightedSearchVector(a, e.Releases, c)
+		if err != nil {
+			return preparedRow{}, err
+		}
+		return preparedRow{
+			entry:    e,
+			postedAt: postedAt,
+			circleID: lookup.ResolvePtr(e.CircleName),
+			search:   search,
+		}, nil
+	})
+	if err != nil {
+		return err
+	}
+
+	pgBatch := &pgx.Batch{}
+	for _, p := range prepared {
+		pgBatch.Queue(upsertChangeLogSQL,
+			p.entry.MessageID,
+			int32(p.entry.MessageIndex),
+			p.entry.CollectionMessageID,
+			p.postedAt,
+			string(p.entry.Action),
+			p.entry.CircleName,
+			p.circleID,
+			p.entry.Releases,
+			p.entry.PreviousFormat,
+			p.entry.Notes,
+			p.search.AText,
+			p.search.ARomaji,
+			p.search.BText,
+			p.search.BRomaji,
+			p.search.CText,
+			p.search.CRomaji,
+		)
+	}
+
+	br := pool.SendBatch(ctx, pgBatch)
+	for range prepared {
+		if _, err := br.Exec(); err != nil {
+			_ = br.Close()
+			return err
+		}
+	}
+	return br.Close()
+}
+
+func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool *pgxpool.Pool) error {
+	inputPath := cfg.ResolvePath(inputArg, "dist/change-log/transformed.json")
+	input, err := jsonfile.Read[model.ChangeLogTransformOutputPayload](inputPath)
 	if err != nil {
 		return err
 	}
 	if input.Entries == nil {
-		return errors.New("invalid input JSON: expected top-level 'entries' array")
+		return errors.New("changelog: invalid input JSON: expected top-level 'entries' array")
 	}
 
-	entries := util.DedupeByKey(input.Entries, func(e model.ChangeLogEntryItem) string {
+	entries := work.DedupeByKey(input.Entries, func(e model.ChangeLogEntryItem) string {
 		return db.EntryKey(e.MessageID, e.MessageIndex)
 	})
 	if len(entries) == 0 {
-		log.Println("No change-log entries found. Nothing to push.")
+		slog.Info("no change-log entries found; nothing to push")
 		return nil
 	}
 
-	return db.WithPool(ctx, existingPool, func(pool *pgxpool.Pool) error {
+	return db.WithPool(ctx, existingPool, cfg.DatabaseURL, func(pool *pgxpool.Pool) error {
 		lookup, err := db.LoadCircleIDLookup(ctx, pool)
 		if err != nil {
 			return err
 		}
 
-		rows, err := pool.Query(ctx, `
-			SELECT id, message_id, message_index, collection_message_id, posted_at,
-			       action::text, circle_name, circle_id, releases, previous_format, notes
-			FROM change_log
-		`)
+		existingRows, existingByKey, err := loadExistingChangeLogRows(ctx, pool)
 		if err != nil {
 			return err
 		}
-
-		var existingRows []existingChangeLogRow
-		existingByKey := make(map[string]existingChangeLogRow)
-		for rows.Next() {
-			var r existingChangeLogRow
-			var act string
-			if err := rows.Scan(
-				&r.id, &r.messageID, &r.messageIndex, &r.collectionMessageID, &r.postedAt,
-				&act, &r.circleName, &r.circleID, &r.releases, &r.previousFormat, &r.notes,
-			); err != nil {
-				rows.Close()
-				return err
-			}
-			r.action = model.ChangeLogAction(act)
-			existingRows = append(existingRows, r)
-			existingByKey[db.EntryKey(r.messageID, r.messageIndex)] = r
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return err
-		}
-		rows.Close()
 
 		incomingKeys := make(map[string]struct{}, len(entries))
 		for _, e := range entries {
@@ -107,135 +232,36 @@ func Push(ctx context.Context, baseDir, inputArg string, existingPool *pgxpool.P
 			return err
 		}
 
-		var changedEntries []model.ChangeLogEntryItem
-		for _, entry := range entries {
-			existing, ok := existingByKey[db.EntryKey(entry.MessageID, entry.MessageIndex)]
-			if !ok {
-				changedEntries = append(changedEntries, entry)
-				continue
-			}
-			postedAt, _ := time.Parse(time.RFC3339Nano, entry.PostedAt)
-			resolvedCircleID := lookup.Resolve(entry.CircleName)
-			if !util.StrPtrEq(existing.collectionMessageID, entry.CollectionMessageID) ||
-				!existing.postedAt.Equal(postedAt) ||
-				existing.action != entry.Action ||
-				!util.StrPtrEq(existing.circleName, entry.CircleName) ||
-				!util.Int32PtrEq(existing.circleID, resolvedCircleID) ||
-				!util.StrPtrEq(existing.previousFormat, entry.PreviousFormat) ||
-				!util.StrPtrEq(existing.notes, entry.Notes) ||
-				!util.StringSlicesEqual(existing.releases, entry.Releases) {
-				changedEntries = append(changedEntries, entry)
-			}
-		}
-
-		batches := util.ChunkSlice(changedEntries, batchSize)
+		changedEntries := diffChangeLogEntries(entries, existingByKey, lookup)
+		batches := slices.Collect(slices.Chunk(changedEntries, batchSize))
 		var processed atomic.Int64
 
-		_, err = util.MapConcurrent(ctx, batches, syncConcurrency, 3, nil, func(ctx context.Context, batch []model.ChangeLogEntryItem, _ int) (struct{}, error) {
-			type preparedRow struct {
-				entry    model.ChangeLogEntryItem
-				postedAt time.Time
-				circleID *int32
-				search   db.WeightedSearchFields
-			}
-			prepared, err := util.MapConcurrent(ctx, batch, max(1, runtime.GOMAXPROCS(0)), 0, nil, func(_ context.Context, e model.ChangeLogEntryItem, _ int) (preparedRow, error) {
-				postedAt, err := time.Parse(time.RFC3339Nano, e.PostedAt)
-				if err != nil {
-					return preparedRow{}, err
+		err = work.ForEach(ctx, batches, syncConcurrency, func(ctx context.Context, batch []model.ChangeLogEntryItem) error {
+			return work.Do(ctx, work.RetryOptions{
+				MaxAttempts: 3,
+				BaseDelay:   time.Second,
+			}, func(ctx context.Context) error {
+				if err := syncChangeLogBatch(ctx, pool, batch, lookup); err != nil {
+					return err
 				}
-				var a []string
-				if e.CircleName != nil {
-					a = []string{*e.CircleName}
-				}
-				var c []string
-				if e.PreviousFormat != nil {
-					c = append(c, *e.PreviousFormat)
-				}
-				if e.Notes != nil {
-					c = append(c, *e.Notes)
-				}
-				search, err := db.PrepareWeightedSearchVector(a, e.Releases, c)
-				if err != nil {
-					return preparedRow{}, err
-				}
-				return preparedRow{
-					entry:    e,
-					postedAt: postedAt,
-					circleID: lookup.Resolve(e.CircleName),
-					search:   search,
-				}, nil
+				n := processed.Add(int64(len(batch)))
+				slog.Info("synchronized change-log entries", "progress", n, "total", len(changedEntries))
+				return nil
 			})
-			if err != nil {
-				return struct{}{}, err
-			}
-
-			pgBatch := &pgx.Batch{}
-			upsertSQL := fmt.Sprintf(`
-				INSERT INTO change_log (
-					message_id, message_index, collection_message_id, posted_at,
-					action, circle_name, circle_id, releases, previous_format, notes, search_vector
-				) VALUES (
-					$1, $2, $3, $4,
-					$5::change_log_action, $6, $7, $8, $9, $10, %s
-				)
-				ON CONFLICT (message_id, message_index) DO UPDATE SET
-					collection_message_id = EXCLUDED.collection_message_id,
-					posted_at = EXCLUDED.posted_at,
-					action = EXCLUDED.action,
-					circle_name = EXCLUDED.circle_name,
-					circle_id = EXCLUDED.circle_id,
-					releases = EXCLUDED.releases,
-					previous_format = EXCLUDED.previous_format,
-					notes = EXCLUDED.notes,
-					search_vector = EXCLUDED.search_vector
-			`, db.SearchVectorSQLExpr("$11", "$12", "$13", "$14", "$15", "$16"))
-
-			for _, p := range prepared {
-				pgBatch.Queue(upsertSQL,
-					p.entry.MessageID,
-					int32(p.entry.MessageIndex),
-					p.entry.CollectionMessageID,
-					p.postedAt,
-					string(p.entry.Action),
-					p.entry.CircleName,
-					p.circleID,
-					p.entry.Releases,
-					p.entry.PreviousFormat,
-					p.entry.Notes,
-					p.search.AText,
-					p.search.ARomaji,
-					p.search.BText,
-					p.search.BRomaji,
-					p.search.CText,
-					p.search.CRomaji,
-				)
-			}
-
-			br := pool.SendBatch(ctx, pgBatch)
-			for range prepared {
-				if _, err := br.Exec(); err != nil {
-					_ = br.Close()
-					return struct{}{}, err
-				}
-			}
-			if err := br.Close(); err != nil {
-				return struct{}{}, err
-			}
-
-			n := processed.Add(int64(len(batch)))
-			log.Printf("[%d/%d] Synchronized change-log entries", n, len(changedEntries))
-			return struct{}{}, nil
 		})
 		if err != nil {
 			return err
 		}
 
-		if err := db.UpdateServerMeta(ctx, pool, model.MetaLastChangeLogIndex); err != nil {
+		if err := db.UpdateServerMeta(ctx, pool, model.MetaLastChangeLogIndexed); err != nil {
 			return err
 		}
 
-		log.Printf("Synchronized %d change-log entries (%d changed, %d stale deleted).",
-			len(entries), len(changedEntries), deletedCount)
+		slog.Info("synchronized change-log complete",
+			"entries", len(entries),
+			"changed", len(changedEntries),
+			"staleDeleted", deletedCount,
+		)
 		return nil
 	})
 }

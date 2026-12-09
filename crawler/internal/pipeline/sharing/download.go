@@ -5,7 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -19,16 +20,17 @@ import (
 
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
 	"github.com/Curstantine/dcidxr/crawler/internal/imaging"
+	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
 	"github.com/Curstantine/dcidxr/crawler/internal/r2"
-	"github.com/Curstantine/dcidxr/crawler/internal/util"
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 )
 
 const (
 	downloadConcurrency   = 16
 	downloadTimeout       = 120 * time.Second
-	maxDownloadAttempts        = 3
-	manifestFlushInterval      = 100
+	maxDownloadAttempts   = 3
+	manifestFlushInterval = 100
 )
 
 type httpDownloadError struct {
@@ -47,35 +49,28 @@ func parseRetryAfterHeader(raw string) time.Duration {
 	}
 	if sec, err := strconv.ParseFloat(raw, 64); err == nil && sec >= 0 {
 		d := time.Duration(math.Ceil(sec*1000)) * time.Millisecond
-		return min(30*time.Second, max(1*time.Second, d))
+		return min(30*time.Second, max(time.Second, d))
 	}
 	if ts, err := http.ParseTime(raw); err == nil {
 		diff := time.Until(ts)
-		return min(30*time.Second, max(1*time.Second, diff))
+		return min(30*time.Second, max(time.Second, diff))
 	}
 	return 2 * time.Second
 }
 
 func downloadAttachmentBuffer(ctx context.Context, client *http.Client, rawURL string) ([]byte, error) {
-	return util.WithRetry(ctx, util.RetryOptions{
+	return work.DoValue(ctx, work.RetryOptions{
 		MaxAttempts: maxDownloadAttempts,
 		BaseDelay:   750 * time.Millisecond,
 		IsRetryable: func(err error) bool {
-			var he *httpDownloadError
-			if errors.As(err, &he) {
-				return he.Status == 429 || he.Status >= 500
+			if he, ok := errors.AsType[*httpDownloadError](err); ok {
+				return he.Status == http.StatusTooManyRequests || he.Status >= http.StatusInternalServerError
 			}
 			return true
 		},
 		OnRetry: func(err error, _ int, _ time.Duration) {
-			var he *httpDownloadError
-			if errors.As(err, &he) && he.RetryAfter > 0 {
-				timer := time.NewTimer(he.RetryAfter)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-				case <-timer.C:
-				}
+			if he, ok := errors.AsType[*httpDownloadError](err); ok && he.RetryAfter > 0 {
+				_ = work.Sleep(ctx, he.RetryAfter)
 			}
 		},
 	}, func(ctx context.Context) ([]byte, error) {
@@ -92,13 +87,13 @@ func downloadAttachmentBuffer(ctx context.Context, client *http.Client, rawURL s
 		}
 		defer resp.Body.Close()
 
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
 			return io.ReadAll(resp.Body)
 		}
 
-		if resp.StatusCode == 429 {
+		if resp.StatusCode == http.StatusTooManyRequests {
 			return nil, &httpDownloadError{
-				Status:     429,
+				Status:     http.StatusTooManyRequests,
 				Message:    "HTTP 429 Too Many Requests",
 				RetryAfter: parseRetryAfterHeader(resp.Header.Get("retry-after")),
 			}
@@ -111,7 +106,7 @@ func downloadAttachmentBuffer(ctx context.Context, client *http.Client, rawURL s
 }
 
 func loadManifest(manifestPath string, channel model.ShareChannel) (model.SharingImageManifestPayload, error) {
-	parsed, ok, err := util.ReadOptionalJSONFile[model.SharingImageManifestPayload](manifestPath)
+	parsed, ok, err := jsonfile.ReadOptional[model.SharingImageManifestPayload](manifestPath)
 	if err != nil {
 		return model.SharingImageManifestPayload{}, err
 	}
@@ -145,17 +140,17 @@ type downloadedPayload struct {
 	raw  []byte
 }
 
-func DownloadImages(ctx context.Context, baseDir string, channel model.ShareChannel, inputArg, outputArg string) (string, error) {
-	inputPath := config.ResolvePath(baseDir, inputArg, fmt.Sprintf("dist/%s/transformed.json", channel))
-	manifestPath := config.ResolvePath(baseDir, outputArg, fmt.Sprintf("dist/%s/images-manifest.json", channel))
+func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareChannel, inputArg, outputArg string) (string, error) {
+	inputPath := cfg.ResolvePath(inputArg, fmt.Sprintf("dist/%s/transformed.json", channel))
+	manifestPath := cfg.ResolvePath(outputArg, fmt.Sprintf("dist/%s/images-manifest.json", channel))
 	manifestBaseDir := filepath.Dir(manifestPath)
 
-	input, err := util.ReadJSONFile[model.SharingTransformOutputPayload](inputPath)
+	input, err := jsonfile.Read[model.SharingTransformOutputPayload](inputPath)
 	if err != nil {
 		return "", err
 	}
 	if input.Releases == nil {
-		return "", errors.New("invalid input JSON: expected top-level 'releases' array")
+		return "", errors.New("sharing: invalid input JSON: expected top-level 'releases' array")
 	}
 
 	manifest, err := loadManifest(manifestPath, channel)
@@ -191,8 +186,8 @@ func DownloadImages(ctx context.Context, baseDir string, channel model.ShareChan
 	}
 
 	if len(tasks) == 0 {
-		log.Printf("No %s image attachments found.", channel)
-		if err := util.WriteJSONFile(manifestPath, manifest); err != nil {
+		slog.Info("no image attachments found", "channel", channel)
+		if err := jsonfile.Write(manifestPath, manifest); err != nil {
 			return "", err
 		}
 		return manifestPath, nil
@@ -212,41 +207,39 @@ func DownloadImages(ctx context.Context, baseDir string, channel model.ShareChan
 		manifestDirty.Store(false)
 
 		manifestMu.Lock()
-		// Shallow-copy maps under lock so encoding doesn't race with concurrent writers
+		// Shallow-copy maps under lock so encoding doesn't race with concurrent writers.
 		snap := model.SharingImageManifestPayload{
 			Channel: manifest.Channel,
-			Images:  make(map[string]model.DownloadedImageRecord, len(manifest.Images)),
-			Errors:  make(map[string]model.ImageDownloadErrorRecord, len(manifest.Errors)),
-		}
-		for k, v := range manifest.Images {
-			snap.Images[k] = v
-		}
-		for k, v := range manifest.Errors {
-			snap.Errors[k] = v
+			Images:  maps.Clone(manifest.Images),
+			Errors:  maps.Clone(manifest.Errors),
 		}
 		manifestMu.Unlock()
 
-		if err := util.WriteJSONFile(manifestPath, snap); err != nil {
+		if err := jsonfile.Write(manifestPath, snap); err != nil {
 			manifestDirty.Store(true)
-			log.Printf("Manifest flush failed: %v", err)
+			slog.Warn("manifest flush failed", "err", err)
 		}
 	}
 
 	recordProgress := func() {
 		n := processedCount.Add(1)
 		if n%manifestFlushInterval == 0 {
-			log.Printf("[%d/%d] %s images (downloaded: %d, skipped: %d, failed: %d)",
-				n, len(tasks), channel, downloadedCount.Load(), skippedCount.Load(), failedCount.Load())
+			slog.Info("image download progress",
+				"progress", n,
+				"total", len(tasks),
+				"channel", channel,
+				"downloaded", downloadedCount.Load(),
+				"skipped", skippedCount.Load(),
+				"failed", failedCount.Load(),
+			)
 			flushManifest(false)
 		}
 	}
 
 	recordError := func(t downloadTask, err error) {
 		var statusPtr *int
-		var he *httpDownloadError
-		if errors.As(err, &he) {
-			st := he.Status
-			statusPtr = &st
+		if he, ok := errors.AsType[*httpDownloadError](err); ok {
+			statusPtr = new(he.Status)
 		}
 		manifestMu.Lock()
 		manifest.Errors[t.key] = model.ImageDownloadErrorRecord{
@@ -260,7 +253,7 @@ func DownloadImages(ctx context.Context, baseDir string, channel model.ShareChan
 		manifestMu.Unlock()
 		manifestDirty.Store(true)
 		failedCount.Add(1)
-		log.Printf("[%s] Failed: %v", t.key, err)
+		slog.Warn("image download failed", "key", t.key, "err", err)
 	}
 
 	// Filter existing disk files first; feed missing ones into a 2-stage download -> optimize pipeline.
@@ -291,24 +284,20 @@ func DownloadImages(ctx context.Context, baseDir string, channel model.ShareChan
 	if len(toDownload) > 0 {
 		optConcurrency := max(1, runtime.GOMAXPROCS(0))
 
-		httpClient := &http.Client{
-			Transport: &http.Transport{
-				MaxIdleConns:        128,
-				MaxIdleConnsPerHost: 32,
-				IdleConnTimeout:     90 * time.Second,
-				ForceAttemptHTTP2:   true,
-			},
-		}
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.MaxIdleConns = 128
+		transport.MaxIdleConnsPerHost = 32
+		transport.IdleConnTimeout = 90 * time.Second
+		transport.ForceAttemptHTTP2 = true
+		httpClient := &http.Client{Transport: transport}
 
 		taskCh := make(chan downloadTask, downloadConcurrency*2)
 		optCh := make(chan downloadedPayload, optConcurrency*2)
 
 		var dlWg sync.WaitGroup
 		dlWorkers := min(downloadConcurrency, len(toDownload))
-		dlWg.Add(dlWorkers)
 		for range dlWorkers {
-			go func() {
-				defer dlWg.Done()
+			dlWg.Go(func() {
 				for t := range taskCh {
 					if ctx.Err() != nil {
 						return
@@ -327,15 +316,13 @@ func DownloadImages(ctx context.Context, baseDir string, channel model.ShareChan
 						return
 					}
 				}
-			}()
+			})
 		}
 
 		var optWg sync.WaitGroup
 		optWorkers := min(optConcurrency, len(toDownload))
-		optWg.Add(optWorkers)
 		for range optWorkers {
-			go func() {
-				defer optWg.Done()
+			optWg.Go(func() {
 				for item := range optCh {
 					optimized, err := imaging.OptimizeToWebP(item.raw)
 					if err != nil {
@@ -343,7 +330,7 @@ func DownloadImages(ctx context.Context, baseDir string, channel model.ShareChan
 						recordProgress()
 						continue
 					}
-					if err := util.WriteBytesAtomic(item.task.fullPath, optimized); err != nil {
+					if err := jsonfile.WriteBytesAtomic(item.task.fullPath, optimized); err != nil {
 						recordError(item.task, err)
 						recordProgress()
 						continue
@@ -369,7 +356,7 @@ func DownloadImages(ctx context.Context, baseDir string, channel model.ShareChan
 					downloadedCount.Add(1)
 					recordProgress()
 				}
-			}()
+			})
 		}
 
 		go func() {
@@ -396,9 +383,15 @@ func DownloadImages(ctx context.Context, baseDir string, channel model.ShareChan
 		totalOrigBytes += rec.OriginalSizeBytes
 	}
 
-	log.Printf("Completed %s image download: %d downloaded, %d skipped, %d failed (%d total local images, %.1f MB optimized vs %.1f MB original).",
-		channel, downloadedCount.Load(), skippedCount.Load(), failedCount.Load(), len(manifest.Images),
-		float64(totalDiskBytes)/(1024*1024), float64(totalOrigBytes)/(1024*1024))
+	slog.Info("completed image download",
+		"channel", channel,
+		"downloaded", downloadedCount.Load(),
+		"skipped", skippedCount.Load(),
+		"failed", failedCount.Load(),
+		"totalLocal", len(manifest.Images),
+		"optimizedMB", fmt.Sprintf("%.1f", float64(totalDiskBytes)/(1024*1024)),
+		"originalMB", fmt.Sprintf("%.1f", float64(totalOrigBytes)/(1024*1024)),
+	)
 
 	return manifestPath, nil
 }

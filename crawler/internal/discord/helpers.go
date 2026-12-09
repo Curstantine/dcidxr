@@ -1,18 +1,22 @@
 package discord
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 	"github.com/dlclark/regexp2"
 )
 
 const DefaultGuildID = "505438028441845795"
 
-var DefaultChannelIDs = map[model.ChannelGroup]string{
+var defaultChannelIDs = map[model.ChannelGroup]string{
 	model.GroupCollections: "701432222187782174",
 	model.GroupMissing:     "790914061066829824",
 	model.GroupMisc:        "541811241824288779",
@@ -21,23 +25,39 @@ var DefaultChannelIDs = map[model.ChannelGroup]string{
 	model.GroupChangeLog:   "778269331363856424",
 }
 
-func ResolveChannelID(group model.ChannelGroup, explicitChannelID string) string {
-	if s := strings.TrimSpace(explicitChannelID); s != "" {
-		return s
-	}
-	return DefaultChannelIDs[group]
+// DefaultChannelID returns the configured Discord channel ID for group.
+func DefaultChannelID(group model.ChannelGroup) string {
+	return defaultChannelIDs[group]
 }
 
+// ResolveChannelID returns explicitChannelID if non-empty, otherwise the group's default channel ID.
+func ResolveChannelID(group model.ChannelGroup, explicitChannelID string) string {
+	return cmp.Or(strings.TrimSpace(explicitChannelID), defaultChannelIDs[group])
+}
+
+// ResolveDiscordIDs resolves guild and channel IDs from an export payload with fallbacks.
 func ResolveDiscordIDs(payload model.DiscordExportPayload, defaultChannelID string) (guildID, channelID string) {
 	guildID = DefaultGuildID
-	if payload.Guild != nil && strings.TrimSpace(payload.Guild.ID) != "" {
-		guildID = strings.TrimSpace(payload.Guild.ID)
+	if payload.Guild != nil {
+		guildID = cmp.Or(strings.TrimSpace(payload.Guild.ID), DefaultGuildID)
 	}
 	channelID = defaultChannelID
-	if payload.Channel != nil && strings.TrimSpace(payload.Channel.ID) != "" {
-		channelID = strings.TrimSpace(payload.Channel.ID)
+	if payload.Channel != nil {
+		channelID = cmp.Or(strings.TrimSpace(payload.Channel.ID), defaultChannelID)
 	}
 	return guildID, channelID
+}
+
+// ParseTimestamp parses a Discord RFC3339/RFC3339Nano timestamp string.
+func ParseTimestamp(s string) (time.Time, bool) {
+	if s == "" {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
 }
 
 var (
@@ -50,14 +70,9 @@ var (
 	httpProtocolRe        = regexp.MustCompile(`(?i)https?://`)
 	pureDeletedMentionRe  = regexp.MustCompile(`(?i)^@(?:Deleted User|unknown user)\b(?:\s*@(?:Deleted User|unknown user)\b)*$`)
 	atMentionTokenRe      = regexp.MustCompile(`@[^\s@]+`)
-	lineSplitRe           = regexp.MustCompile(`\r?\n`)
 	defaultMentionTokens  = []string{"@Deleted User", "@unknown user", "@Unknown"}
-	defaultMentionPattern *regexp2.Regexp
-)
-
-func init() {
 	defaultMentionPattern = compileMentionPattern(defaultMentionTokens)
-}
+)
 
 func StripInvisible(value string) string {
 	return invisibleReplacer.Replace(value)
@@ -75,8 +90,7 @@ func isPureMentionLine(line string) bool {
 	if pureDeletedMentionRe.MatchString(trimmed) {
 		return true
 	}
-	atCount := strings.Count(trimmed, "@")
-	if atCount >= 2 {
+	if strings.Count(trimmed, "@") >= 2 {
 		nonMentionTail := strings.TrimSpace(atMentionTokenRe.ReplaceAllString(trimmed, ""))
 		if len(nonMentionTail) <= 20 {
 			return true
@@ -116,15 +130,9 @@ func buildMentionPattern(mentions []model.DiscordMention) *regexp2.Regexp {
 		return defaultMentionPattern
 	}
 
-	sorted := make([]string, 0, len(tokenSet))
-	for k := range tokenSet {
-		sorted = append(sorted, k)
-	}
-	sort.Slice(sorted, func(i, j int) bool {
-		if len(sorted[i]) != len(sorted[j]) {
-			return len(sorted[i]) > len(sorted[j])
-		}
-		return sorted[i] < sorted[j]
+	sorted := slices.Collect(maps.Keys(tokenSet))
+	slices.SortFunc(sorted, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
 	})
 	return compileMentionPattern(sorted)
 }
@@ -136,10 +144,8 @@ func StripMentionsFromContent(content string, mentions []model.DiscordMention) s
 		mentionPattern = buildMentionPattern(mentions)
 	}
 
-	lines := lineSplitRe.Split(strippedRaw, -1)
-	cleanedLines := make([]string, 0, len(lines))
-
-	for _, rawLine := range lines {
+	var cleanedLines []string
+	for rawLine := range work.Lines(strippedRaw) {
 		line := multiSpaceRegex.ReplaceAllString(StripInvisible(rawLine), " ")
 		if strings.TrimSpace(line) == "" {
 			cleanedLines = append(cleanedLines, "")

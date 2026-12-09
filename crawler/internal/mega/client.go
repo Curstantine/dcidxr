@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 )
 
 const (
@@ -21,6 +23,28 @@ const (
 	maxEAgainRetry = 4
 	userAgent      = "dcidxr-crawler-go/1.0"
 )
+
+// ErrHashcash indicates MEGA responded with an unsupported X-Hashcash challenge.
+var ErrHashcash = errors.New("mega: X-Hashcash challenge not supported")
+
+// APIError represents a negative numeric error code returned by MEGA's API.
+type APIError struct {
+	Code    int
+	Message string
+}
+
+func (e *APIError) Error() string {
+	return e.Message
+}
+
+// HTTPError represents a non-2xx HTTP status code from MEGA.
+type HTTPError struct {
+	StatusCode int
+}
+
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("mega: HTTP error %d", e.StatusCode)
+}
 
 var megaErrors = map[int]string{
 	1:   "EINTERNAL (-1): Internal error",
@@ -58,6 +82,18 @@ type Node struct {
 	Children   []*Node
 }
 
+type fileRequest struct {
+	Action string `json:"a"`
+	Public string `json:"p"`
+}
+
+type folderRequest struct {
+	Action string `json:"a"`
+	C      int    `json:"c"`
+	CA     int    `json:"ca"`
+	R      int    `json:"r"`
+}
+
 type apiNode struct {
 	H string `json:"h"`
 	P string `json:"p"`
@@ -82,15 +118,16 @@ type Client struct {
 }
 
 func NewClient() *Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 128
+	transport.MaxIdleConnsPerHost = 64
+	transport.IdleConnTimeout = 90 * time.Second
+	transport.ForceAttemptHTTP2 = true
+
 	c := &Client{
 		http: &http.Client{
-			Timeout: 30 * time.Second,
-			Transport: &http.Transport{
-				MaxIdleConns:        128,
-				MaxIdleConnsPerHost: 64,
-				IdleConnTimeout:     90 * time.Second,
-				ForceAttemptHTTP2:   true,
-			},
+			Timeout:   30 * time.Second,
+			Transport: transport,
 		},
 	}
 	c.counterID.Store(rand.Int64N(10_000_000_000))
@@ -128,10 +165,10 @@ func (c *Client) apiRequest(ctx context.Context, payload any, qs map[string]stri
 		resp.Body.Close()
 
 		if hashcash != "" {
-			return nil, errors.New("MEGA requested X-Hashcash challenge (not supported in native client)")
+			return nil, ErrHashcash
 		}
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return nil, fmt.Errorf("MEGA HTTP error %d", resp.StatusCode)
+		if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+			return nil, &HTTPError{StatusCode: resp.StatusCode}
 		}
 		if readErr != nil {
 			return nil, readErr
@@ -139,7 +176,7 @@ func (c *Client) apiRequest(ctx context.Context, payload any, qs map[string]stri
 
 		trimmed := bytes.TrimSpace(respBody)
 		if len(trimmed) == 0 {
-			return nil, errors.New("empty response from MEGA")
+			return nil, errors.New("mega: empty response")
 		}
 
 		// Unwrap single-element JSON array if present
@@ -152,19 +189,16 @@ func (c *Client) apiRequest(ctx context.Context, payload any, qs map[string]stri
 		if json.Unmarshal(trimmed, &errCode) == nil && errCode < 0 {
 			if errCode == -3 && retryNo < maxEAgainRetry {
 				delay := time.Duration(1<<(retryNo+1)) * time.Second
-				timer := time.NewTimer(delay)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					return nil, ctx.Err()
-				case <-timer.C:
+				if err := work.Sleep(ctx, delay); err != nil {
+					return nil, err
 				}
 				continue
 			}
-			if msg, ok := megaErrors[-errCode]; ok {
-				return nil, errors.New(msg)
+			msg := megaErrors[-errCode]
+			if msg == "" {
+				msg = fmt.Sprintf("MEGA API error (%d)", errCode)
 			}
-			return nil, fmt.Errorf("MEGA API error (%d)", errCode)
+			return nil, &APIError{Code: errCode, Message: msg}
 		}
 
 		return trimmed, nil
@@ -189,6 +223,31 @@ func decryptNodeAttributes(rawKey []byte, rawAttr string) (string, bool) {
 	return unpackAttributes(buf)
 }
 
+func decryptNodeName(folderAESKey []byte, rawKeys, rawAttr string) (string, bool) {
+	if rawKeys == "" {
+		return "", false
+	}
+	for alt := range strings.SplitSeq(rawKeys, "/") {
+		_, encodedKey, hasColon := strings.Cut(alt, ":")
+		if !hasColon {
+			encodedKey = alt
+		} else if idx := strings.LastIndexByte(alt, ':'); idx >= 0 {
+			encodedKey = alt[idx+1:]
+		}
+		nodeKey, err := DecodeBase64(encodedKey)
+		if err != nil || len(nodeKey) > 32 {
+			continue
+		}
+		if err := decryptECB(folderAESKey, nodeKey); err != nil {
+			continue
+		}
+		if name, ok := decryptNodeAttributes(nodeKey, rawAttr); ok {
+			return name, true
+		}
+	}
+	return "", false
+}
+
 func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, error) {
 	parsed, err := ParseURL(rawLink)
 	if err != nil {
@@ -197,13 +256,13 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 
 	rootKey, err := DecodeBase64(parsed.Key)
 	if err != nil {
-		return nil, fmt.Errorf("invalid MEGA key: %w", err)
+		return nil, fmt.Errorf("mega: invalid key: %w", err)
 	}
 
 	if !parsed.Directory {
-		rawResp, err := c.apiRequest(ctx, map[string]any{
-			"a": "g",
-			"p": parsed.DownloadID,
+		rawResp, err := c.apiRequest(ctx, fileRequest{
+			Action: "g",
+			Public: parsed.DownloadID,
 		}, nil)
 		if err != nil {
 			return nil, err
@@ -214,7 +273,7 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 		}
 		name, ok := decryptNodeAttributes(rootKey, fr.AT)
 		if !ok {
-			return nil, errors.New("attributes could not be decrypted with provided key")
+			return nil, errors.New("mega: attributes could not be decrypted with provided key")
 		}
 		return &Node{
 			DownloadID: [2]string{"", parsed.DownloadID},
@@ -224,11 +283,11 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 		}, nil
 	}
 
-	rawResp, err := c.apiRequest(ctx, map[string]any{
-		"a":  "f",
-		"c":  1,
-		"ca": 1,
-		"r":  1,
+	rawResp, err := c.apiRequest(ctx, folderRequest{
+		Action: "f",
+		C:      1,
+		CA:     1,
+		R:      1,
 	}, map[string]string{
 		"n": parsed.DownloadID,
 	})
@@ -241,7 +300,7 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 		return nil, err
 	}
 	if len(fr.F) == 0 {
-		return nil, errors.New("empty folder response from MEGA")
+		return nil, errors.New("mega: empty folder response")
 	}
 
 	var rootFolder *apiNode
@@ -250,9 +309,8 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 		if n.K == "" {
 			continue
 		}
-		for _, part := range strings.Split(n.K, "/") {
-			colon := strings.IndexByte(part, ':')
-			if colon > 0 && part[:colon] == n.H {
+		for part := range strings.SplitSeq(n.K, "/") {
+			if handle, _, ok := strings.Cut(part, ":"); ok && handle == n.H {
 				rootFolder = n
 				break
 			}
@@ -262,17 +320,23 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 		}
 	}
 	if rootFolder == nil {
-		return nil, errors.New("root folder node not found in MEGA response")
+		return nil, errors.New("mega: root folder node not found in response")
 	}
 
 	if len(rootKey) < 16 {
-		return nil, errors.New("invalid folder key length")
+		return nil, errors.New("mega: invalid folder key length")
 	}
 	folderAESKey := rootKey[:16]
+
+	rootName, ok := decryptNodeName(folderAESKey, rootFolder.K, rootFolder.A)
+	if !ok {
+		return nil, errors.New("mega: attributes could not be decrypted with provided key")
+	}
 
 	rootNode := &Node{
 		Handle:     rootFolder.H,
 		DownloadID: [2]string{"", parsed.DownloadID},
+		Name:       rootName,
 		Size:       rootFolder.S,
 		Directory:  true,
 	}
@@ -280,56 +344,19 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 	nodesByHandle := make(map[string]*Node, len(fr.F))
 	nodesByHandle[rootFolder.H] = rootNode
 
-	// Decrypt root folder attributes
-	rootDecrypted := false
-	for _, alt := range strings.Split(rootFolder.K, "/") {
-		parts := strings.Split(alt, ":")
-		nodeKey, err := DecodeBase64(parts[len(parts)-1])
-		if err != nil || len(nodeKey) > 32 {
-			continue
-		}
-		if err := decryptECB(folderAESKey, nodeKey); err != nil {
-			continue
-		}
-		if name, ok := decryptNodeAttributes(nodeKey, rootFolder.A); ok {
-			rootNode.Name = name
-			rootDecrypted = true
-			break
-		}
-	}
-	if !rootDecrypted {
-		return nil, errors.New("attributes could not be decrypted with provided key")
-	}
-
-	// Build child nodes
 	for i := range fr.F {
 		f := &fr.F[i]
 		if f == rootFolder {
 			continue
 		}
-		node := &Node{
+		name, _ := decryptNodeName(folderAESKey, f.K, f.A)
+		nodesByHandle[f.H] = &Node{
 			Handle:     f.H,
 			DownloadID: [2]string{parsed.DownloadID, f.H},
+			Name:       name,
 			Size:       f.S,
 			Directory:  f.T != 0,
 		}
-		if f.K != "" {
-			for _, alt := range strings.Split(f.K, "/") {
-				parts := strings.Split(alt, ":")
-				nodeKey, err := DecodeBase64(parts[len(parts)-1])
-				if err != nil || len(nodeKey) > 32 {
-					continue
-				}
-				if err := decryptECB(folderAESKey, nodeKey); err != nil {
-					continue
-				}
-				if name, ok := decryptNodeAttributes(nodeKey, f.A); ok {
-					node.Name = name
-					break
-				}
-			}
-		}
-		nodesByHandle[f.H] = node
 	}
 
 	// Link parent-child hierarchy
@@ -348,7 +375,7 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 	if parsed.LoadedFile != "" {
 		target, ok := nodesByHandle[parsed.LoadedFile]
 		if !ok {
-			return nil, errors.New("node (file or folder) not found in folder")
+			return nil, errors.New("mega: node (file or folder) not found in folder")
 		}
 		return target, nil
 	}

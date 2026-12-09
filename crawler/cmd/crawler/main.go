@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
+	"flag"
 	"fmt"
-	"log"
+	"io"
+	"log/slog"
+	"math"
 	"os"
 	"os/signal"
 	"syscall"
@@ -17,18 +21,39 @@ import (
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/collections"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/missing"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/sharing"
-	"github.com/Curstantine/dcidxr/crawler/internal/r2"
-	"github.com/Curstantine/dcidxr/crawler/internal/util"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
 )
 
-func isHelpFlag(s string) bool {
+func isHelpToken(s string) bool {
 	return s == "help" || s == "--help" || s == "-h"
 }
 
-func printUsage() {
-	fmt.Fprintln(os.Stderr, `Usage:
+func formatDuration(d time.Duration) string {
+	ms := float64(d.Nanoseconds()) / 1e6
+	units := []struct {
+		name string
+		ms   float64
+	}{
+		{"hr", 3_600_000},
+		{"min", 60_000},
+		{"s", 1_000},
+		{"ms", 1},
+	}
+	for _, u := range units {
+		if ms >= u.ms {
+			val := ms / u.ms
+			if val == math.Trunc(val) {
+				return fmt.Sprintf("%d %s", int64(val), u.name)
+			}
+			return fmt.Sprintf("%.1f %s", val, u.name)
+		}
+	}
+	return fmt.Sprintf("%.2f ms", ms)
+}
+
+func printUsage(w io.Writer) {
+	fmt.Fprintln(w, `Usage:
   crawler [--dir <path>] all
   crawler [--dir <path>] collections all
   crawler [--dir <path>] collections fetch [outputPath] [channelId]
@@ -52,105 +77,123 @@ func printUsage() {
   crawler [--dir <path>] change-log push [inputPath]`)
 }
 
-func runGroupAll(ctx context.Context, baseDir string, group model.ChannelGroup) error {
-	discordConfigured := discord.HasBotToken()
-	r2Configured := r2.HasConfig()
-	dc := discord.NewClient()
+func parseCLIArgs(args []string) (baseDir string, positional []string, showHelp bool, err error) {
+	cleaned := make([]string, 0, len(args))
+	for _, a := range args {
+		if a == "--" {
+			continue
+		}
+		cleaned = append(cleaned, a)
+	}
 
-	return db.WithPool(ctx, nil, func(pool *pgxpool.Pool) error {
-		if discordConfigured {
-			log.Printf("\n=== [%s] %s fetch ===", group, group)
-			if err := dc.FetchChannelMessages(ctx, baseDir, group, "", ""); err != nil {
+	fs := flag.NewFlagSet("crawler", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	dirFlag := fs.String("dir", ".", "working directory for .env.local and dist/")
+
+	if err := fs.Parse(cleaned); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return *dirFlag, nil, true, nil
+		}
+		return "", nil, false, err
+	}
+
+	return *dirFlag, fs.Args(), false, nil
+}
+
+func runGroupAll(ctx context.Context, cfg config.Config, group model.ChannelGroup) error {
+	dc := discord.NewClient(cfg.DiscordBotToken)
+
+	return db.WithPool(ctx, nil, cfg.DatabaseURL, func(pool *pgxpool.Pool) error {
+		if cfg.HasDiscord() {
+			slog.Info("running fetch", "group", group)
+			if err := dc.FetchChannelMessages(ctx, cfg.BaseDir, group, "", ""); err != nil {
 				return err
 			}
 		} else {
-			log.Printf("[%s] Skipping %s Discord fetch (DISCORD_BOT_TOKEN not configured).", group, group)
+			slog.Info("skipping Discord fetch (DISCORD_BOT_TOKEN not configured)", "group", group)
 		}
 
 		switch group {
 		case model.GroupCollections:
-			log.Printf("\n=== [collections] collections transform ===")
-			if err := collections.Transform(ctx, baseDir, "", ""); err != nil {
+			slog.Info("running collections transform")
+			if err := collections.Transform(ctx, cfg, "", ""); err != nil {
 				return err
 			}
-			log.Printf("\n=== [collections] collections crawl ===")
-			if err := collections.Crawl(ctx, baseDir, "", ""); err != nil {
+			slog.Info("running collections crawl")
+			if err := collections.Crawl(ctx, cfg, "", ""); err != nil {
 				return err
 			}
-			log.Printf("\n=== [collections] collections push ===")
-			return collections.Push(ctx, baseDir, "", pool)
+			slog.Info("running collections push")
+			return collections.Push(ctx, cfg, "", pool)
 
 		case model.GroupMissing:
-			log.Printf("\n=== [missing] missing transform ===")
-			if err := missing.Transform(ctx, baseDir, "", ""); err != nil {
+			slog.Info("running missing transform")
+			if err := missing.Transform(ctx, cfg, "", ""); err != nil {
 				return err
 			}
-			log.Printf("\n=== [missing] missing push ===")
-			return missing.Push(ctx, baseDir, "", "", pool)
+			slog.Info("running missing push")
+			return missing.Push(ctx, cfg, "", "", pool)
 
 		case model.GroupMisc, model.GroupOST, model.GroupUpload:
 			ch := model.ShareChannel(group)
-			log.Printf("\n=== [%s] %s transform ===", group, group)
-			if err := sharing.Transform(ctx, baseDir, ch, "", ""); err != nil {
+			slog.Info("running sharing transform", "channel", ch)
+			if err := sharing.Transform(ctx, cfg, ch, "", ""); err != nil {
 				return err
 			}
-			if r2Configured {
-				log.Printf("\n=== [%s] %s download-images ===", group, group)
-				manifestPath, err := sharing.DownloadImages(ctx, baseDir, ch, "", "")
+			if cfg.R2.Configured() {
+				slog.Info("running sharing download-images", "channel", ch)
+				manifestPath, err := sharing.DownloadImages(ctx, cfg, ch, "", "")
 				if err != nil {
 					return err
 				}
-				log.Printf("\n=== [%s] %s upload-images ===", group, group)
-				if err := sharing.UploadImages(ctx, baseDir, ch, "", "", manifestPath); err != nil {
+				slog.Info("running sharing upload-images", "channel", ch)
+				if err := sharing.UploadImages(ctx, cfg, ch, "", "", manifestPath); err != nil {
 					return err
 				}
 			} else {
-				log.Printf("[%s] Skipping %s image download/upload (R2 env vars not configured).", group, group)
+				slog.Info("skipping image download/upload (R2 env vars not configured)", "channel", ch)
 			}
-			log.Printf("\n=== [%s] %s push ===", group, group)
-			return sharing.Push(ctx, baseDir, ch, "", pool)
+			slog.Info("running sharing push", "channel", ch)
+			return sharing.Push(ctx, cfg, ch, "", pool)
 
 		case model.GroupChangeLog:
-			log.Printf("\n=== [change-log] change-log transform ===")
-			if err := changelog.Transform(ctx, baseDir, "", ""); err != nil {
+			slog.Info("running change-log transform")
+			if err := changelog.Transform(ctx, cfg, "", ""); err != nil {
 				return err
 			}
-			log.Printf("\n=== [change-log] change-log push ===")
-			return changelog.Push(ctx, baseDir, "", pool)
+			slog.Info("running change-log push")
+			return changelog.Push(ctx, cfg, "", pool)
 		}
 		return fmt.Errorf("unknown group %q", group)
 	})
 }
 
-func runAllDAG(ctx context.Context, baseDir string) error {
-	discordConfigured := discord.HasBotToken()
-	r2Configured := r2.HasConfig()
-	dc := discord.NewClient()
+func runAllDAG(ctx context.Context, cfg config.Config) error {
+	dc := discord.NewClient(cfg.DiscordBotToken)
 
-	return db.WithPool(ctx, nil, func(pool *pgxpool.Pool) error {
+	return db.WithPool(ctx, nil, cfg.DatabaseURL, func(pool *pgxpool.Pool) error {
 		// Phase 1: Concurrent Fetch + Transform across all 6 channels.
-		log.Println("=== [all] Phase 1: Fetch & Transform (6 channels concurrently) ===")
+		slog.Info("phase 1: fetch and transform (6 channels concurrently)")
 		g1, ctx1 := errgroup.WithContext(ctx)
-		for _, grp := range model.AllGroups {
-			group := grp
+		for _, group := range model.AllGroups() {
 			g1.Go(func() error {
-				if discordConfigured {
-					if err := dc.FetchChannelMessages(ctx1, baseDir, group, "", ""); err != nil {
+				if cfg.HasDiscord() {
+					if err := dc.FetchChannelMessages(ctx1, cfg.BaseDir, group, "", ""); err != nil {
 						return fmt.Errorf("%s fetch: %w", group, err)
 					}
 				} else {
-					log.Printf("[all] Skipping %s Discord fetch (DISCORD_BOT_TOKEN not configured).", group)
+					slog.Info("skipping Discord fetch (DISCORD_BOT_TOKEN not configured)", "group", group)
 				}
 
 				switch group {
 				case model.GroupCollections:
-					return collections.Transform(ctx1, baseDir, "", "")
+					return collections.Transform(ctx1, cfg, "", "")
 				case model.GroupMissing:
-					return missing.Transform(ctx1, baseDir, "", "")
+					return missing.Transform(ctx1, cfg, "", "")
 				case model.GroupMisc, model.GroupOST, model.GroupUpload:
-					return sharing.Transform(ctx1, baseDir, model.ShareChannel(group), "", "")
+					return sharing.Transform(ctx1, cfg, model.ShareChannel(group), "", "")
 				case model.GroupChangeLog:
-					return changelog.Transform(ctx1, baseDir, "", "")
+					return changelog.Transform(ctx1, cfg, "", "")
 				}
 				return nil
 			})
@@ -160,23 +203,22 @@ func runAllDAG(ctx context.Context, baseDir string) error {
 		}
 
 		// Phase 2: Concurrent MEGA crawl + sharing image download/upload pipelines.
-		log.Println("\n=== [all] Phase 2: MEGA Crawl & Sharing Image Pipelines ===")
+		slog.Info("phase 2: MEGA crawl and sharing image pipelines")
 		g2, ctx2 := errgroup.WithContext(ctx)
 		g2.Go(func() error {
-			return collections.Crawl(ctx2, baseDir, "", "")
+			return collections.Crawl(ctx2, cfg, "", "")
 		})
-		for _, ch := range []model.ShareChannel{model.ShareMisc, model.ShareOST, model.ShareUpload} {
-			channel := ch
+		for _, channel := range model.ShareChannels() {
 			g2.Go(func() error {
-				if !r2Configured {
-					log.Printf("[all] Skipping %s image download/upload (R2 env vars not configured).", channel)
+				if !cfg.R2.Configured() {
+					slog.Info("skipping image download/upload (R2 env vars not configured)", "channel", channel)
 					return nil
 				}
-				manifestPath, err := sharing.DownloadImages(ctx2, baseDir, channel, "", "")
+				manifestPath, err := sharing.DownloadImages(ctx2, cfg, channel, "", "")
 				if err != nil {
 					return err
 				}
-				return sharing.UploadImages(ctx2, baseDir, channel, "", "", manifestPath)
+				return sharing.UploadImages(ctx2, cfg, channel, "", "", manifestPath)
 			})
 		}
 		if err := g2.Wait(); err != nil {
@@ -184,70 +226,66 @@ func runAllDAG(ctx context.Context, baseDir string) error {
 		}
 
 		// Phase 3: Push collections first (so circle_id lookup is fresh), then all downstream tables concurrently.
-		log.Println("\n=== [all] Phase 3: Database Sync ===")
-		if err := collections.Push(ctx, baseDir, "", pool); err != nil {
+		slog.Info("phase 3: database sync")
+		if err := collections.Push(ctx, cfg, "", pool); err != nil {
 			return err
 		}
 
 		g3, ctx3 := errgroup.WithContext(ctx)
-		g3.Go(func() error { return missing.Push(ctx3, baseDir, "", "", pool) })
-		g3.Go(func() error { return sharing.Push(ctx3, baseDir, model.ShareMisc, "", pool) })
-		g3.Go(func() error { return sharing.Push(ctx3, baseDir, model.ShareOST, "", pool) })
-		g3.Go(func() error { return sharing.Push(ctx3, baseDir, model.ShareUpload, "", pool) })
-		g3.Go(func() error { return changelog.Push(ctx3, baseDir, "", pool) })
+		g3.Go(func() error { return missing.Push(ctx3, cfg, "", "", pool) })
+		for _, ch := range model.ShareChannels() {
+			g3.Go(func() error { return sharing.Push(ctx3, cfg, ch, "", pool) })
+		}
+		g3.Go(func() error { return changelog.Push(ctx3, cfg, "", pool) })
 		return g3.Wait()
 	})
 }
 
 func run(ctx context.Context, args []string) error {
-	baseDir := "."
-	var filtered []string
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--" {
-			continue
-		}
-		if args[i] == "--dir" && i+1 < len(args) {
-			baseDir = args[i+1]
-			i++
-			continue
-		}
-		filtered = append(filtered, args[i])
+	baseDir, positional, showHelp, err := parseCLIArgs(args)
+	if err != nil {
+		printUsage(os.Stderr)
+		return err
+	}
+	if showHelp {
+		printUsage(os.Stderr)
+		return nil
 	}
 
-	config.LoadEnv(baseDir)
+	cfg := config.Load(baseDir)
 
 	var subcommand, action, inputArg, outputArg string
-	if len(filtered) > 0 {
-		subcommand = filtered[0]
+	if len(positional) > 0 {
+		subcommand = positional[0]
 	}
-	if len(filtered) > 1 {
-		action = filtered[1]
+	if len(positional) > 1 {
+		action = positional[1]
 	}
-	if len(filtered) > 2 {
-		inputArg = filtered[2]
+	if len(positional) > 2 {
+		inputArg = positional[2]
 	}
-	if len(filtered) > 3 {
-		outputArg = filtered[3]
+	if len(positional) > 3 {
+		outputArg = positional[3]
 	}
 
-	if subcommand == "" || isHelpFlag(subcommand) {
-		printUsage()
+	if subcommand == "" || isHelpToken(subcommand) {
+		printUsage(os.Stderr)
 		if subcommand == "" {
-			return fmt.Errorf("missing subcommand")
+			return errors.New("missing subcommand")
 		}
 		return nil
 	}
 
 	if subcommand == "all" {
-		if isHelpFlag(action) {
-			printUsage()
+		if isHelpToken(action) {
+			printUsage(os.Stderr)
 			return nil
 		}
-		return runAllDAG(ctx, baseDir)
+		return runAllDAG(ctx, cfg)
 	}
 
-	if isHelpFlag(action) {
-		printUsage()
+	if isHelpToken(action) {
+		printUsage(os.Stderr)
 		return nil
 	}
 
@@ -256,69 +294,69 @@ func run(ctx context.Context, args []string) error {
 	case model.GroupCollections:
 		switch action {
 		case "all":
-			return runGroupAll(ctx, baseDir, group)
+			return runGroupAll(ctx, cfg, group)
 		case "fetch":
-			return discord.NewClient().FetchChannelMessages(ctx, baseDir, group, inputArg, outputArg)
+			return discord.NewClient(cfg.DiscordBotToken).FetchChannelMessages(ctx, cfg.BaseDir, group, inputArg, outputArg)
 		case "transform":
-			return collections.Transform(ctx, baseDir, inputArg, outputArg)
+			return collections.Transform(ctx, cfg, inputArg, outputArg)
 		case "crawl":
-			return collections.Crawl(ctx, baseDir, inputArg, outputArg)
+			return collections.Crawl(ctx, cfg, inputArg, outputArg)
 		case "push":
-			return collections.Push(ctx, baseDir, inputArg, nil)
+			return collections.Push(ctx, cfg, inputArg, nil)
 		}
 	case model.GroupMissing:
 		switch action {
 		case "all":
-			return runGroupAll(ctx, baseDir, group)
+			return runGroupAll(ctx, cfg, group)
 		case "fetch":
-			return discord.NewClient().FetchChannelMessages(ctx, baseDir, group, inputArg, outputArg)
+			return discord.NewClient(cfg.DiscordBotToken).FetchChannelMessages(ctx, cfg.BaseDir, group, inputArg, outputArg)
 		case "transform":
-			return missing.Transform(ctx, baseDir, inputArg, outputArg)
+			return missing.Transform(ctx, cfg, inputArg, outputArg)
 		case "push":
-			return missing.Push(ctx, baseDir, inputArg, outputArg, nil)
+			return missing.Push(ctx, cfg, inputArg, outputArg, nil)
 		}
 	case model.GroupMisc, model.GroupOST, model.GroupUpload:
 		ch := model.ShareChannel(group)
 		switch action {
 		case "all":
-			return runGroupAll(ctx, baseDir, group)
+			return runGroupAll(ctx, cfg, group)
 		case "fetch":
-			return discord.NewClient().FetchChannelMessages(ctx, baseDir, group, inputArg, outputArg)
+			return discord.NewClient(cfg.DiscordBotToken).FetchChannelMessages(ctx, cfg.BaseDir, group, inputArg, outputArg)
 		case "transform":
-			return sharing.Transform(ctx, baseDir, ch, inputArg, outputArg)
+			return sharing.Transform(ctx, cfg, ch, inputArg, outputArg)
 		case "download-images":
-			_, err := sharing.DownloadImages(ctx, baseDir, ch, inputArg, outputArg)
+			_, err := sharing.DownloadImages(ctx, cfg, ch, inputArg, outputArg)
 			return err
 		case "upload-images":
-			return sharing.UploadImages(ctx, baseDir, ch, inputArg, outputArg, "")
+			return sharing.UploadImages(ctx, cfg, ch, inputArg, outputArg, "")
 		case "images":
-			manifestPath, err := sharing.DownloadImages(ctx, baseDir, ch, inputArg, "")
+			manifestPath, err := sharing.DownloadImages(ctx, cfg, ch, inputArg, "")
 			if err != nil {
 				return err
 			}
-			return sharing.UploadImages(ctx, baseDir, ch, inputArg, outputArg, manifestPath)
+			return sharing.UploadImages(ctx, cfg, ch, inputArg, outputArg, manifestPath)
 		case "push":
-			return sharing.Push(ctx, baseDir, ch, inputArg, nil)
+			return sharing.Push(ctx, cfg, ch, inputArg, nil)
 		}
 	case model.GroupChangeLog:
 		switch action {
 		case "all":
-			return runGroupAll(ctx, baseDir, group)
+			return runGroupAll(ctx, cfg, group)
 		case "fetch":
-			return discord.NewClient().FetchChannelMessages(ctx, baseDir, group, inputArg, outputArg)
+			return discord.NewClient(cfg.DiscordBotToken).FetchChannelMessages(ctx, cfg.BaseDir, group, inputArg, outputArg)
 		case "transform":
-			return changelog.Transform(ctx, baseDir, inputArg, outputArg)
+			return changelog.Transform(ctx, cfg, inputArg, outputArg)
 		case "push":
-			return changelog.Push(ctx, baseDir, inputArg, nil)
+			return changelog.Push(ctx, cfg, inputArg, nil)
 		}
 	}
 
-	printUsage()
+	printUsage(os.Stderr)
 	return fmt.Errorf("unknown command: %s %s", subcommand, action)
 }
 
 func main() {
-	log.SetFlags(0)
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	start := time.Now()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -329,5 +367,5 @@ func main() {
 		os.Exit(1)
 	}
 
-	log.Printf("Command completed in %s", util.FormatDuration(time.Since(start)))
+	slog.Info("command completed", "duration", formatDuration(time.Since(start)))
 }

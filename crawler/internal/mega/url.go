@@ -17,31 +17,28 @@ type ParsedURL struct {
 func ParseURL(rawURL string) (ParsedURL, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
-		return ParsedURL{}, fmt.Errorf("invalid MEGA URL: %w", err)
+		return ParsedURL{}, fmt.Errorf("mega: invalid URL: %w", err)
 	}
-	host := strings.ToLower(u.Hostname())
-	if host != "mega.nz" && host != "mega.co.nz" && host != "www.mega.nz" && host != "www.mega.co.nz" {
-		return ParsedURL{}, fmt.Errorf("invalid URL: wrong hostname %q", u.Hostname())
+	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	switch host {
+	case "mega.nz", "mega.co.nz":
+	default:
+		return ParsedURL{}, fmt.Errorf("mega: invalid URL hostname %q", u.Hostname())
 	}
 	if u.Fragment == "" {
-		return ParsedURL{}, fmt.Errorf("invalid URL: no hash")
+		return ParsedURL{}, fmt.Errorf("mega: invalid URL: no hash")
 	}
 
 	if strings.Contains(u.Path, "/file/") || strings.Contains(u.Path, "/folder/") {
 		isDir := strings.Contains(u.Path, "/folder/")
 		idx := strings.LastIndex(u.Path, "/")
 		if idx < 0 || idx+1 >= len(u.Path) {
-			return ParsedURL{}, fmt.Errorf("invalid URL: missing handle")
+			return ParsedURL{}, fmt.Errorf("mega: invalid URL: missing handle")
 		}
 		handle := u.Path[idx+1:]
-		parts := strings.SplitN(u.Fragment, "/file/", 2)
-		key := parts[0]
-		var loadedFile string
-		if len(parts) > 1 {
-			loadedFile = parts[1]
-		}
+		key, loadedFile, _ := strings.Cut(u.Fragment, "/file/")
 		if handle == "" || key == "" {
-			return ParsedURL{}, fmt.Errorf("invalid URL: too few arguments")
+			return ParsedURL{}, fmt.Errorf("mega: invalid URL: too few arguments")
 		}
 		return ParsedURL{
 			DownloadID: handle,
@@ -54,15 +51,15 @@ func ParseURL(rawURL string) (ParsedURL, error) {
 	// Legacy format: #!<id>!<key> or #F!<id>!<key>[!<loadedFile>]
 	split := strings.Split(u.Fragment, "!")
 	if len(split) < 3 {
-		return ParsedURL{}, fmt.Errorf("invalid URL: too few arguments")
+		return ParsedURL{}, fmt.Errorf("mega: invalid URL: too few arguments")
 	}
 	prefix := split[0]
 	if prefix != "" && prefix != "F" {
-		return ParsedURL{}, fmt.Errorf("invalid URL: format not recognized")
+		return ParsedURL{}, fmt.Errorf("mega: invalid URL: format not recognized")
 	}
 	isDir := prefix == "F"
 	if (!isDir && len(split) >= 4) || (isDir && len(split) >= 5) {
-		return ParsedURL{}, fmt.Errorf("invalid URL: too many arguments")
+		return ParsedURL{}, fmt.Errorf("mega: invalid URL: too many arguments")
 	}
 	var loadedFile string
 	if isDir && len(split) == 4 {

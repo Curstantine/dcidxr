@@ -1,21 +1,23 @@
 package sharing
 
 import (
+	"cmp"
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/url"
 	"path"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
 	"github.com/Curstantine/dcidxr/crawler/internal/discord"
+	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
-	"github.com/Curstantine/dcidxr/crawler/internal/util"
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 	"github.com/dlclark/regexp2"
 )
 
@@ -67,7 +69,6 @@ var (
 	sentencePunctSpaceRe = regexp.MustCompile(`[.!?]\s`)
 	multiSpaceRe         = regexp.MustCompile(`[\s\p{Zs}]+`)
 	multiSpace2Re        = regexp.MustCompile(`[\s\p{Zs}]{2,}`)
-	lineSplitRe          = regexp.MustCompile(`\r?\n`)
 	httpProtocolRe       = regexp.MustCompile(`(?i)https?://`)
 	httpOnlyLabelRe      = regexp.MustCompile(`(?i)^https?$`)
 	linkKeywordRe        = regexp.MustCompile(`(?i)^link$`)
@@ -153,8 +154,15 @@ var infoLabelMap = map[string]string{
 	"info/buy":         "Info / Buy",
 }
 
+type sectionKind uint8
+
+const (
+	sectionDownload sectionKind = iota + 1
+	sectionInfo
+)
+
 type pendingSection struct {
-	kind  string // "dl" or "info"
+	kind  sectionKind
 	label *string
 }
 
@@ -227,54 +235,42 @@ func normalizeDownloadLabel(rawLabel string) *string {
 	cleaned := strings.TrimSpace(multiSpaceRe.ReplaceAllString(rawLabel, " "))
 	if pm := parenAnyRe.FindStringSubmatch(cleaned); len(pm) > 1 {
 		inner := strings.TrimSpace(pm[1])
-		low := strings.ToLower(inner)
-		if low == "backup" || low == "backup link" {
-			s := "Backup"
-			return &s
+		switch strings.ToLower(inner) {
+		case "backup", "backup link":
+			return new("Backup")
+		case "flac":
+			return new("FLAC")
+		case "mp3":
+			return new("MP3")
+		default:
+			return new(inner)
 		}
-		if low == "flac" {
-			s := "FLAC"
-			return &s
-		}
-		if low == "mp3" {
-			s := "MP3"
-			return &s
-		}
-		return &inner
 	}
 	switch {
 	case dlMirrorRe.MatchString(cleaned):
-		s := "Mirror"
-		return &s
+		return new("Mirror")
 	case dlBackupRe.MatchString(cleaned):
-		s := "Backup"
-		return &s
+		return new("Backup")
 	case dlReuploadRe.MatchString(cleaned):
-		s := "Re-upload"
-		return &s
+		return new("Re-upload")
 	case dlMegaRe.MatchString(cleaned):
-		s := "MEGA"
-		return &s
+		return new("MEGA")
 	case dlGdriveRe.MatchString(cleaned):
-		s := "Google Drive"
-		return &s
+		return new("Google Drive")
 	case dlPixeldrainRe.MatchString(cleaned):
-		s := "Pixeldrain"
-		return &s
+		return new("Pixeldrain")
 	case dlMediafireRe.MatchString(cleaned):
-		s := "MediaFire"
-		return &s
+		return new("MediaFire")
 	case dlGofileRe.MatchString(cleaned):
-		s := "GoFile"
-		return &s
+		return new("GoFile")
+	default:
+		return nil
 	}
-	return nil
 }
 
 func normalizeInfoLabel(rawLabel string) string {
 	cleaned := strings.TrimSpace(multiSpaceRe.ReplaceAllString(rawLabel, " "))
-	low := strings.ToLower(cleaned)
-	if mapped, ok := infoLabelMap[low]; ok {
+	if mapped, ok := infoLabelMap[strings.ToLower(cleaned)]; ok {
 		return mapped
 	}
 	if pm := buyParenRe.FindStringSubmatch(cleaned); len(pm) > 1 {
@@ -283,10 +279,10 @@ func normalizeInfoLabel(rawLabel string) string {
 	return cleaned
 }
 
-func stripURLsFromLine(line string, rawMatches []string) string {
+func stripURLsFromLine(line string, urls []discord.ExtractedURL) string {
 	res := line
-	for _, raw := range rawMatches {
-		res = strings.Replace(res, raw, " ", 1)
+	for _, u := range urls {
+		res = strings.Replace(res, u.RawMatch, " ", 1)
 	}
 	return strings.TrimSpace(multiSpaceRe.ReplaceAllString(res, " "))
 }
@@ -298,14 +294,13 @@ func resolveAuthorName(author *model.DiscordAuthor) *string {
 	name := strings.TrimSpace(author.Name)
 	nick := strings.TrimSpace(author.Nickname)
 	if author.IsBot || name == "Anonahira" {
-		s := "Anonymous"
-		return &s
+		return new("Anonymous")
 	}
 	if nick != "" {
-		return &nick
+		return new(nick)
 	}
 	if name != "" {
-		return &name
+		return new(name)
 	}
 	return nil
 }
@@ -351,17 +346,16 @@ func parseHeadlineMetadata(
 
 	if loc := catalogRe.FindStringSubmatchIndex(working); loc != nil {
 		if c := strings.TrimSpace(working[loc[2]:loc[3]]); c != "" {
-			catalog = &c
+			catalog = new(c)
 		}
 		working = sliceOutLoc(working, loc)
 	}
 
 	bLocs := bracketAllRe.FindAllStringSubmatchIndex(working, -1)
-	for i := len(bLocs) - 1; i >= 0; i-- {
-		loc := bLocs[i]
+	for _, loc := range slices.Backward(bLocs) {
 		candidate := strings.TrimSpace(working[loc[2]:loc[3]])
 		if audioFormatKeywordRe.MatchString(candidate) {
-			format = &candidate
+			format = new(candidate)
 			working = sliceOutLoc(working, loc)
 			break
 		}
@@ -369,11 +363,10 @@ func parseHeadlineMetadata(
 
 	if format == nil {
 		pLocs := parenAllRe.FindAllStringSubmatchIndex(working, -1)
-		for i := len(pLocs) - 1; i >= 0; i-- {
-			loc := pLocs[i]
+		for _, loc := range slices.Backward(pLocs) {
 			candidate := strings.TrimSpace(working[loc[2]:loc[3]])
 			if audioFormatKeywordRe.MatchString(candidate) {
-				format = &candidate
+				format = new(candidate)
 				working = sliceOutLoc(working, loc)
 				break
 			}
@@ -386,17 +379,17 @@ func parseHeadlineMetadata(
 
 	if dm := doubleBracketRe.FindStringSubmatch(working); len(dm) > 3 {
 		if s := strings.TrimSpace(dm[1]); s != "" {
-			event = &s
+			event = new(s)
 		}
 		if s := strings.TrimSpace(dm[2]); s != "" {
-			artist = &s
+			artist = new(s)
 		}
 		if s := strings.TrimSpace(dm[3]); s != "" {
-			album = &s
+			album = new(s)
 		}
 	} else if sm := singleBracketRe.FindStringSubmatch(working); len(sm) > 2 {
 		if s := strings.TrimSpace(sm[1]); s != "" {
-			event = &s
+			event = new(s)
 		}
 		working = strings.TrimSpace(sm[2])
 	}
@@ -404,14 +397,13 @@ func parseHeadlineMetadata(
 	if artist == nil {
 		if dm := dashSplitRe.FindStringSubmatch(working); len(dm) > 2 {
 			if s := strings.TrimSpace(dm[1]); s != "" {
-				artist = &s
+				artist = new(s)
 			}
 			if s := strings.TrimSpace(dm[2]); s != "" {
-				album = &s
+				album = new(s)
 			}
 		} else if working != "" {
-			w := working
-			album = &w
+			album = new(working)
 		}
 	}
 
@@ -426,49 +418,13 @@ func parseHeadlineMetadata(
 	return
 }
 
-func addDownloadLink(links *[]model.SharedDownloadLinkEntry, seen map[string]struct{}, rawURL string, label *string) {
-	if _, ok := seen[rawURL]; ok {
-		return
-	}
-	seen[rawURL] = struct{}{}
-	var normLabel *string
-	if label != nil && *label != "" {
-		l := *label
-		normLabel = &l
-	}
-	*links = append(*links, model.SharedDownloadLinkEntry{
-		Label: normLabel,
-		URL:   rawURL,
-		Host:  discord.GetHostname(rawURL),
-	})
-}
-
-func addInfoLink(links *[]model.SharedInfoLinkEntry, seen map[string]struct{}, rawURL string, label string) {
-	if _, ok := seen[rawURL]; ok {
-		return
-	}
-	seen[rawURL] = struct{}{}
-	lbl := label
-	if lbl == "" {
-		lbl = discord.GetHostname(rawURL)
-		if lbl == "" {
-			lbl = "Link"
-		}
-	}
-	*links = append(*links, model.SharedInfoLinkEntry{
-		Label: lbl,
-		URL:   rawURL,
-	})
-}
-
 func isImageAttachment(fileName, rawURL string) bool {
 	if ext := strings.ToLower(path.Ext(fileName)); ext != "" {
 		_, ok := imageExtensions[ext]
 		return ok
 	}
 	if u, err := url.Parse(rawURL); err == nil {
-		ext := strings.ToLower(path.Ext(u.Path))
-		_, ok := imageExtensions[ext]
+		_, ok := imageExtensions[strings.ToLower(path.Ext(u.Path))]
 		return ok
 	}
 	return false
@@ -504,27 +460,6 @@ func extractImageAttachments(attachments []model.DiscordAttachment) []model.Shar
 	return res
 }
 
-func parseTimestampValid(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05.999999999-07:00"} {
-		if _, err := time.Parse(layout, s); err == nil {
-			return true
-		}
-	}
-	return false
-}
-
-func firstNonNil(ptrs ...*string) *string {
-	for _, p := range ptrs {
-		if p != nil {
-			return p
-		}
-	}
-	return nil
-}
-
 type parsedMessageCandidate struct {
 	messageID     string
 	postedAt      string
@@ -542,20 +477,243 @@ type parsedMessageCandidate struct {
 	notes         *string
 }
 
+type sharingMessageParser struct {
+	downloadLinks []model.SharedDownloadLinkEntry
+	infoLinks     []model.SharedInfoLinkEntry
+	seenDL        map[string]struct{}
+	seenInfo      map[string]struct{}
+	textLines     []string
+	genre         *string
+	legacyName    *string
+	legacyArtist  *string
+	legacyFormat  *string
+	pending       *pendingSection
+}
+
+func newSharingMessageParser() *sharingMessageParser {
+	return &sharingMessageParser{
+		downloadLinks: []model.SharedDownloadLinkEntry{},
+		infoLinks:     []model.SharedInfoLinkEntry{},
+		seenDL:        make(map[string]struct{}),
+		seenInfo:      make(map[string]struct{}),
+	}
+}
+
+func (p *sharingMessageParser) addDownloadLink(rawURL string, label *string) {
+	if _, ok := p.seenDL[rawURL]; ok {
+		return
+	}
+	p.seenDL[rawURL] = struct{}{}
+	var normLabel *string
+	if label != nil && *label != "" {
+		normLabel = new(*label)
+	}
+	p.downloadLinks = append(p.downloadLinks, model.SharedDownloadLinkEntry{
+		Label: normLabel,
+		URL:   rawURL,
+		Host:  discord.Hostname(rawURL),
+	})
+}
+
+func (p *sharingMessageParser) addInfoLink(rawURL, label string) {
+	if _, ok := p.seenInfo[rawURL]; ok {
+		return
+	}
+	p.seenInfo[rawURL] = struct{}{}
+	lbl := cmp.Or(label, discord.Hostname(rawURL), "Link")
+	p.infoLinks = append(p.infoLinks, model.SharedInfoLinkEntry{
+		Label: lbl,
+		URL:   rawURL,
+	})
+}
+
+func (p *sharingMessageParser) parseLabeledLine(line string) bool {
+	labelLine := stripLabelFormatting(line)
+	var labelCandidate, valueCandidate string
+	hasColonOrSpace := false
+
+	if m, err := colonLabelRe2.FindStringMatch(labelLine); err == nil && m != nil {
+		labelCandidate = strings.TrimSpace(m.GroupByNumber(1).String())
+		valueCandidate = strings.TrimSpace(m.GroupByNumber(2).String())
+		hasColonOrSpace = true
+	} else if m, err := spaceLabelRe2.FindStringMatch(labelLine); err == nil && m != nil {
+		labelCandidate = strings.TrimSpace(m.GroupByNumber(1).String())
+		valueCandidate = strings.TrimSpace(m.GroupByNumber(2).String())
+		hasColonOrSpace = true
+	} else if !httpProtocolRe.MatchString(labelLine) {
+		labelCandidate = labelLine
+		hasColonOrSpace = true
+	}
+
+	if !hasColonOrSpace || labelCandidate == "" || httpOnlyLabelRe.MatchString(labelCandidate) {
+		return false
+	}
+
+	isDL := downloadLabelRe.MatchString(labelCandidate)
+	isInfo := !isDL && infoLabelRe.MatchString(labelCandidate)
+	if !isDL && !isInfo {
+		return false
+	}
+
+	urls := discord.ExtractURLsWithContext(valueCandidate)
+	var dlLabel *string
+	if isDL {
+		dlLabel = normalizeDownloadLabel(labelCandidate)
+	}
+	infoLabel := "Info"
+	if isInfo {
+		infoLabel = normalizeInfoLabel(labelCandidate)
+	}
+
+	if len(urls) == 0 {
+		if isDL {
+			p.pending = &pendingSection{kind: sectionDownload, label: dlLabel}
+		} else {
+			p.pending = &pendingSection{kind: sectionInfo, label: new(infoLabel)}
+		}
+		return true
+	}
+
+	p.pending = nil
+	remainder := stripURLsFromLine(valueCandidate, urls)
+	var trailingLabel *string
+	if pm := parenOnlyRe.FindStringSubmatch(remainder); len(pm) > 1 {
+		trailingLabel = new(strings.TrimSpace(pm[1]))
+	}
+
+	for _, ext := range urls {
+		if isDL {
+			if linkKeywordRe.MatchString(labelCandidate) && discord.IsInfoOnlyHost(ext.URL) {
+				lbl := cmp.Or(discord.Hostname(ext.URL), "Link")
+				if ext.Label != nil {
+					lbl = *ext.Label
+				}
+				p.addInfoLink(ext.URL, lbl)
+			} else {
+				p.addDownloadLink(ext.URL, cmp.Or(ext.Label, trailingLabel, dlLabel))
+			}
+		} else {
+			lbl := infoLabel
+			if ext.Label != nil {
+				lbl = *ext.Label
+			} else if trailingLabel != nil {
+				lbl = *trailingLabel
+			}
+			p.addInfoLink(ext.URL, lbl)
+		}
+	}
+	return true
+}
+
+func (p *sharingMessageParser) parseURLLine(line string) bool {
+	urls := discord.ExtractURLsWithContext(line)
+	if len(urls) == 0 {
+		return false
+	}
+
+	remainder := stripURLsFromLine(line, urls)
+	var shortLabel *string
+	if pm := parenOnlyRe.FindStringSubmatch(remainder); len(pm) > 1 {
+		shortLabel = new(strings.TrimSpace(pm[1]))
+	}
+
+	if p.pending != nil && (remainder == "" || shortLabel != nil) {
+		for _, ext := range urls {
+			if p.pending.kind == sectionDownload {
+				p.addDownloadLink(ext.URL, cmp.Or(ext.Label, shortLabel, p.pending.label))
+			} else {
+				lbl := "Link"
+				if ext.Label != nil {
+					lbl = *ext.Label
+				} else if shortLabel != nil {
+					lbl = *shortLabel
+				} else if p.pending.label != nil {
+					lbl = *p.pending.label
+				}
+				p.addInfoLink(ext.URL, lbl)
+			}
+		}
+		return true
+	}
+
+	p.pending = nil
+	for _, ext := range urls {
+		parts := discord.ParseURLParts(ext.URL)
+		if parts.IsDownloadHost() {
+			p.addDownloadLink(ext.URL, cmp.Or(ext.Label, shortLabel))
+		} else {
+			lbl := cmp.Or(parts.Hostname, "Link")
+			if ext.Label != nil {
+				lbl = *ext.Label
+			}
+			p.addInfoLink(ext.URL, lbl)
+		}
+	}
+
+	if remainder != "" && shortLabel == nil && !isLinkLabelRemainder(remainder) {
+		if cr := stripTrailingLinkLabels(remainder); cr != "" {
+			p.textLines = append(p.textLines, cr)
+		}
+	}
+	return true
+}
+
+func (p *sharingMessageParser) parseLine(rawLine string) {
+	line := strings.TrimSpace(discord.StripInvisible(rawLine))
+	if line == "" {
+		p.pending = nil
+		return
+	}
+	if discord.IsClearedSlot(line) {
+		return
+	}
+
+	if gm := genreLabelRe.FindStringSubmatch(line); len(gm) > 1 {
+		p.pending = nil
+		urls := discord.ExtractURLsWithContext(gm[1])
+		if cg := stripURLsFromLine(gm[1], urls); cg != "" {
+			p.genre = new(cg)
+		}
+		return
+	}
+
+	if lm := legacyFieldRe.FindStringSubmatch(line); len(lm) > 2 && !httpProtocolRe.MatchString(lm[2]) {
+		p.pending = nil
+		if val := strings.TrimSpace(lm[2]); val != "" {
+			switch strings.ToLower(lm[1]) {
+			case "name":
+				p.legacyName = new(val)
+			case "artist":
+				p.legacyArtist = new(val)
+			case "format":
+				p.legacyFormat = new(val)
+			}
+		}
+		return
+	}
+
+	if p.parseLabeledLine(line) || p.parseURLLine(line) {
+		return
+	}
+
+	p.pending = nil
+	p.textLines = append(p.textLines, line)
+}
+
 func parseSingleSharingMessage(msg model.DiscordMessage) *parsedMessageCandidate {
 	if msg.IsPinned {
 		return nil
 	}
-	msgType := msg.Type
-	if msgType == "" {
-		msgType = "Default"
-	}
+	msgType := cmp.Or(msg.Type, "Default")
 	if msgType != "Default" && msgType != "Reply" {
 		return nil
 	}
 	messageID := strings.TrimSpace(msg.ID)
 	postedAt := strings.TrimSpace(msg.Timestamp)
-	if messageID == "" || !parseTimestampValid(postedAt) {
+	if messageID == "" {
+		return nil
+	}
+	if _, ok := discord.ParseTimestamp(postedAt); !ok {
 		return nil
 	}
 
@@ -564,203 +722,12 @@ func parseSingleSharingMessage(msg model.DiscordMessage) *parsedMessageCandidate
 		return nil
 	}
 
-	downloadLinks := []model.SharedDownloadLinkEntry{}
-	infoLinks := []model.SharedInfoLinkEntry{}
-	seenDL := make(map[string]struct{})
-	seenInfo := make(map[string]struct{})
-	var textLines []string
-
-	var genre *string
-	var legacyName *string
-	var legacyArtist *string
-	var legacyFormat *string
-	var pending *pendingSection
-
-	for _, rawLine := range lineSplitRe.Split(cleanedContent, -1) {
-		line := strings.TrimSpace(discord.StripInvisible(rawLine))
-		if line == "" {
-			pending = nil
-			continue
-		}
-		if discord.IsClearedSlot(line) {
-			continue
-		}
-
-		if gm := genreLabelRe.FindStringSubmatch(line); len(gm) > 1 {
-			pending = nil
-			urls := discord.ExtractURLsWithContext(gm[1])
-			raws := make([]string, len(urls))
-			for i, u := range urls {
-				raws[i] = u.RawMatch
-			}
-			if cg := stripURLsFromLine(gm[1], raws); cg != "" {
-				genre = &cg
-			}
-			continue
-		}
-
-		if lm := legacyFieldRe.FindStringSubmatch(line); len(lm) > 2 && !httpProtocolRe.MatchString(lm[2]) {
-			pending = nil
-			field := strings.ToLower(lm[1])
-			val := strings.TrimSpace(lm[2])
-			if val != "" {
-				switch field {
-				case "name":
-					legacyName = &val
-				case "artist":
-					legacyArtist = &val
-				case "format":
-					legacyFormat = &val
-				}
-			}
-			continue
-		}
-
-		labelLine := stripLabelFormatting(line)
-		var labelCandidate, valueCandidate string
-		hasColonOrSpace := false
-
-		if m, err := colonLabelRe2.FindStringMatch(labelLine); err == nil && m != nil {
-			labelCandidate = strings.TrimSpace(m.GroupByNumber(1).String())
-			valueCandidate = strings.TrimSpace(m.GroupByNumber(2).String())
-			hasColonOrSpace = true
-		} else if m, err := spaceLabelRe2.FindStringMatch(labelLine); err == nil && m != nil {
-			labelCandidate = strings.TrimSpace(m.GroupByNumber(1).String())
-			valueCandidate = strings.TrimSpace(m.GroupByNumber(2).String())
-			hasColonOrSpace = true
-		} else if !httpProtocolRe.MatchString(labelLine) {
-			labelCandidate = labelLine
-			hasColonOrSpace = true
-		}
-
-		if hasColonOrSpace && labelCandidate != "" && !httpOnlyLabelRe.MatchString(labelCandidate) {
-			isDL := downloadLabelRe.MatchString(labelCandidate)
-			isInfo := !isDL && infoLabelRe.MatchString(labelCandidate)
-
-			if isDL || isInfo {
-				urls := discord.ExtractURLsWithContext(valueCandidate)
-				var dlLabel *string
-				if isDL {
-					dlLabel = normalizeDownloadLabel(labelCandidate)
-				}
-				infoLabel := "Info"
-				if isInfo {
-					infoLabel = normalizeInfoLabel(labelCandidate)
-				}
-
-				if len(urls) == 0 {
-					lbl := &infoLabel
-					kind := "info"
-					if isDL {
-						kind = "dl"
-						lbl = dlLabel
-					}
-					pending = &pendingSection{kind: kind, label: lbl}
-					continue
-				}
-
-				pending = nil
-				raws := make([]string, len(urls))
-				for i, u := range urls {
-					raws[i] = u.RawMatch
-				}
-				remainder := stripURLsFromLine(valueCandidate, raws)
-				var trailingLabel *string
-				if pm := parenOnlyRe.FindStringSubmatch(remainder); len(pm) > 1 {
-					tl := strings.TrimSpace(pm[1])
-					trailingLabel = &tl
-				}
-
-				for _, ext := range urls {
-					if isDL {
-						if linkKeywordRe.MatchString(labelCandidate) && discord.IsInfoOnlyHost(ext.URL) {
-							lbl := discord.GetHostname(ext.URL)
-							if lbl == "" {
-								lbl = "Link"
-							}
-							if ext.Label != nil {
-								lbl = *ext.Label
-							}
-							addInfoLink(&infoLinks, seenInfo, ext.URL, lbl)
-						} else {
-							addDownloadLink(&downloadLinks, seenDL, ext.URL, firstNonNil(ext.Label, trailingLabel, dlLabel))
-						}
-					} else {
-						lbl := infoLabel
-						if ext.Label != nil {
-							lbl = *ext.Label
-						} else if trailingLabel != nil {
-							lbl = *trailingLabel
-						}
-						addInfoLink(&infoLinks, seenInfo, ext.URL, lbl)
-					}
-				}
-				continue
-			}
-		}
-
-		urls := discord.ExtractURLsWithContext(line)
-		if len(urls) > 0 {
-			raws := make([]string, len(urls))
-			for i, u := range urls {
-				raws[i] = u.RawMatch
-			}
-			remainder := stripURLsFromLine(line, raws)
-			var shortLabel *string
-			if pm := parenOnlyRe.FindStringSubmatch(remainder); len(pm) > 1 {
-				sl := strings.TrimSpace(pm[1])
-				shortLabel = &sl
-			}
-
-			if pending != nil && (remainder == "" || shortLabel != nil) {
-				for _, ext := range urls {
-					if pending.kind == "dl" {
-						addDownloadLink(&downloadLinks, seenDL, ext.URL, firstNonNil(ext.Label, shortLabel, pending.label))
-					} else {
-						lbl := "Link"
-						if ext.Label != nil {
-							lbl = *ext.Label
-						} else if shortLabel != nil {
-							lbl = *shortLabel
-						} else if pending.label != nil {
-							lbl = *pending.label
-						}
-						addInfoLink(&infoLinks, seenInfo, ext.URL, lbl)
-					}
-				}
-				continue
-			}
-
-			pending = nil
-			for _, ext := range urls {
-				parts := discord.ParseURLParts(ext.URL)
-				if discord.IsDownloadHost(ext.URL, parts) {
-					addDownloadLink(&downloadLinks, seenDL, ext.URL, firstNonNil(ext.Label, shortLabel))
-				} else {
-					lbl := parts.Hostname
-					if lbl == "" {
-						lbl = "Link"
-					}
-					if ext.Label != nil {
-						lbl = *ext.Label
-					}
-					addInfoLink(&infoLinks, seenInfo, ext.URL, lbl)
-				}
-			}
-
-			if remainder != "" && shortLabel == nil && !isLinkLabelRemainder(remainder) {
-				if cr := stripTrailingLinkLabels(remainder); cr != "" {
-					textLines = append(textLines, cr)
-				}
-			}
-			continue
-		}
-
-		pending = nil
-		textLines = append(textLines, line)
+	p := newSharingMessageParser()
+	for rawLine := range work.Lines(cleanedContent) {
+		p.parseLine(rawLine)
 	}
 
-	if len(downloadLinks) == 0 {
+	if len(p.downloadLinks) == 0 {
 		return nil
 	}
 
@@ -769,20 +736,20 @@ func parseSingleSharingMessage(msg model.DiscordMessage) *parsedMessageCandidate
 	needsReplyRef := false
 	var refID string
 
-	if len(textLines) > 0 {
-		title = textLines[0]
-		notesLines = textLines[1:]
-	} else if legacyName != nil || legacyArtist != nil {
+	if len(p.textLines) > 0 {
+		title = p.textLines[0]
+		notesLines = p.textLines[1:]
+	} else if p.legacyName != nil || p.legacyArtist != nil {
 		var parts []string
-		if legacyArtist != nil {
-			parts = append(parts, *legacyArtist)
+		if p.legacyArtist != nil {
+			parts = append(parts, *p.legacyArtist)
 		}
-		if legacyName != nil {
-			parts = append(parts, *legacyName)
+		if p.legacyName != nil {
+			parts = append(parts, *p.legacyName)
 		}
 		base := strings.Join(parts, " - ")
-		if legacyFormat != nil {
-			title = base + " [" + *legacyFormat + "]"
+		if p.legacyFormat != nil {
+			title = base + " [" + *p.legacyFormat + "]"
 		} else {
 			title = base
 		}
@@ -799,8 +766,7 @@ func parseSingleSharingMessage(msg model.DiscordMessage) *parsedMessageCandidate
 	cleanedNotes := cleanSharingNotesLines(notesLines)
 	var notes *string
 	if len(cleanedNotes) > 0 {
-		joined := strings.Join(cleanedNotes, "\n")
-		notes = &joined
+		notes = new(strings.Join(cleanedNotes, "\n"))
 	}
 
 	return &parsedMessageCandidate{
@@ -810,12 +776,12 @@ func parseSingleSharingMessage(msg model.DiscordMessage) *parsedMessageCandidate
 		title:         title,
 		needsReplyRef: needsReplyRef,
 		refID:         refID,
-		legacyArtist:  legacyArtist,
-		legacyName:    legacyName,
-		legacyFormat:  legacyFormat,
-		genre:         genre,
-		downloadLinks: downloadLinks,
-		infoLinks:     infoLinks,
+		legacyArtist:  p.legacyArtist,
+		legacyName:    p.legacyName,
+		legacyFormat:  p.legacyFormat,
+		genre:         p.genre,
+		downloadLinks: p.downloadLinks,
+		infoLinks:     p.infoLinks,
 		attachments:   extractImageAttachments(msg.Attachments),
 		notes:         notes,
 	}
@@ -823,7 +789,7 @@ func parseSingleSharingMessage(msg model.DiscordMessage) *parsedMessageCandidate
 
 func ParseSharingMessages(ctx context.Context, messages []model.DiscordMessage) ([]model.SharedReleaseEntry, error) {
 	// Pass 1: parse all messages concurrently across CPU cores.
-	candidates, err := util.MapConcurrent(ctx, messages, max(1, runtime.GOMAXPROCS(0)), 0, nil, func(_ context.Context, msg model.DiscordMessage, _ int) (*parsedMessageCandidate, error) {
+	candidates, err := work.Map(ctx, messages, max(1, runtime.GOMAXPROCS(0)), func(_ context.Context, msg model.DiscordMessage) (*parsedMessageCandidate, error) {
 		return parseSingleSharingMessage(msg), nil
 	})
 	if err != nil {
@@ -873,19 +839,19 @@ func ParseSharingMessages(ctx context.Context, messages []model.DiscordMessage) 
 	return releases, nil
 }
 
-func Transform(ctx context.Context, baseDir string, channel model.ShareChannel, inputArg, outputArg string) error {
-	inputPath := config.ResolvePath(baseDir, inputArg, "dist/"+string(channel)+"/input.json")
-	outputPath := config.ResolvePath(baseDir, outputArg, "dist/"+string(channel)+"/transformed.json")
+func Transform(ctx context.Context, cfg config.Config, channel model.ShareChannel, inputArg, outputArg string) error {
+	inputPath := cfg.ResolvePath(inputArg, "dist/"+string(channel)+"/input.json")
+	outputPath := cfg.ResolvePath(outputArg, "dist/"+string(channel)+"/transformed.json")
 
-	input, err := util.ReadJSONFile[model.DiscordExportPayload](inputPath)
+	input, err := jsonfile.Read[model.DiscordExportPayload](inputPath)
 	if err != nil {
 		return err
 	}
 	if input.Messages == nil {
-		return errors.New("invalid input JSON: expected top-level 'messages' array")
+		return errors.New("sharing: invalid input JSON: expected top-level 'messages' array")
 	}
 
-	guildID, channelID := discord.ResolveDiscordIDs(input, discord.DefaultChannelIDs[model.ChannelGroup(channel)])
+	guildID, channelID := discord.ResolveDiscordIDs(input, discord.DefaultChannelID(model.ChannelGroup(channel)))
 	releases, err := ParseSharingMessages(ctx, input.Messages)
 	if err != nil {
 		return err
@@ -897,7 +863,7 @@ func Transform(ctx context.Context, baseDir string, channel model.ShareChannel, 
 		ChannelID: channelID,
 		Releases:  releases,
 	}
-	if err := util.WriteJSONFile(outputPath, payload); err != nil {
+	if err := jsonfile.Write(outputPath, payload); err != nil {
 		return err
 	}
 
@@ -914,7 +880,15 @@ func Transform(ctx context.Context, baseDir string, channel model.ShareChannel, 
 			otherCount++
 		}
 	}
-	log.Printf("Wrote %d %s releases (%d lossless, %d lossy, %d other, %d download links, %d image attachments) to %s",
-		len(releases), channel, losslessCount, lossyCount, otherCount, totalDL, totalAtt, outputPath)
+	slog.Info("wrote sharing releases",
+		"channel", channel,
+		"releases", len(releases),
+		"lossless", losslessCount,
+		"lossy", lossyCount,
+		"other", otherCount,
+		"downloadLinks", totalDL,
+		"attachments", totalAtt,
+		"path", outputPath,
+	)
 	return nil
 }

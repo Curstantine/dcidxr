@@ -11,13 +11,16 @@ const (
 	GroupChangeLog   ChannelGroup = "change-log"
 )
 
-var AllGroups = []ChannelGroup{
-	GroupCollections,
-	GroupMissing,
-	GroupMisc,
-	GroupOST,
-	GroupUpload,
-	GroupChangeLog,
+// AllGroups returns a fresh slice of all supported Discord channel groups.
+func AllGroups() []ChannelGroup {
+	return []ChannelGroup{
+		GroupCollections,
+		GroupMissing,
+		GroupMisc,
+		GroupOST,
+		GroupUpload,
+		GroupChangeLog,
+	}
 }
 
 type ShareChannel string
@@ -27,6 +30,11 @@ const (
 	ShareOST    ShareChannel = "ost"
 	ShareUpload ShareChannel = "upload"
 )
+
+// ShareChannels returns a fresh slice of all sharing channels.
+func ShareChannels() []ShareChannel {
+	return []ShareChannel{ShareMisc, ShareOST, ShareUpload}
+}
 
 type CircleStatus string
 
@@ -67,14 +75,14 @@ const (
 type ServerMetaKey string
 
 const (
-	MetaLastCrawled         ServerMetaKey = "last_crawled"
-	MetaLastIndexed         ServerMetaKey = "last_indexed"
-	MetaLastMissingIndexed  ServerMetaKey = "last_missing_indexed"
-	MetaLastMiscIndexed     ServerMetaKey = "last_misc_indexed"
-	MetaLastOSTIndexed      ServerMetaKey = "last_ost_indexed"
-	MetaLastUploadIndexed   ServerMetaKey = "last_upload_indexed"
-	MetaLastChangeLogIndex  ServerMetaKey = "last_change_log_indexed"
-	MetaStatusAnnouncement  ServerMetaKey = "status_announcement"
+	MetaLastCrawled          ServerMetaKey = "last_crawled"
+	MetaLastIndexed          ServerMetaKey = "last_indexed"
+	MetaLastMissingIndexed   ServerMetaKey = "last_missing_indexed"
+	MetaLastMiscIndexed      ServerMetaKey = "last_misc_indexed"
+	MetaLastOSTIndexed       ServerMetaKey = "last_ost_indexed"
+	MetaLastUploadIndexed    ServerMetaKey = "last_upload_indexed"
+	MetaLastChangeLogIndexed ServerMetaKey = "last_change_log_indexed"
+	MetaStatusAnnouncement   ServerMetaKey = "status_announcement"
 )
 
 // Discord export types

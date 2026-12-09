@@ -8,6 +8,7 @@ import (
 	"image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"math"
 	"time"
 
 	"github.com/deepteams/webp"
@@ -20,10 +21,10 @@ import (
 )
 
 const (
-	MaxDimension          = 1200
-	MaxSizeBytes          = 500 * 1024
-	MaxAnimatedSizeBytes  = 2 * 1024 * 1024
-	SharpLimitInputPixels = 100_000_000
+	MaxDimension         = 1200
+	MaxSizeBytes         = 500 * 1024
+	MaxAnimatedSizeBytes = 2 * 1024 * 1024
+	MaxInputPixels       = 100_000_000
 )
 
 // WebPEncoder abstracts WebP encoding so pure-Go or libwebp backends can be swapped cleanly.
@@ -86,18 +87,16 @@ func OptimizeToWebPWithEncoder(raw []byte, enc WebPEncoder) ([]byte, error) {
 	if cfg.Width <= 0 || cfg.Height <= 0 {
 		return nil, errors.New("invalid image dimensions")
 	}
-	if int64(cfg.Width)*int64(cfg.Height) > SharpLimitInputPixels {
+	if int64(cfg.Width)*int64(cfg.Height) > MaxInputPixels {
 		return nil, errors.New("input image exceeds pixel limit")
 	}
 
 	orientation := readExifOrientation(raw)
-	isAnimated := false
 
 	// Check animated GIF
 	if format == "gif" {
 		g, err := gif.DecodeAll(bytes.NewReader(raw))
 		if err == nil && len(g.Image) > 1 {
-			isAnimated = true
 			return optimizeAnimatedGIF(g, enc)
 		}
 	}
@@ -117,7 +116,7 @@ func OptimizeToWebPWithEncoder(raw []byte, enc WebPEncoder) ([]byte, error) {
 	needsResize := cfg.Width > MaxDimension || cfg.Height > MaxDimension
 	needsRotate := orientation != 1
 
-	if format == "webp" && !isAnimated && !needsResize && !needsRotate && len(raw) <= MaxSizeBytes {
+	if format == "webp" && !needsResize && !needsRotate && len(raw) <= MaxSizeBytes {
 		return raw, nil
 	}
 
@@ -216,14 +215,9 @@ func resizeInside(img image.Image, maxW, maxH int) image.Image {
 		return img
 	}
 
-	scaleW := float64(maxW) / float64(w)
-	scaleH := float64(maxH) / float64(h)
-	scale := scaleW
-	if scaleH < scale {
-		scale = scaleH
-	}
-	newW := max(1, int(float64(w)*scale+0.5))
-	newH := max(1, int(float64(h)*scale+0.5))
+	scale := min(float64(maxW)/float64(w), float64(maxH)/float64(h))
+	newW := max(1, int(math.Round(float64(w)*scale)))
+	newH := max(1, int(math.Round(float64(h)*scale)))
 
 	dst := image.NewNRGBA(image.Rect(0, 0, newW, newH))
 	draw.CatmullRom.Scale(dst, dst.Bounds(), img, b, draw.Over, nil)
@@ -246,66 +240,36 @@ func readExifOrientation(raw []byte) int {
 	return val
 }
 
+func transformImage(img image.Image, dstW, dstH int, mapCoord func(x, y int) (int, int)) *image.NRGBA {
+	b := img.Bounds()
+	dst := image.NewNRGBA(image.Rect(0, 0, dstW, dstH))
+	for y := range b.Dy() {
+		for x := range b.Dx() {
+			dx, dy := mapCoord(x, y)
+			dst.Set(dx, dy, img.At(b.Min.X+x, b.Min.Y+y))
+		}
+	}
+	return dst
+}
+
 func applyOrientation(img image.Image, orientation int) image.Image {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
 	switch orientation {
 	case 2: // flip horizontal
-		dst := image.NewNRGBA(image.Rect(0, 0, w, h))
-		for y := range h {
-			for x := range w {
-				dst.Set(w-1-x, y, img.At(b.Min.X+x, b.Min.Y+y))
-			}
-		}
-		return dst
+		return transformImage(img, w, h, func(x, y int) (int, int) { return w - 1 - x, y })
 	case 3: // rotate 180
-		dst := image.NewNRGBA(image.Rect(0, 0, w, h))
-		for y := range h {
-			for x := range w {
-				dst.Set(w-1-x, h-1-y, img.At(b.Min.X+x, b.Min.Y+y))
-			}
-		}
-		return dst
+		return transformImage(img, w, h, func(x, y int) (int, int) { return w - 1 - x, h - 1 - y })
 	case 4: // flip vertical
-		dst := image.NewNRGBA(image.Rect(0, 0, w, h))
-		for y := range h {
-			for x := range w {
-				dst.Set(x, h-1-y, img.At(b.Min.X+x, b.Min.Y+y))
-			}
-		}
-		return dst
+		return transformImage(img, w, h, func(x, y int) (int, int) { return x, h - 1 - y })
 	case 5: // transpose
-		dst := image.NewNRGBA(image.Rect(0, 0, h, w))
-		for y := range h {
-			for x := range w {
-				dst.Set(y, x, img.At(b.Min.X+x, b.Min.Y+y))
-			}
-		}
-		return dst
+		return transformImage(img, h, w, func(x, y int) (int, int) { return y, x })
 	case 6: // rotate 90 CW
-		dst := image.NewNRGBA(image.Rect(0, 0, h, w))
-		for y := range h {
-			for x := range w {
-				dst.Set(h-1-y, x, img.At(b.Min.X+x, b.Min.Y+y))
-			}
-		}
-		return dst
+		return transformImage(img, h, w, func(x, y int) (int, int) { return h - 1 - y, x })
 	case 7: // transverse
-		dst := image.NewNRGBA(image.Rect(0, 0, h, w))
-		for y := range h {
-			for x := range w {
-				dst.Set(h-1-y, w-1-x, img.At(b.Min.X+x, b.Min.Y+y))
-			}
-		}
-		return dst
+		return transformImage(img, h, w, func(x, y int) (int, int) { return h - 1 - y, w - 1 - x })
 	case 8: // rotate 270 CW
-		dst := image.NewNRGBA(image.Rect(0, 0, h, w))
-		for y := range h {
-			for x := range w {
-				dst.Set(y, w-1-x, img.At(b.Min.X+x, b.Min.Y+y))
-			}
-		}
-		return dst
+		return transformImage(img, h, w, func(x, y int) (int, int) { return y, w - 1 - x })
 	default:
 		return img
 	}

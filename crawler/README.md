@@ -11,7 +11,7 @@ High-concurrency, zero-CGO Go CLI pipeline for fetching Discord channel messages
 
 ## Prerequisites
 
-- Go `1.24+` (or `nix develop` via [`../flake.nix`](../flake.nix))
+- Go `1.26+` (or `nix develop` via [`../flake.nix`](../flake.nix))
 - PostgreSQL database (for `push` commands)
 - Cloudflare R2 bucket (optional, for sharing channel cover images)
 
@@ -59,14 +59,15 @@ Copy [`.env.example`](./.env.example) to `.env.local` (or `.env`) in `crawler/`:
 ```text
 cmd/crawler/main.go         # CLI router and 3-phase concurrent DAG runner
 internal/
-├── config/                 # .env.local/.env loading and path resolution
+├── config/                 # .env.local/.env loading, typed Config, and path resolution
 ├── db/                     # pgxpool, Neon wakeup, weighted tsvector helpers
 ├── discord/                # HTTP/2 Discord fetcher, shared rate limiter, mention/URL helpers
 ├── imaging/                # Pure-Go WebP / animated WebP optimizer
+├── jsonfile/               # Atomic JSON and byte file I/O
 ├── mega/                   # Native public MEGA folder/file metadata client
 ├── model/                  # JSON & domain structs
-├── pipeline/               # collections, missing, sharing, and change-log pipelines + parity tests
+├── pipeline/               # collections, missing, sharing, and change-log pipelines + tests
 ├── r2/                     # Cloudflare R2 S3 client
 ├── romaji/                 # Goroutine-safe Kagome IPADIC + Hepburn romaji converter
-└── util/                   # Atomic file I/O, retries, bounded worker pool, string helpers
+└── work/                   # Bounded worker pools, retries, sleep, line & slice helpers
 ```

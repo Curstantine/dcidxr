@@ -16,50 +16,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-type r2Settings struct {
-	Endpoint        string
-	AccessKeyID     string
-	SecretAccessKey string
-	Bucket          string
-	Missing         []string
-}
-
-func resolveR2Config() r2Settings {
-	var endpoint string
-	if accountID := config.GetEnvTrimmed("R2_ACCOUNT_ID"); accountID != "" {
-		endpoint = fmt.Sprintf("https://%s.r2.cloudflarestorage.com", accountID)
-	}
-	accessKeyID := config.GetEnvTrimmed("R2_ACCESS_KEY_ID")
-	secretAccessKey := config.GetEnvTrimmed("R2_SECRET_ACCESS_KEY")
-	bucket := config.GetEnvTrimmed("R2_BUCKET_NAME")
-
-	var missing []string
-	if endpoint == "" {
-		missing = append(missing, "R2_ACCOUNT_ID")
-	}
-	if accessKeyID == "" {
-		missing = append(missing, "R2_ACCESS_KEY_ID")
-	}
-	if secretAccessKey == "" {
-		missing = append(missing, "R2_SECRET_ACCESS_KEY")
-	}
-	if bucket == "" {
-		missing = append(missing, "R2_BUCKET_NAME")
-	}
-
-	return r2Settings{
-		Endpoint:        endpoint,
-		AccessKeyID:     accessKeyID,
-		SecretAccessKey: secretAccessKey,
-		Bucket:          bucket,
-		Missing:         missing,
-	}
-}
-
-func HasConfig() bool {
-	return len(resolveR2Config().Missing) == 0
-}
-
 func BuildImageKey(channel model.ShareChannel, messageID, attachmentID string) string {
 	return fmt.Sprintf("%s/%s/%s.webp", channel, messageID, attachmentID)
 }
@@ -69,20 +25,20 @@ type Client struct {
 	Bucket string
 }
 
-func NewClient(ctx context.Context) (*Client, error) {
-	cfg := resolveR2Config()
-	if len(cfg.Missing) > 0 {
-		return nil, fmt.Errorf("missing required R2 environment variables: %s", strings.Join(cfg.Missing, ", "))
+func NewClient(ctx context.Context, cfg config.R2Config) (*Client, error) {
+	if missing := cfg.MissingVars(); len(missing) > 0 {
+		return nil, fmt.Errorf("r2: missing required environment variables: %s", strings.Join(missing, ", "))
 	}
 
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 128
+	transport.MaxIdleConnsPerHost = 64
+	transport.IdleConnTimeout = 90 * time.Second
+	transport.ForceAttemptHTTP2 = true
+
 	httpClient := &http.Client{
-		Timeout: 60 * time.Second,
-		Transport: &http.Transport{
-			MaxIdleConns:        128,
-			MaxIdleConnsPerHost: 64,
-			IdleConnTimeout:     90 * time.Second,
-			ForceAttemptHTTP2:   true,
-		},
+		Timeout:   60 * time.Second,
+		Transport: transport,
 	}
 
 	awsCfg, err := awsconfig.LoadDefaultConfig(
@@ -96,7 +52,7 @@ func NewClient(ctx context.Context) (*Client, error) {
 	}
 
 	client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {
-		o.BaseEndpoint = aws.String(cfg.Endpoint)
+		o.BaseEndpoint = aws.String(cfg.Endpoint())
 	})
 
 	return &Client{s3: client, Bucket: cfg.Bucket}, nil
@@ -104,26 +60,21 @@ func NewClient(ctx context.Context) (*Client, error) {
 
 func (c *Client) ListKeysByPrefix(ctx context.Context, prefix string) (map[string]struct{}, error) {
 	keys := make(map[string]struct{})
-	var token *string
+	paginator := s3.NewListObjectsV2Paginator(c.s3, &s3.ListObjectsV2Input{
+		Bucket: aws.String(c.Bucket),
+		Prefix: aws.String(prefix),
+	})
 
-	for {
-		resp, err := c.s3.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
-			Bucket:            aws.String(c.Bucket),
-			Prefix:            aws.String(prefix),
-			ContinuationToken: token,
-		})
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx)
 		if err != nil {
 			return nil, err
 		}
-		for _, item := range resp.Contents {
+		for _, item := range page.Contents {
 			if item.Key != nil {
 				keys[*item.Key] = struct{}{}
 			}
 		}
-		if !aws.ToBool(resp.IsTruncated) || resp.NextContinuationToken == nil {
-			break
-		}
-		token = resp.NextContinuationToken
 	}
 
 	return keys, nil

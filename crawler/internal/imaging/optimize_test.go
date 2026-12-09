@@ -38,4 +38,33 @@ func TestOptimizePNGToWebPAndResize(t *testing.T) {
 	if cfg.Width != 1200 || cfg.Height != 600 {
 		t.Errorf("resized dimensions = %dx%d, want 1200x600", cfg.Width, cfg.Height)
 	}
+
+	// Small static WebP passthrough.
+	passthrough, err := OptimizeToWebP(out)
+	if err != nil {
+		t.Fatalf("OptimizeToWebP passthrough failed: %v", err)
+	}
+	if !bytes.Equal(passthrough, out) {
+		t.Error("expected small static WebP to pass through unchanged")
+	}
+
+	if _, err := OptimizeToWebP(nil); err == nil {
+		t.Error("expected empty buffer to return error")
+	}
+}
+
+func TestApplyOrientation(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 2, 3))
+	src.Set(0, 0, color.NRGBA{R: 255, A: 255})
+
+	for ori := 1; ori <= 8; ori++ {
+		got := applyOrientation(src, ori)
+		b := got.Bounds()
+		if ori >= 5 && (b.Dx() != 3 || b.Dy() != 2) {
+			t.Errorf("orientation %d: bounds = %dx%d, want 3x2", ori, b.Dx(), b.Dy())
+		}
+		if ori < 5 && (b.Dx() != 2 || b.Dy() != 3) {
+			t.Errorf("orientation %d: bounds = %dx%d, want 2x3", ori, b.Dx(), b.Dy())
+		}
+	}
 }

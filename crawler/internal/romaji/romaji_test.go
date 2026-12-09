@@ -41,30 +41,28 @@ func TestToRomajiKanjiAndConcurrency(t *testing.T) {
 		t.Fatalf("Init failed: %v", err)
 	}
 
-	got, err := GetRomaji("東方")
+	got, err := Romaji("東方")
 	if err != nil {
-		t.Fatalf("GetRomaji failed: %v", err)
+		t.Fatalf("Romaji failed: %v", err)
 	}
 	if got != "touhou" {
-		t.Errorf("GetRomaji(\"東方\") = %q, want \"touhou\"", got)
+		t.Errorf("Romaji(\"東方\") = %q, want \"touhou\"", got)
 	}
 
 	var wg sync.WaitGroup
 	inputs := []string{"東方紅魔郷", "上海アリス幻樂団", "東京", "English Title", "幻想郷"}
 	for range 16 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for _, in := range inputs {
-				out, err := GetRomaji(in)
+				out, err := Romaji(in)
 				if err != nil {
-					t.Errorf("concurrent GetRomaji(%q) error: %v", in, err)
+					t.Errorf("concurrent Romaji(%q) error: %v", in, err)
 				}
 				if out == "" {
-					t.Errorf("concurrent GetRomaji(%q) returned empty", in)
+					t.Errorf("concurrent Romaji(%q) returned empty", in)
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

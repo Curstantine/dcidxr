@@ -35,3 +35,37 @@ func TestURLClassificationAndExtraction(t *testing.T) {
 		t.Errorf("expected balanced parens without trailing dot, got %q", urls[2].URL)
 	}
 }
+
+func TestHostClassificationAndHelpers(t *testing.T) {
+	cases := []struct {
+		name   string
+		url    string
+		wantDL bool
+		wantIn bool
+	}{
+		{"mega", "https://www.mega.nz/folder/a#b", true, false},
+		{"vk doc", "https://vk.com/doc123_456", true, false},
+		{"archive download", "https://archive.org/download/item/file.flac", true, false},
+		{"bandcamp subdomain", "https://circle.bandcamp.com/album/test", false, true},
+		{"unknown", "https://example.org/page", false, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			parts := ParseURLParts(tc.url)
+			if parts.IsDownloadHost() != tc.wantDL {
+				t.Errorf("IsDownloadHost = %v, want %v", parts.IsDownloadHost(), tc.wantDL)
+			}
+			if parts.IsInfoOnlyHost() != tc.wantIn {
+				t.Errorf("IsInfoOnlyHost = %v, want %v", parts.IsInfoOnlyHost(), tc.wantIn)
+			}
+		})
+	}
+
+	if _, ok := ParseTimestamp("2025-01-02T03:04:05.123456Z"); !ok {
+		t.Error("expected valid RFC3339Nano timestamp")
+	}
+	if _, ok := ParseTimestamp("not-a-timestamp"); ok {
+		t.Error("expected invalid timestamp to fail")
+	}
+}

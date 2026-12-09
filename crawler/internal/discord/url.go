@@ -1,8 +1,10 @@
 package discord
 
 import (
+	"cmp"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -18,11 +20,10 @@ type URLParts struct {
 }
 
 var (
-	urlTokenRe     = regexp.MustCompile(`\[([^\]\n]+)\]\((https?://[^\s<>)]+)\)|<(https?://[^\s<>]+)>|(https?://[^\s<>]+)`)
-	httpPrefixRe   = regexp.MustCompile(`(?i)^https?://`)
-	wwwPrefixRe    = regexp.MustCompile(`(?i)^www\.`)
-	fallbackHostRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?([^/?#\s]+)`)
-	fallbackPathRe = regexp.MustCompile(`(?i)^https?://[^/?#\s]+(/[^?#\s]*)?`)
+	urlTokenRe      = regexp.MustCompile(`\[([^\]\n]+)\]\((https?://[^\s<>)]+)\)|<(https?://[^\s<>]+)>|(https?://[^\s<>]+)`)
+	httpPrefixRe    = regexp.MustCompile(`(?i)^https?://`)
+	fallbackHostRe  = regexp.MustCompile(`(?i)^https?://(?:www\.)?([^/?#\s]+)`)
+	fallbackPathRe  = regexp.MustCompile(`(?i)^https?://[^/?#\s]+(/[^?#\s]*)?`)
 	specialDLHostRe = regexp.MustCompile(`(?i)^(?:disk\.yandex\.[a-z.]+|fileditch\.[a-z.]+)$`)
 	vkDocOrShareRe  = regexp.MustCompile(`^/(?:doc|s/)`)
 )
@@ -79,58 +80,46 @@ var downloadHostSuffixes = []string{
 }
 
 var infoExactHosts = map[string]struct{}{
-	"youtube.com":               {},
-	"youtu.be":                  {},
-	"music.youtube.com":         {},
-	"soundcloud.com":            {},
-	"vgmdb.net":                 {},
-	"vocadb.net":                {},
-	"discogs.com":               {},
-	"bandcamp.com":              {},
-	"booth.pm":                  {},
-	"nicovideo.jp":              {},
-	"spotify.com":               {},
-	"open.spotify.com":          {},
-	"music.apple.com":           {},
-	"itunes.apple.com":          {},
-	"store.steampowered.com":    {},
-	"x.com":                     {},
-	"twitter.com":               {},
-	"ototoy.jp":                 {},
-	"mora.jp":                   {},
-	"amazon.co.jp":              {},
-	"amazon.com":                {},
-	"cdjapan.co.jp":             {},
-	"melonbooks.co.jp":          {},
-	"dlsite.com":                {},
-	"thwiki.cc":                 {},
-	"en.touhouwiki.net":         {},
-	"web.archive.org":           {},
-	"discord.com":               {},
-	"discord.gg":                {},
-	"linkco.re":                 {},
-	"diverse.direct":            {},
-	"konamistyle.jp":            {},
+	"youtube.com":                 {},
+	"youtu.be":                    {},
+	"music.youtube.com":           {},
+	"soundcloud.com":              {},
+	"vgmdb.net":                   {},
+	"vocadb.net":                  {},
+	"discogs.com":                 {},
+	"bandcamp.com":                {},
+	"booth.pm":                    {},
+	"nicovideo.jp":                {},
+	"spotify.com":                 {},
+	"open.spotify.com":            {},
+	"music.apple.com":             {},
+	"itunes.apple.com":            {},
+	"store.steampowered.com":      {},
+	"x.com":                       {},
+	"twitter.com":                 {},
+	"ototoy.jp":                   {},
+	"mora.jp":                     {},
+	"amazon.co.jp":                {},
+	"amazon.com":                  {},
+	"cdjapan.co.jp":               {},
+	"melonbooks.co.jp":            {},
+	"dlsite.com":                  {},
+	"thwiki.cc":                   {},
+	"en.touhouwiki.net":           {},
+	"web.archive.org":             {},
+	"discord.com":                 {},
+	"discord.gg":                  {},
+	"linkco.re":                   {},
+	"diverse.direct":              {},
+	"konamistyle.jp":              {},
 	"store.universal-music.co.jp": {},
-	"animategames.jp":           {},
+	"animategames.jp":             {},
 }
 
 func trimBareURL(rawURL string) string {
-	u := strings.TrimSpace(rawURL)
-	for len(u) > 0 {
-		last := u[len(u)-1]
-		if last == '.' || last == ',' || last == ';' || last == '!' || last == '?' {
-			u = u[:len(u)-1]
-		} else {
-			break
-		}
-	}
-	for strings.HasSuffix(u, ")") {
-		if strings.Count(u, ")") > strings.Count(u, "(") {
-			u = u[:len(u)-1]
-		} else {
-			break
-		}
+	u := strings.TrimRight(strings.TrimSpace(rawURL), ".,;!?")
+	for strings.HasSuffix(u, ")") && strings.Count(u, ")") > strings.Count(u, "(") {
+		u = u[:len(u)-1]
 	}
 	return u
 }
@@ -146,13 +135,7 @@ func ExtractURLsWithContext(line string) []ExtractedURL {
 		if lbl := strings.TrimSpace(m[1]); lbl != "" {
 			label = &lbl
 		}
-		rawURL := m[2]
-		if rawURL == "" {
-			rawURL = m[3]
-		}
-		if rawURL == "" {
-			rawURL = m[4]
-		}
+		rawURL := cmp.Or(m[2], m[3], m[4])
 		if rawURL == "" {
 			continue
 		}
@@ -171,76 +154,62 @@ func ExtractURLsWithContext(line string) []ExtractedURL {
 
 func ParseURLParts(rawURL string) URLParts {
 	if parsed, err := url.Parse(rawURL); err == nil && parsed.Host != "" {
-		host := strings.ToLower(wwwPrefixRe.ReplaceAllString(parsed.Hostname(), ""))
-		path := strings.ToLower(parsed.EscapedPath())
-		if path == "" {
-			path = "/"
-		}
+		host := strings.TrimPrefix(strings.ToLower(parsed.Hostname()), "www.")
+		path := cmp.Or(strings.ToLower(parsed.EscapedPath()), "/")
 		return URLParts{Hostname: host, Pathname: path}
 	}
-	var host, path string
+	var host string
 	if m := fallbackHostRe.FindStringSubmatch(rawURL); len(m) > 1 {
 		host = strings.ToLower(m[1])
 	}
+	path := "/"
 	if m := fallbackPathRe.FindStringSubmatch(rawURL); len(m) > 1 && m[1] != "" {
 		path = strings.ToLower(m[1])
-	} else {
-		path = "/"
 	}
 	return URLParts{Hostname: host, Pathname: path}
 }
 
-func GetHostname(rawURL string) string {
+func Hostname(rawURL string) string {
 	return ParseURLParts(rawURL).Hostname
 }
 
-func IsDownloadHost(rawURL string, parsed ...URLParts) bool {
-	var parts URLParts
-	if len(parsed) > 0 {
-		parts = parsed[0]
-	} else {
-		parts = ParseURLParts(rawURL)
-	}
-	host := parts.Hostname
+func (p URLParts) IsDownloadHost() bool {
+	host := p.Hostname
 	if host == "" {
 		return false
 	}
 	if _, ok := downloadExactHosts[host]; ok {
 		return true
 	}
-	for _, suffix := range downloadHostSuffixes {
-		if strings.HasSuffix(host, suffix) {
-			return true
-		}
+	if slices.ContainsFunc(downloadHostSuffixes, func(suffix string) bool {
+		return strings.HasSuffix(host, suffix)
+	}) {
+		return true
 	}
 	if specialDLHostRe.MatchString(host) {
 		return true
 	}
-	if (host == "vk.com" || host == "vk.ru") && vkDocOrShareRe.MatchString(parts.Pathname) {
+	if (host == "vk.com" || host == "vk.ru") && vkDocOrShareRe.MatchString(p.Pathname) {
 		return true
 	}
-	if host == "archive.org" && strings.HasPrefix(parts.Pathname, "/download/") {
-		return true
-	}
-	return false
+	return host == "archive.org" && strings.HasPrefix(p.Pathname, "/download/")
 }
 
-func IsInfoOnlyHost(rawURL string, parsed ...URLParts) bool {
-	var parts URLParts
-	if len(parsed) > 0 {
-		parts = parsed[0]
-	} else {
-		parts = ParseURLParts(rawURL)
-	}
-	host := parts.Hostname
+func (p URLParts) IsInfoOnlyHost() bool {
+	host := p.Hostname
 	if host == "" {
 		return false
 	}
 	if _, ok := infoExactHosts[host]; ok {
 		return true
 	}
-	if strings.HasSuffix(host, ".bandcamp.com") || strings.HasSuffix(host, ".booth.pm") {
-		return true
-	}
-	return false
+	return strings.HasSuffix(host, ".bandcamp.com") || strings.HasSuffix(host, ".booth.pm")
+}
+
+func IsDownloadHost(rawURL string) bool {
+	return ParseURLParts(rawURL).IsDownloadHost()
+}
+
+func IsInfoOnlyHost(rawURL string) bool {
+	return ParseURLParts(rawURL).IsInfoOnlyHost()
 }

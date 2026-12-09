@@ -10,7 +10,7 @@ Guidance for coding agents working in the `dcidxr` monorepo.
 
 ## Environment & Tooling
 
-- Node version is pinned in `.node-version` (`v26.14.0`). Package manager is `pnpm@12.26.0`. Go `1.24+` is used for `crawler/`.
+- Node version is pinned in `.node-version` (`v26.14.0`). Package manager is `pnpm@12.26.0`. Go `1.26+` is used for `crawler/`.
 - Formatting and linting use `oxfmt` and `oxlint` (tabs for indentation, double quotes, configured in `.oxfmtrc.json` and `.oxlintrc.json`).
 - Always verify JS/TS changes with `pnpm --filter <pkg> check` (or `pnpm run check` at root), which runs `oxlint && oxfmt --check && tsc --noEmit` in `db` and `web`, and Go changes with `go vet ./... && go test ./...` in `crawler/`.
 

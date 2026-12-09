@@ -1,19 +1,22 @@
 package changelog
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
+	"maps"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
-	"time"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
 	"github.com/Curstantine/dcidxr/crawler/internal/discord"
+	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
-	"github.com/Curstantine/dcidxr/crawler/internal/util"
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 )
 
 var (
@@ -23,7 +26,6 @@ var (
 	prevLineRe               = regexp.MustCompile(`(?i)^prev\s*=`)
 	prevEqCaptureRe          = regexp.MustCompile(`(?i)^prev\s*=\s*(.+)$`)
 	paragraphSplitRe         = regexp.MustCompile(`\r?\n\s*\r?\n+`)
-	lineSplitRe              = regexp.MustCompile(`\r?\n`)
 
 	actionAddedRe    = regexp.MustCompile(`(?i)^(?:\+\s*)?(?:>\s*)?added\b`)
 	actionRetaggedRe = regexp.MustCompile(`(?i)^re-?tagged\b`)
@@ -82,58 +84,55 @@ func classifyAction(firstLine, block string, sawAddedHeading bool) model.ChangeL
 	return model.ActionOther
 }
 
-func extractCircleName(releases []string, boldCircleName *string, firstLine string) *string {
+func extractCircleName(releases []string, boldCircleName, firstLine string) *string {
 	for _, rel := range releases {
 		if m := releaseCircleRe.FindStringSubmatch(rel); len(m) > 1 {
 			if name := strings.TrimSpace(m[1]); name != "" {
-				return &name
+				return new(name)
 			}
 		}
 	}
-	if boldCircleName != nil {
-		return boldCircleName
+	if boldCircleName != "" {
+		return new(boldCircleName)
 	}
 	if m := boldHeaderDashRe.FindStringSubmatch(firstLine); len(m) > 1 {
 		if name := strings.TrimSpace(m[1]); name != "" && !discord.IsClearedSlot(name) {
-			return &name
+			return new(name)
 		}
 	}
 	if m := retaggedCircleRe.FindStringSubmatch(firstLine); len(m) > 1 {
 		if name := strings.TrimSpace(m[1]); name != "" {
-			return &name
+			return new(name)
 		}
 	}
 	if m := quotedCircleRe.FindStringSubmatch(firstLine); len(m) > 1 {
 		if name := strings.TrimSpace(m[1]); name != "" {
-			return &name
+			return new(name)
 		}
 	}
 	return nil
 }
 
 func parseChangeLogBlock(block, messageID string, messageIndex int, postedAt string) *model.ChangeLogEntryItem {
-	var collectionLink *string
+	var collectionLink string
 	var collectionMessageID *string
 	if m := collectionsChannelLinkRe.FindStringSubmatch(block); len(m) > 1 {
-		link := m[0]
-		id := m[1]
-		collectionLink = &link
-		collectionMessageID = &id
+		collectionLink = m[0]
+		collectionMessageID = new(m[1])
 	}
 
-	rawLines := lineSplitRe.Split(block, -1)
-	lines := make([]string, len(rawLines))
+	var lines []string
 	firstLine := ""
-	for i, l := range rawLines {
+	for l := range work.Lines(block) {
 		cleaned := strings.TrimSpace(discord.StripInvisible(l))
-		lines[i] = cleaned
+		lines = append(lines, cleaned)
 		if firstLine == "" && cleaned != "" {
 			firstLine = cleaned
 		}
 	}
 
 	sawAddedHeading := false
-	var boldCircleName *string
+	var boldCircleName string
 	var previousFormat *string
 	releases := []string{}
 	var noteLines []string
@@ -146,23 +145,23 @@ func parseChangeLogBlock(block, messageID string, messageIndex int, postedAt str
 			sawAddedHeading = true
 			continue
 		}
-		if collectionLink != nil && (line == *collectionLink || line == "<"+*collectionLink+">") {
+		if collectionLink != "" && (line == collectionLink || line == "<"+collectionLink+">") {
 			continue
 		}
 
 		if pm := prevEqCaptureRe.FindStringSubmatch(line); len(pm) > 1 {
 			rawPrev := strings.TrimSpace(pm[1])
-			if pipeIdx := strings.IndexByte(rawPrev, '|'); pipeIdx != -1 {
-				left := strings.TrimSpace(rawPrev[:pipeIdx])
-				right := strings.TrimSpace(rawPrev[pipeIdx+1:])
+			if left, right, hasPipe := strings.Cut(rawPrev, "|"); hasPipe {
+				left = strings.TrimSpace(left)
+				right = strings.TrimSpace(right)
 				if left != "" {
-					previousFormat = &left
+					previousFormat = new(left)
 				}
-				if right != "" && (collectionLink == nil || (right != *collectionLink && right != "<"+*collectionLink+">")) {
+				if right != "" && (collectionLink == "" || (right != collectionLink && right != "<"+collectionLink+">")) {
 					noteLines = append(noteLines, right)
 				}
 			} else if rawPrev != "" {
-				previousFormat = &rawPrev
+				previousFormat = new(rawPrev)
 			}
 			continue
 		}
@@ -174,8 +173,8 @@ func parseChangeLogBlock(block, messageID string, messageIndex int, postedAt str
 			}
 			if bm := boldExactRe.FindStringSubmatch(quoted); len(bm) > 1 {
 				candidate := strings.TrimSpace(bm[1])
-				if candidate != "" && !discord.IsClearedSlot(candidate) && boldCircleName == nil {
-					boldCircleName = &candidate
+				if candidate != "" && !discord.IsClearedSlot(candidate) && boldCircleName == "" {
+					boldCircleName = candidate
 				}
 				continue
 			}
@@ -188,9 +187,9 @@ func parseChangeLogBlock(block, messageID string, messageIndex int, postedAt str
 		}
 
 		cleanedLine := line
-		if collectionLink != nil {
-			cleanedLine = strings.ReplaceAll(cleanedLine, "<"+*collectionLink+">", "")
-			cleanedLine = strings.ReplaceAll(cleanedLine, *collectionLink, "")
+		if collectionLink != "" {
+			cleanedLine = strings.ReplaceAll(cleanedLine, "<"+collectionLink+">", "")
+			cleanedLine = strings.ReplaceAll(cleanedLine, collectionLink, "")
 			cleanedLine = strings.TrimSpace(cleanedLine)
 		}
 		if cleanedLine != "" {
@@ -200,9 +199,8 @@ func parseChangeLogBlock(block, messageID string, messageIndex int, postedAt str
 
 	var notes *string
 	if len(noteLines) > 0 {
-		joined := strings.TrimSpace(strings.Join(noteLines, "\n"))
-		if joined != "" {
-			notes = &joined
+		if joined := strings.TrimSpace(strings.Join(noteLines, "\n")); joined != "" {
+			notes = new(joined)
 		}
 	}
 
@@ -226,34 +224,21 @@ func parseChangeLogBlock(block, messageID string, messageIndex int, postedAt str
 	}
 }
 
-func parseTimestamp(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05.999999999-07:00"} {
-		if _, err := time.Parse(layout, s); err == nil {
-			return true
-		}
-	}
-	return false
-}
-
 func CollectEntries(ctx context.Context, messages []model.DiscordMessage) ([]model.ChangeLogEntryItem, error) {
-	perMsg, err := util.MapConcurrent(ctx, messages, max(1, runtime.GOMAXPROCS(0)), 0, nil, func(_ context.Context, msg model.DiscordMessage, _ int) ([]model.ChangeLogEntryItem, error) {
+	perMsg, err := work.Map(ctx, messages, max(1, runtime.GOMAXPROCS(0)), func(_ context.Context, msg model.DiscordMessage) ([]model.ChangeLogEntryItem, error) {
 		if msg.IsPinned {
 			return nil, nil
 		}
-		msgType := msg.Type
-		if msgType == "" {
-			msgType = "Default"
-		}
-		if msgType == "ChannelPinnedMessage" {
+		if cmp.Or(msg.Type, "Default") == "ChannelPinnedMessage" {
 			return nil, nil
 		}
 
 		messageID := strings.TrimSpace(msg.ID)
 		postedAt := strings.TrimSpace(msg.Timestamp)
-		if messageID == "" || !parseTimestamp(postedAt) {
+		if messageID == "" {
+			return nil, nil
+		}
+		if _, ok := discord.ParseTimestamp(postedAt); !ok {
 			return nil, nil
 		}
 
@@ -286,19 +271,19 @@ func CollectEntries(ctx context.Context, messages []model.DiscordMessage) ([]mod
 	return entries, nil
 }
 
-func Transform(ctx context.Context, baseDir, inputArg, outputArg string) error {
-	inputPath := config.ResolvePath(baseDir, inputArg, "dist/change-log/input.json")
-	outputPath := config.ResolvePath(baseDir, outputArg, "dist/change-log/transformed.json")
+func Transform(ctx context.Context, cfg config.Config, inputArg, outputArg string) error {
+	inputPath := cfg.ResolvePath(inputArg, "dist/change-log/input.json")
+	outputPath := cfg.ResolvePath(outputArg, "dist/change-log/transformed.json")
 
-	input, err := util.ReadJSONFile[model.DiscordExportPayload](inputPath)
+	input, err := jsonfile.Read[model.DiscordExportPayload](inputPath)
 	if err != nil {
 		return err
 	}
 	if input.Messages == nil {
-		return errors.New("invalid input JSON: expected top-level 'messages' array")
+		return errors.New("changelog: invalid input JSON: expected top-level 'messages' array")
 	}
 
-	guildID, channelID := discord.ResolveDiscordIDs(input, discord.DefaultChannelIDs[model.GroupChangeLog])
+	guildID, channelID := discord.ResolveDiscordIDs(input, discord.DefaultChannelID(model.GroupChangeLog))
 	entries, err := CollectEntries(ctx, input.Messages)
 	if err != nil {
 		return err
@@ -309,7 +294,7 @@ func Transform(ctx context.Context, baseDir, inputArg, outputArg string) error {
 		ChannelID: channelID,
 		Entries:   entries,
 	}
-	if err := util.WriteJSONFile(outputPath, payload); err != nil {
+	if err := jsonfile.Write(outputPath, payload); err != nil {
 		return err
 	}
 
@@ -328,11 +313,18 @@ func Transform(ctx context.Context, baseDir, inputArg, outputArg string) error {
 		}
 	}
 
-	var parts []string
-	for act, cnt := range actionCounts {
-		parts = append(parts, fmt.Sprintf("%s=%d", act, cnt))
+	actions := slices.Sorted(maps.Keys(actionCounts))
+	parts := make([]string, 0, len(actions))
+	for _, act := range actions {
+		parts = append(parts, fmt.Sprintf("%s=%d", act, actionCounts[act]))
 	}
-	log.Printf("Wrote %d change-log entries (%d releases, %d with circleName, %d with collectionMessageId; %s) to %s",
-		len(entries), totalReleases, withCircle, withCollectionID, strings.Join(parts, ", "), outputPath)
+	slog.Info("wrote change-log entries",
+		"entries", len(entries),
+		"releases", totalReleases,
+		"withCircleName", withCircle,
+		"withCollectionMessageId", withCollectionID,
+		"actions", strings.Join(parts, ", "),
+		"path", outputPath,
+	)
 	return nil
 }

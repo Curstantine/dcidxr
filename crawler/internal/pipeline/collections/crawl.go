@@ -1,20 +1,26 @@
 package collections
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
+	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
 	"github.com/Curstantine/dcidxr/crawler/internal/mega"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
-	"github.com/Curstantine/dcidxr/crawler/internal/util"
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 )
@@ -22,8 +28,8 @@ import (
 const (
 	megaConcurrency     = 32
 	megaLoadMaxAttempts = 3
-	megaRetryBaseDelay     = 750 * time.Millisecond
-	megaRetryMaxDelay      = 5 * time.Second
+	megaRetryBaseDelay  = 750 * time.Millisecond
+	megaRetryMaxDelay   = 5 * time.Second
 )
 
 var audioExtensions = map[string]struct{}{
@@ -42,42 +48,34 @@ var audioExtensions = map[string]struct{}{
 	".wma":  {},
 }
 
-var retryableMegaTokens = []string{
-	"fetch failed",
-	"network",
-	"socket",
-	"timeout",
-	"timed out",
-	"temporary failure",
-	"connection reset",
-	"invalid or expired user session",
-	"eof",
-}
-
 func isRetryableMegaLoadError(err error) bool {
-	if err == nil {
+	if err == nil || errors.Is(err, mega.ErrHashcash) || errors.Is(err, context.Canceled) {
 		return false
 	}
-	msg := strings.ToLower(err.Error())
-	if strings.Contains(msg, "x-hashcash") {
-		return false
-	}
-	for _, tok := range retryableMegaTokens {
-		if strings.Contains(msg, tok) {
+	if apiErr, ok := errors.AsType[*mega.APIError](err); ok {
+		switch apiErr.Code {
+		case -3, -15, -18, -19: // EAGAIN, ESID, ETEMPUNAVAIL, ETOOMANYCONNECTIONS
 			return true
+		default:
+			return false
 		}
 	}
-	return false
+	if httpErr, ok := errors.AsType[*mega.HTTPError](err); ok {
+		return httpErr.StatusCode >= http.StatusInternalServerError
+	}
+	if _, ok := errors.AsType[net.Error](err); ok {
+		return true
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
 }
 
 func isAudioFileName(name string) bool {
-	ext := strings.ToLower(filepath.Ext(name))
-	_, ok := audioExtensions[ext]
+	_, ok := audioExtensions[strings.ToLower(filepath.Ext(name))]
 	return ok
 }
 
 func collectLeafFilesInto(node *mega.Node, out *[]model.ReleaseFile) {
-	name := util.NormalizeNodeName(node.Name, "Unknown")
+	name := cmp.Or(strings.TrimSpace(node.Name), "Unknown")
 	if !node.Directory && isAudioFileName(name) {
 		*out = append(*out, model.ReleaseFile{
 			Name:      name,
@@ -91,7 +89,7 @@ func collectLeafFilesInto(node *mega.Node, out *[]model.ReleaseFile) {
 }
 
 func buildRelease(node *mega.Node, rootLink string, isSingleFileRoot bool) model.Release {
-	name := util.NormalizeNodeName(node.Name, "Unknown")
+	name := cmp.Or(strings.TrimSpace(node.Name), "Unknown")
 	var files []model.ReleaseFile
 	if node.Directory {
 		files = make([]model.ReleaseFile, 0)
@@ -126,13 +124,13 @@ func buildRelease(node *mega.Node, rootLink string, isSingleFileRoot bool) model
 
 func fetchReleasesFromLink(ctx context.Context, client *mega.Client, link string) ([]model.Release, error) {
 	attempts := 0
-	root, err := util.WithRetry(ctx, util.RetryOptions{
+	root, err := work.DoValue(ctx, work.RetryOptions{
 		MaxAttempts: megaLoadMaxAttempts,
 		BaseDelay:   megaRetryBaseDelay,
+		MaxDelay:    megaRetryMaxDelay,
 		IsRetryable: isRetryableMegaLoadError,
 		OnRetry: func(err error, nextAttempt int, delay time.Duration) {
-			capped := min(delay, megaRetryMaxDelay)
-			log.Printf("[retry %d/%d] Retrying MEGA load in %s: %s (%v)", nextAttempt, megaLoadMaxAttempts, capped.Round(time.Millisecond), link, err)
+			slog.Warn("retrying MEGA load", "attempt", nextAttempt, "maxAttempts", megaLoadMaxAttempts, "delay", delay.Round(time.Millisecond), "link", link, "err", err)
 		},
 	}, func(ctx context.Context) (*mega.Node, error) {
 		attempts++
@@ -146,7 +144,7 @@ func fetchReleasesFromLink(ctx context.Context, client *mega.Client, link string
 		return nil, fmt.Errorf("failed to load MEGA folder after %d attempt%s (%s): %w", attempts, plural, link, err)
 	}
 
-	name := util.NormalizeNodeName(root.Name, "Root")
+	name := cmp.Or(strings.TrimSpace(root.Name), "Root")
 	if !root.Directory {
 		return []model.Release{buildRelease(root, link, true)}, nil
 	}
@@ -179,16 +177,16 @@ type linkResult struct {
 	errMsg     string
 }
 
-func Crawl(ctx context.Context, baseDir, inputArg, outputArg string) error {
-	inputPath := config.ResolvePath(baseDir, inputArg, "dist/collections/transformed.json")
-	outputPath := config.ResolvePath(baseDir, outputArg, "dist/collections/releases.json")
+func Crawl(ctx context.Context, cfg config.Config, inputArg, outputArg string) error {
+	inputPath := cfg.ResolvePath(inputArg, "dist/collections/transformed.json")
+	outputPath := cfg.ResolvePath(outputArg, "dist/collections/releases.json")
 
-	input, err := util.ReadJSONFile[model.TransformOutputPayload](inputPath)
+	input, err := jsonfile.Read[model.TransformOutputPayload](inputPath)
 	if err != nil {
 		return err
 	}
 	if input.Groups == nil {
-		return errors.New("invalid input JSON: expected top-level 'groups' array")
+		return errors.New("collections: invalid input JSON: expected top-level 'groups' array")
 	}
 
 	var tasks []linkTask
@@ -206,9 +204,9 @@ func Crawl(ctx context.Context, baseDir, inputArg, outputArg string) error {
 	client := mega.NewClient()
 	var processed atomic.Int64
 
-	results, err := util.MapConcurrent(ctx, tasks, megaConcurrency, 0, nil, func(ctx context.Context, task linkTask, _ int) (linkResult, error) {
+	results, err := work.Map(ctx, tasks, megaConcurrency, func(ctx context.Context, task linkTask) (linkResult, error) {
 		n := processed.Add(1)
-		log.Printf("[%d/%d] Crawling %s: %s", n, totalLinks, task.circle, task.link)
+		slog.Info("crawling MEGA link", "progress", n, "total", totalLinks, "circle", task.circle, "link", task.link)
 
 		releases, err := fetchReleasesFromLink(ctx, client, task.link)
 		if err != nil {
@@ -245,11 +243,11 @@ func Crawl(ctx context.Context, baseDir, inputArg, outputArg string) error {
 
 	for i, g := range input.Groups {
 		a := accums[i]
-		deduped := util.DedupeByKey(a.releases, func(r model.Release) string {
+		deduped := work.DedupeByKey(a.releases, func(r model.Release) string {
 			return fmt.Sprintf("%s::%s::%d", r.Name, r.Link, r.SizeBytes)
 		})
-		sort.Slice(deduped, func(x, y int) bool {
-			return coll.CompareString(deduped[x].Name, deduped[y].Name) < 0
+		slices.SortFunc(deduped, func(x, y model.Release) int {
+			return coll.CompareString(x.Name, y.Name)
 		})
 		errs := a.errors
 		if errs == nil {
@@ -266,9 +264,9 @@ func Crawl(ctx context.Context, baseDir, inputArg, outputArg string) error {
 		totalReleases += len(deduped)
 	}
 
-	if err := util.WriteJSONFile(outputPath, model.CrawlOutputPayload{Groups: outputGroups}); err != nil {
+	if err := jsonfile.Write(outputPath, model.CrawlOutputPayload{Groups: outputGroups}); err != nil {
 		return err
 	}
-	log.Printf("Wrote %d groups, %d MEGA links, and %d releases to %s", len(outputGroups), totalLinks, totalReleases, outputPath)
+	slog.Info("wrote crawled collections", "groups", len(outputGroups), "megaLinks", totalLinks, "releases", totalReleases, "path", outputPath)
 	return nil
 }

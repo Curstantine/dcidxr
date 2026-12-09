@@ -10,18 +10,16 @@ import (
 )
 
 var (
-	tokOnce sync.Once
-	tokInst *tokenizer.Tokenizer
-	tokErr  error
-	cache   sync.Map
+	loadTokenizer = sync.OnceValues(func() (*tokenizer.Tokenizer, error) {
+		return tokenizer.New(ipa.Dict(), tokenizer.OmitBosEos())
+	})
+	cache sync.Map
 )
 
 // Init initializes the shared goroutine-safe Kagome IPADIC tokenizer.
 func Init() error {
-	tokOnce.Do(func() {
-		tokInst, tokErr = tokenizer.New(ipa.Dict(), tokenizer.OmitBosEos())
-	})
-	return tokErr
+	_, err := loadTokenizer()
+	return err
 }
 
 // ClearCache clears the memoized romaji lookup cache.
@@ -44,8 +42,8 @@ func HasJapanese(text string) bool {
 	return false
 }
 
-// GetRomaji memoizes Japanese-to-romaji conversions across goroutines.
-func GetRomaji(text string) (string, error) {
+// Romaji memoizes Japanese-to-romaji conversions across goroutines.
+func Romaji(text string) (string, error) {
 	if !HasJapanese(text) {
 		return text, nil
 	}
@@ -65,7 +63,8 @@ func ToRomaji(text string) (string, error) {
 	if !HasJapanese(text) {
 		return text, nil
 	}
-	if err := Init(); err != nil {
+	tokInst, err := loadTokenizer()
+	if err != nil {
 		return "", err
 	}
 
