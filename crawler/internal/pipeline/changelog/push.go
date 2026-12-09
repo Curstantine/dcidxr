@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	defaultSyncConcurrency = 8
-	batchSize              = 500
-	deleteChunkSize        = 1000
+	syncConcurrency = 8
+	batchSize       = 500
+	deleteChunkSize = 1000
 )
 
 type existingChangeLogRow struct {
@@ -129,7 +129,6 @@ func Push(ctx context.Context, baseDir, inputArg string, existingPool *pgxpool.P
 		}
 
 		batches := util.ChunkSlice(changedEntries, batchSize)
-		syncConcurrency := config.ParsePositiveIntEnv("DB_SYNC_CONCURRENCY", defaultSyncConcurrency)
 		var processed atomic.Int64
 
 		_, err = util.MapConcurrent(ctx, batches, syncConcurrency, 3, nil, func(ctx context.Context, batch []model.ChangeLogEntryItem, _ int) (struct{}, error) {

@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	defaultMegaConcurrency = 32
-	megaLoadMaxAttempts    = 3
+	megaConcurrency     = 32
+	megaLoadMaxAttempts = 3
 	megaRetryBaseDelay     = 750 * time.Millisecond
 	megaRetryMaxDelay      = 5 * time.Second
 )
@@ -203,11 +203,10 @@ func Crawl(ctx context.Context, baseDir, inputArg, outputArg string) error {
 	}
 
 	totalLinks := len(tasks)
-	concurrency := config.ParsePositiveIntEnv("MEGA_CONCURRENCY", defaultMegaConcurrency)
 	client := mega.NewClient()
 	var processed atomic.Int64
 
-	results, err := util.MapConcurrent(ctx, tasks, concurrency, 0, nil, func(ctx context.Context, task linkTask, _ int) (linkResult, error) {
+	results, err := util.MapConcurrent(ctx, tasks, megaConcurrency, 0, nil, func(ctx context.Context, task linkTask, _ int) (linkResult, error) {
 		n := processed.Add(1)
 		log.Printf("[%d/%d] Crawling %s: %s", n, totalLinks, task.circle, task.link)
 

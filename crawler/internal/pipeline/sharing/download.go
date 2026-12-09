@@ -25,8 +25,8 @@ import (
 )
 
 const (
-	defaultDownloadConcurrency = 16
-	downloadTimeout            = 120 * time.Second
+	downloadConcurrency   = 16
+	downloadTimeout       = 120 * time.Second
 	maxDownloadAttempts        = 3
 	manifestFlushInterval      = 100
 )
@@ -289,7 +289,6 @@ func DownloadImages(ctx context.Context, baseDir string, channel model.ShareChan
 	}
 
 	if len(toDownload) > 0 {
-		dlConcurrency := config.ParsePositiveIntEnv("IMAGE_DOWNLOAD_CONCURRENCY", defaultDownloadConcurrency)
 		optConcurrency := max(1, runtime.GOMAXPROCS(0))
 
 		httpClient := &http.Client{
@@ -301,11 +300,11 @@ func DownloadImages(ctx context.Context, baseDir string, channel model.ShareChan
 			},
 		}
 
-		taskCh := make(chan downloadTask, dlConcurrency*2)
+		taskCh := make(chan downloadTask, downloadConcurrency*2)
 		optCh := make(chan downloadedPayload, optConcurrency*2)
 
 		var dlWg sync.WaitGroup
-		dlWorkers := min(dlConcurrency, len(toDownload))
+		dlWorkers := min(downloadConcurrency, len(toDownload))
 		dlWg.Add(dlWorkers)
 		for range dlWorkers {
 			go func() {

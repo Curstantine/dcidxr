@@ -25,11 +25,9 @@ type r2Settings struct {
 }
 
 func resolveR2Config() r2Settings {
-	endpoint := config.GetEnvTrimmed("R2_ENDPOINT")
-	if endpoint == "" {
-		if accountID := config.GetEnvTrimmed("R2_ACCOUNT_ID"); accountID != "" {
-			endpoint = fmt.Sprintf("https://%s.r2.cloudflarestorage.com", accountID)
-		}
+	var endpoint string
+	if accountID := config.GetEnvTrimmed("R2_ACCOUNT_ID"); accountID != "" {
+		endpoint = fmt.Sprintf("https://%s.r2.cloudflarestorage.com", accountID)
 	}
 	accessKeyID := config.GetEnvTrimmed("R2_ACCESS_KEY_ID")
 	secretAccessKey := config.GetEnvTrimmed("R2_SECRET_ACCESS_KEY")
@@ -37,7 +35,7 @@ func resolveR2Config() r2Settings {
 
 	var missing []string
 	if endpoint == "" {
-		missing = append(missing, "R2_ACCOUNT_ID (or R2_ENDPOINT)")
+		missing = append(missing, "R2_ACCOUNT_ID")
 	}
 	if accessKeyID == "" {
 		missing = append(missing, "R2_ACCESS_KEY_ID")

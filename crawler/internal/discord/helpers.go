@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Curstantine/dcidxr/crawler/internal/config"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
 	"github.com/dlclark/regexp2"
 )
@@ -22,32 +21,11 @@ var DefaultChannelIDs = map[model.ChannelGroup]string{
 	model.GroupChangeLog:   "778269331363856424",
 }
 
-var channelEnvKeys = map[model.ChannelGroup]string{
-	model.GroupCollections: "DISCORD_CHANNEL_COLLECTIONS",
-	model.GroupMissing:     "DISCORD_CHANNEL_MISSING",
-	model.GroupMisc:        "DISCORD_CHANNEL_MISC",
-	model.GroupOST:         "DISCORD_CHANNEL_OST",
-	model.GroupUpload:      "DISCORD_CHANNEL_UPLOAD",
-	model.GroupChangeLog:   "DISCORD_CHANNEL_CHANGE_LOG",
-}
-
 func ResolveChannelID(group model.ChannelGroup, explicitChannelID string) string {
 	if s := strings.TrimSpace(explicitChannelID); s != "" {
 		return s
 	}
-	if envKey, ok := channelEnvKeys[group]; ok {
-		if s := config.GetEnvTrimmed(envKey); s != "" {
-			return s
-		}
-	}
 	return DefaultChannelIDs[group]
-}
-
-func ResolveConfiguredGuildID() string {
-	if s := config.GetEnvTrimmed("DISCORD_GUILD_ID"); s != "" {
-		return s
-	}
-	return DefaultGuildID
 }
 
 func ResolveDiscordIDs(payload model.DiscordExportPayload, defaultChannelID string) (guildID, channelID string) {

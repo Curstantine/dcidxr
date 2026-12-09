@@ -335,7 +335,7 @@ func (c *Client) FetchChannelMessages(ctx context.Context, baseDir string, group
 
 	guildID := strings.TrimSpace(channelInfo.GuildID)
 	if guildID == "" {
-		guildID = ResolveConfiguredGuildID()
+		guildID = DefaultGuildID
 	}
 
 	var pages [][]apiMessage

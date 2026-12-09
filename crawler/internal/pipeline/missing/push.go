@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	defaultSyncConcurrency = 8
-	chunkSize              = 1000
-	txChunkSize            = 25
+	syncConcurrency = 8
+	chunkSize       = 1000
+	txChunkSize     = 25
 )
 
 type existingDiscographyRow struct {
@@ -173,7 +173,6 @@ func Push(ctx context.Context, baseDir, inputArg, collectionsArg string, existin
 		}
 
 		entryChunks := util.ChunkSlice(entries, txChunkSize)
-		syncConcurrency := config.ParsePositiveIntEnv("DB_SYNC_CONCURRENCY", defaultSyncConcurrency)
 		var processed atomic.Int64
 
 		type chunkStat struct {

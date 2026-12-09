@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	defaultUploadConcurrency = 32
-	maxUploadAttempts        = 3
-	uploadProgressInterval   = 100
+	uploadConcurrency      = 32
+	maxUploadAttempts      = 3
+	uploadProgressInterval = 100
 )
 
 func UploadImages(ctx context.Context, baseDir string, channel model.ShareChannel, inputArg, outputArg, manifestPathOverride string) error {
@@ -68,9 +68,8 @@ func UploadImages(ctx context.Context, baseDir string, channel model.ShareChanne
 
 	var keysMu sync.Mutex
 	var uploadedCount, missingLocalCount, failedCount, processedCount atomic.Int64
-	concurrency := config.ParsePositiveIntEnv("IMAGE_UPLOAD_CONCURRENCY", defaultUploadConcurrency)
 
-	_, err = util.MapConcurrent(ctx, uploadTasks, concurrency, 0, nil, func(ctx context.Context, rec model.DownloadedImageRecord, _ int) (struct{}, error) {
+	_, err = util.MapConcurrent(ctx, uploadTasks, uploadConcurrency, 0, nil, func(ctx context.Context, rec model.DownloadedImageRecord, _ int) (struct{}, error) {
 		fullLocalPath := filepath.Join(manifestBaseDir, filepath.FromSlash(rec.LocalPath))
 		body, err := os.ReadFile(fullLocalPath)
 		if err != nil {

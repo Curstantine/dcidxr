@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	defaultSyncConcurrency = 8
-	chunkSize              = 1000
-	circleTxChunkSize      = 10
+	syncConcurrency   = 8
+	chunkSize         = 1000
+	circleTxChunkSize = 10
 )
 
 type existingCircleRow struct {
@@ -228,7 +228,6 @@ func Push(ctx context.Context, baseDir, inputArg string, existingPool *pgxpool.P
 		}
 
 		circleChunks := util.ChunkSlice(circles, circleTxChunkSize)
-		syncConcurrency := config.ParsePositiveIntEnv("DB_SYNC_CONCURRENCY", defaultSyncConcurrency)
 		var processed atomic.Int64
 
 		type chunkStat struct {

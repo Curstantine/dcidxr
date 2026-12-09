@@ -51,15 +51,8 @@ Copy [`.env.example`](./.env.example) to `.env.local` (or `.env`) in `crawler/`:
 
 - `DATABASE_URL` - PostgreSQL connection string used by `push` commands (via `pgx/v5`)
 - `DISCORD_BOT_TOKEN` - Discord bot token used by `fetch` commands (and by `all` / `<group> all` when configured)
-- `DISCORD_GUILD_ID` / `DISCORD_CHANNEL_*` - Optional Discord guild and channel ID overrides
-- `R2_ACCOUNT_ID` (or `R2_ENDPOINT`) - Cloudflare account ID or explicit S3 endpoint URL for R2
+- `R2_ACCOUNT_ID` - Cloudflare account ID for R2
 - `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_NAME` - Cloudflare R2 S3 credentials and bucket
-- Concurrency overrides:
-  - `MEGA_CONCURRENCY` (default: `32`)
-  - `IMAGE_DOWNLOAD_CONCURRENCY` (default: `16`)
-  - `IMAGE_UPLOAD_CONCURRENCY` (default: `32`)
-  - `DB_POOL_MAX` (default: `16`)
-  - `DB_SYNC_CONCURRENCY` (default: `8`)
 
 ## Project Structure
 

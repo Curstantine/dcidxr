@@ -3,7 +3,6 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/joho/godotenv"
@@ -39,17 +38,4 @@ func ResolvePath(baseDir, arg, defaultRel string) string {
 // GetEnvTrimmed returns the trimmed value of an environment variable, or "" if empty/unset.
 func GetEnvTrimmed(name string) string {
 	return strings.TrimSpace(os.Getenv(name))
-}
-
-// ParsePositiveIntEnv parses a positive integer from env or returns fallback.
-func ParsePositiveIntEnv(name string, fallback int) int {
-	raw := strings.TrimSpace(os.Getenv(name))
-	if raw == "" {
-		return fallback
-	}
-	v, err := strconv.Atoi(raw)
-	if err != nil || v <= 0 {
-		return fallback
-	}
-	return v
 }

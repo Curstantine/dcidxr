@@ -17,7 +17,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const ManualMessageIDPrefix = "manual-"
+const (
+	ManualMessageIDPrefix = "manual-"
+	dbPoolMax             = 16
+)
 
 type Querier interface {
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
@@ -43,7 +46,7 @@ func OpenPool(ctx context.Context) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("[pgx]: invalid DATABASE_URL: %w", err)
 	}
-	poolCfg.MaxConns = int32(config.ParsePositiveIntEnv("DB_POOL_MAX", 16))
+	poolCfg.MaxConns = dbPoolMax
 	poolCfg.MinConns = 1
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
