@@ -59,9 +59,9 @@ export function PageShell({
 					href={import.meta.env.VITE_SOURCE_URL}
 					target="_blank"
 					rel="noopener noreferrer"
-					aria-label="Source"
+					className="text-xs text-muted-foreground transition-colors hover:text-foreground"
 				>
-					<span className="iconify size-4 lucide--git-branch" aria-hidden="true" />
+					Source
 				</a>
 			</footer>
 		</div>

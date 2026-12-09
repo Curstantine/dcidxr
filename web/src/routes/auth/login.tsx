@@ -1,6 +1,6 @@
 import { Form } from "@base-ui/react/form";
 import { useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import * as z from "zod/mini";
 
@@ -158,6 +158,13 @@ function RouteComponent() {
 				<span aria-hidden className="iconify size-6 bxl--discord-alt" />
 				Sign in with Discord
 			</Button>
+
+			<Link
+				to="/legal"
+				className="mt-8 text-xs text-muted-foreground transition-colors hover:text-foreground"
+			>
+				Privacy &amp; Terms
+			</Link>
 		</main>
 	);
 }
