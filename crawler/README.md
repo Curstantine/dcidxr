@@ -44,6 +44,7 @@ go test ./...
 ```
 
 Pass `--dir <path>` to override the working directory for `.env.local` and `dist/`.
+Pass `--force-full` to ignore `modified_at` timestamps and perform a full crawl/push sync.
 
 ## Environment Variables
 

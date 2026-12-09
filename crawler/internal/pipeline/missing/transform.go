@@ -61,6 +61,7 @@ type mutableEntry struct {
 	releases      []model.MissingReleaseEntry
 	notesParts    []string
 	currentFormat formatState
+	modifiedAt    *string
 }
 
 type parsedHeader struct {
@@ -319,6 +320,7 @@ func CollectMissingDiscographies(messages []model.DiscordMessage) []model.Missin
 			continue
 		}
 
+		msgModAt := discord.EffectiveTimestamp(msg)
 		segments := splitMessageSegments(rawContent, hasCodeBlock)
 		hasAnyHeader := slices.ContainsFunc(segments, func(s messageSegment) bool {
 			return s.header != nil
@@ -330,6 +332,7 @@ func CollectMissingDiscographies(messages []model.DiscordMessage) []model.Missin
 				if seg.header == nil {
 					if lastEntry != nil {
 						parseBodyIntoEntry(seg.body, lastEntry)
+						lastEntry.modifiedAt = discord.MaxTimestampPtr(lastEntry.modifiedAt, msgModAt)
 					}
 					continue
 				}
@@ -340,6 +343,7 @@ func CollectMissingDiscographies(messages []model.DiscordMessage) []model.Missin
 					messageIDs:    []string{messageID},
 					releases:      []model.MissingReleaseEntry{},
 					currentFormat: seg.header.defaultFormat,
+					modifiedAt:    msgModAt,
 				}
 				parseBodyIntoEntry(seg.body, entry)
 				entries = append(entries, entry)
@@ -350,6 +354,7 @@ func CollectMissingDiscographies(messages []model.DiscordMessage) []model.Missin
 			if !slices.Contains(lastEntry.messageIDs, messageID) {
 				lastEntry.messageIDs = append(lastEntry.messageIDs, messageID)
 			}
+			lastEntry.modifiedAt = discord.MaxTimestampPtr(lastEntry.modifiedAt, msgModAt)
 			parseBodyIntoEntry(rawContent, lastEntry)
 		}
 	}
@@ -370,6 +375,7 @@ func CollectMissingDiscographies(messages []model.DiscordMessage) []model.Missin
 			MessageIDs:   e.messageIDs,
 			Releases:     e.releases,
 			Notes:        notes,
+			ModifiedAt:   e.modifiedAt,
 		})
 	}
 	return out

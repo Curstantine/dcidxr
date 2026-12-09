@@ -270,6 +270,7 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 						messageId,
 						messageIndex: data.messageIndex,
 						notes,
+						modifiedAt: new Date(),
 						searchVector,
 					})
 					.returning({
@@ -352,6 +353,7 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 						messageId,
 						messageIndex: data.messageIndex,
 						notes,
+						modifiedAt: new Date(),
 						...(searchVector !== undefined ? { searchVector } : {}),
 					})
 					.where(eq(missingDiscography.id, data.id))

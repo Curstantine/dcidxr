@@ -17,10 +17,13 @@ import (
 	"time"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
+	"github.com/Curstantine/dcidxr/crawler/internal/db"
 	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
 	"github.com/Curstantine/dcidxr/crawler/internal/mega"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
 	"github.com/Curstantine/dcidxr/crawler/internal/work"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 )
@@ -177,7 +180,38 @@ type linkResult struct {
 	errMsg     string
 }
 
-func Crawl(ctx context.Context, cfg config.Config, inputArg, outputArg string) error {
+func loadCircleModifiedAt(ctx context.Context, pool *pgxpool.Pool, groups []model.GroupBase) (map[string]*time.Time, error) {
+	result := make(map[string]*time.Time, len(groups))
+	names := make([]string, len(groups))
+	for i, g := range groups {
+		names[i] = g.Circle
+	}
+
+	for chunk := range slices.Chunk(names, 1000) {
+		rows, err := pool.Query(ctx, `
+			SELECT name, modified_at
+			FROM collection_circle
+			WHERE name = ANY($1::text[])
+		`, chunk)
+		if err != nil {
+			return nil, err
+		}
+		type modRow struct {
+			Name       string
+			ModifiedAt *time.Time
+		}
+		collected, err := pgx.CollectRows(rows, pgx.RowToStructByPos[modRow])
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range collected {
+			result[r.Name] = r.ModifiedAt
+		}
+	}
+	return result, nil
+}
+
+func Crawl(ctx context.Context, cfg config.Config, inputArg, outputArg string, existingPool *pgxpool.Pool) error {
 	inputPath := cfg.ResolvePath(inputArg, "dist/collections/transformed.json")
 	outputPath := cfg.ResolvePath(outputArg, "dist/collections/releases.json")
 
@@ -189,8 +223,37 @@ func Crawl(ctx context.Context, cfg config.Config, inputArg, outputArg string) e
 		return errors.New("collections: invalid input JSON: expected top-level 'groups' array")
 	}
 
+	var dbModifiedByCircle map[string]*time.Time
+	var prevByCircle map[string]model.CrawledGroup
+	if !cfg.ForceFull && (existingPool != nil || cfg.DatabaseURL != "") {
+		if err := db.WithPool(ctx, existingPool, cfg.DatabaseURL, func(pool *pgxpool.Pool) error {
+			var loadErr error
+			dbModifiedByCircle, loadErr = loadCircleModifiedAt(ctx, pool, input.Groups)
+			return loadErr
+		}); err != nil {
+			return err
+		}
+		if prevPayload, ok, err := jsonfile.ReadOptional[model.CrawlOutputPayload](outputPath); err != nil {
+			return err
+		} else if ok {
+			prevByCircle = make(map[string]model.CrawledGroup, len(prevPayload.Groups))
+			for _, pg := range prevPayload.Groups {
+				prevByCircle[pg.Circle] = pg
+			}
+		}
+	}
+
+	skipped := make([]bool, len(input.Groups))
+	skippedCount := 0
 	var tasks []linkTask
 	for idx, g := range input.Groups {
+		if dbModifiedByCircle != nil {
+			if dbMod, exists := dbModifiedByCircle[g.Circle]; exists && db.ShouldSkipByModifiedAt(dbMod, g.ModifiedAt, cfg.ForceFull) {
+				skipped[idx] = true
+				skippedCount++
+				continue
+			}
+		}
 		for _, link := range g.Links {
 			tasks = append(tasks, linkTask{
 				groupIndex: idx,
@@ -200,48 +263,62 @@ func Crawl(ctx context.Context, cfg config.Config, inputArg, outputArg string) e
 		}
 	}
 
-	totalLinks := len(tasks)
-	client := mega.NewClient()
-	var processed atomic.Int64
-
-	results, err := work.Map(ctx, tasks, megaConcurrency, func(ctx context.Context, task linkTask) (linkResult, error) {
-		n := processed.Add(1)
-		slog.Info("crawling MEGA link", "progress", n, "total", totalLinks, "circle", task.circle, "link", task.link)
-
-		releases, err := fetchReleasesFromLink(ctx, client, task.link)
-		if err != nil {
-			return linkResult{
-				groupIndex: task.groupIndex,
-				errMsg:     fmt.Sprintf("%s: %v", task.link, err),
-			}, nil
-		}
-		return linkResult{
-			groupIndex: task.groupIndex,
-			releases:   releases,
-		}, nil
-	})
-	if err != nil {
-		return err
+	if skippedCount > 0 {
+		slog.Info("skipping unchanged circles during MEGA crawl", "skipped", skippedCount, "toCrawl", len(input.Groups)-skippedCount)
 	}
 
+	totalLinks := len(tasks)
 	type accum struct {
 		releases []model.Release
 		errors   []string
 	}
 	accums := make([]accum, len(input.Groups))
-	for _, res := range results {
-		a := &accums[res.groupIndex]
-		a.releases = append(a.releases, res.releases...)
-		if res.errMsg != "" {
-			a.errors = append(a.errors, res.errMsg)
+
+	if totalLinks > 0 {
+		client := mega.NewClient()
+		var processed atomic.Int64
+
+		results, err := work.Map(ctx, tasks, megaConcurrency, func(ctx context.Context, task linkTask) (linkResult, error) {
+			n := processed.Add(1)
+			slog.Info("crawling MEGA link", "progress", n, "total", totalLinks, "circle", task.circle, "link", task.link)
+
+			releases, err := fetchReleasesFromLink(ctx, client, task.link)
+			if err != nil {
+				return linkResult{
+					groupIndex: task.groupIndex,
+					errMsg:     fmt.Sprintf("%s: %v", task.link, err),
+				}, nil
+			}
+			return linkResult{
+				groupIndex: task.groupIndex,
+				releases:   releases,
+			}, nil
+		})
+		if err != nil {
+			return err
+		}
+
+		for _, res := range results {
+			a := &accums[res.groupIndex]
+			a.releases = append(a.releases, res.releases...)
+			if res.errMsg != "" {
+				a.errors = append(a.errors, res.errMsg)
+			}
 		}
 	}
 
 	coll := collate.New(language.English)
-	outputGroups := make([]model.CrawledGroup, len(input.Groups))
+	outputGroups := make([]model.CrawledGroup, 0, len(input.Groups))
 	totalReleases := 0
 
 	for i, g := range input.Groups {
+		if skipped[i] {
+			if prev, ok := prevByCircle[g.Circle]; ok {
+				outputGroups = append(outputGroups, prev)
+				totalReleases += len(prev.Releases)
+			}
+			continue
+		}
 		a := accums[i]
 		deduped := work.DedupeByKey(a.releases, func(r model.Release) string {
 			return fmt.Sprintf("%s::%s::%d", r.Name, r.Link, r.SizeBytes)
@@ -256,17 +333,17 @@ func Crawl(ctx context.Context, cfg config.Config, inputArg, outputArg string) e
 		if g.Links == nil {
 			g.Links = []string{}
 		}
-		outputGroups[i] = model.CrawledGroup{
+		outputGroups = append(outputGroups, model.CrawledGroup{
 			GroupBase: g,
 			Releases:  deduped,
 			Errors:    errs,
-		}
+		})
 		totalReleases += len(deduped)
 	}
 
 	if err := jsonfile.Write(outputPath, model.CrawlOutputPayload{Groups: outputGroups}); err != nil {
 		return err
 	}
-	slog.Info("wrote crawled collections", "groups", len(outputGroups), "megaLinks", totalLinks, "releases", totalReleases, "path", outputPath)
+	slog.Info("wrote crawled collections", "groups", len(outputGroups), "skipped", skippedCount, "megaLinks", totalLinks, "releases", totalReleases, "path", outputPath)
 	return nil
 }

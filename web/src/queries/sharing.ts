@@ -321,6 +321,7 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 					infoLinks: prepared.infoLinks,
 					images: prepared.images,
 					notes: prepared.notes,
+					modifiedAt: new Date(),
 					searchVector,
 				})
 				.returning({ id: sharedRelease.id, title: sharedRelease.title });
@@ -397,6 +398,7 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 					infoLinks: prepared.infoLinks,
 					images: prepared.images,
 					notes: prepared.notes,
+					modifiedAt: new Date(),
 					...(searchVector !== undefined ? { searchVector } : {}),
 				})
 				.where(and(eq(sharedRelease.id, data.id), eq(sharedRelease.channel, data.channel)))

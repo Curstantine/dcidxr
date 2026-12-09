@@ -32,9 +32,10 @@ var updateCircleSQL = fmt.Sprintf(`
 		status = $2::circle_status,
 		status_text = $3,
 		message_id = $4,
+		modified_at = COALESCE($5, modified_at),
 		search_vector = %s
-	WHERE id = $5
-`, db.SearchVectorSQLExpr("$6", "$7", "$8", "$9", "$10", "$11"))
+	WHERE id = $6
+`, db.SearchVectorSQLExpr("$7", "$8", "$9", "$10", "$11", "$12"))
 
 type existingCircleRow struct {
 	id         int32
@@ -43,6 +44,7 @@ type existingCircleRow struct {
 	status     model.CircleStatus
 	statusText string
 	messageID  *string
+	modifiedAt *time.Time
 }
 
 type existingReleaseRow struct {
@@ -84,7 +86,9 @@ type preparedCirclePlan struct {
 	nextStatus          model.CircleStatus
 	nextStatusText      string
 	nextMessageID       *string
+	nextModifiedAt      *time.Time
 	metaChanged         bool
+	modifiedAtOnly      bool
 	search              db.WeightedSearchFields
 }
 
@@ -191,6 +195,7 @@ func normalizeCircle(c model.CrawledGroup) (model.CrawledGroup, error) {
 			MissingMessageID: normalizeStringPtr(c.MissingMessageID),
 			Status:           normalizeStringPtr(c.Status),
 			StatusMeta:       normalizeStringPtr(c.StatusMeta),
+			ModifiedAt:       normalizeStringPtr(c.ModifiedAt),
 		},
 		Releases: releases,
 		Errors:   errs,
@@ -218,7 +223,7 @@ func loadExistingCircles(ctx context.Context, pool *pgxpool.Pool, circles []mode
 	for chunk := range slices.Chunk(names, chunkSize) {
 		slog.Info("collecting circle data", "count", len(chunk))
 		rows, err := pool.Query(ctx, `
-			SELECT id, name, mega_links, status::text, status_text, message_id
+			SELECT id, name, mega_links, status::text, status_text, message_id, modified_at
 			FROM collection_circle
 			WHERE name = ANY($1::text[])
 		`, chunk)
@@ -228,7 +233,7 @@ func loadExistingCircles(ctx context.Context, pool *pgxpool.Pool, circles []mode
 		collected, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (existingCircleRow, error) {
 			var r existingCircleRow
 			var st string
-			err := row.Scan(&r.id, &r.name, &r.megaLinks, &st, &r.statusText, &r.messageID)
+			err := row.Scan(&r.id, &r.name, &r.megaLinks, &st, &r.statusText, &r.messageID, &r.modifiedAt)
 			r.status = model.CircleStatus(st)
 			return r, err
 		})
@@ -242,7 +247,7 @@ func loadExistingCircles(ctx context.Context, pool *pgxpool.Pool, circles []mode
 	return existingByName, nil
 }
 
-func insertMissingCircles(ctx context.Context, pool *pgxpool.Pool, circles []model.CrawledGroup, existingByName map[string]existingCircleRow) error {
+func insertMissingCircles(ctx context.Context, pool *pgxpool.Pool, circles []model.CrawledGroup, existingByName map[string]existingCircleRow) (map[string]struct{}, error) {
 	var missing []model.CrawledGroup
 	for _, c := range circles {
 		if _, ok := existingByName[c.Circle]; !ok {
@@ -251,6 +256,7 @@ func insertMissingCircles(ctx context.Context, pool *pgxpool.Pool, circles []mod
 	}
 	slog.Info("inserting missing circles", "count", len(missing))
 
+	newlyInserted := make(map[string]struct{}, len(missing))
 	for chunk := range slices.Chunk(missing, chunkSize) {
 		batch := &pgx.Batch{}
 		for _, g := range chunk {
@@ -258,25 +264,26 @@ func insertMissingCircles(ctx context.Context, pool *pgxpool.Pool, circles []mod
 			batch.Queue(`
 				INSERT INTO collection_circle (name, mega_links, status, status_text, message_id)
 				VALUES ($1, $2, $3::circle_status, $4, $5)
-				RETURNING id, name, mega_links, status::text, status_text, message_id
+				RETURNING id, name, mega_links, status::text, status_text, message_id, modified_at
 			`, g.Circle, g.Links, string(st), buildStatusText(g, st), g.MessageID)
 		}
 		br := pool.SendBatch(ctx, batch)
 		for range chunk {
 			var r existingCircleRow
 			var st string
-			if err := br.QueryRow().Scan(&r.id, &r.name, &r.megaLinks, &st, &r.statusText, &r.messageID); err != nil {
+			if err := br.QueryRow().Scan(&r.id, &r.name, &r.megaLinks, &st, &r.statusText, &r.messageID, &r.modifiedAt); err != nil {
 				_ = br.Close()
-				return err
+				return nil, err
 			}
 			r.status = model.CircleStatus(st)
 			existingByName[r.name] = r
+			newlyInserted[r.name] = struct{}{}
 		}
 		if err := br.Close(); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return newlyInserted, nil
 }
 
 func loadChunkReleasesAndTracks(ctx context.Context, pool *pgxpool.Pool, circleIDs []int32) (map[int32][]existingReleaseRow, map[int32][]string, error) {
@@ -330,6 +337,7 @@ func planCircleSync(
 	currentCircle existingCircleRow,
 	existing []existingReleaseRow,
 	tracksByRelease map[int32][]string,
+	isNew bool,
 ) (*preparedCirclePlan, error) {
 	id := currentCircle.id
 	existingByLink := make(map[string]existingReleaseRow, len(existing))
@@ -400,8 +408,17 @@ func planCircleSync(
 		!work.PtrEqual(currentCircle.messageID, group.MessageID) ||
 		!slices.Equal(currentCircle.megaLinks, group.Links)
 
+	nextModAt := db.ParseModifiedAt(group.ModifiedAt)
 	hasRelChanges := len(toDeleteIDs) > 0 || len(releasesToInsert) > 0 || len(releasesToUpdate) > 0 || len(releaseIDsClearTrk) > 0
-	if !metaChanged && !hasRelChanges {
+	if !isNew && !metaChanged && !hasRelChanges {
+		if db.NeedsModifiedAtUpdate(currentCircle.modifiedAt, nextModAt) {
+			return &preparedCirclePlan{
+				circleID:       id,
+				circleName:     group.Circle,
+				nextModifiedAt: nextModAt,
+				modifiedAtOnly: true,
+			}, nil
+		}
 		return nil, nil
 	}
 
@@ -430,6 +447,7 @@ func planCircleSync(
 		nextStatus:          nextStatus,
 		nextStatusText:      nextStatusText,
 		nextMessageID:       group.MessageID,
+		nextModifiedAt:      nextModAt,
 		metaChanged:         metaChanged,
 		search:              search,
 	}, nil
@@ -546,6 +564,7 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 				string(plan.nextStatus),
 				plan.nextStatusText,
 				plan.nextMessageID,
+				plan.nextModifiedAt,
 				plan.circleID,
 				plan.search.AText,
 				plan.search.ARomaji,
@@ -593,12 +612,27 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 		if err != nil {
 			return err
 		}
-		if err := insertMissingCircles(ctx, pool, circles, existingByName); err != nil {
+		newlyInserted, err := insertMissingCircles(ctx, pool, circles, existingByName)
+		if err != nil {
 			return err
 		}
 
-		circleChunks := slices.Collect(slices.Chunk(circles, circleTxChunkSize))
+		toSync := make([]model.CrawledGroup, 0, len(circles))
+		skippedCount := 0
+		for _, g := range circles {
+			_, isNew := newlyInserted[g.Circle]
+			if !isNew {
+				if existing, ok := existingByName[g.Circle]; ok && db.ShouldSkipByModifiedAt(existing.modifiedAt, g.ModifiedAt, cfg.ForceFull) {
+					skippedCount++
+					continue
+				}
+			}
+			toSync = append(toSync, g)
+		}
+
+		circleChunks := slices.Collect(slices.Chunk(toSync, circleTxChunkSize))
 		var processed atomic.Int64
+		var modAtUpdated atomic.Int64
 
 		stats, err := work.Map(ctx, circleChunks, syncConcurrency, func(ctx context.Context, chunk []model.CrawledGroup) (chunkStat, error) {
 			return work.DoValue(ctx, work.RetryOptions{
@@ -621,7 +655,8 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 
 				maybePlans, err := work.Map(ctx, chunk, max(1, runtime.GOMAXPROCS(0)), func(_ context.Context, group model.CrawledGroup) (*preparedCirclePlan, error) {
 					currentCircle := existingByName[group.Circle]
-					plan, err := planCircleSync(group, currentCircle, releasesByCircle[currentCircle.id], tracksByRelease)
+					_, isNew := newlyInserted[group.Circle]
+					plan, err := planCircleSync(group, currentCircle, releasesByCircle[currentCircle.id], tracksByRelease, isNew)
 					if err != nil {
 						return nil, err
 					}
@@ -634,16 +669,29 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 					return chunkStat{}, err
 				}
 
+				var modAtOnly []db.ModifiedAtUpdate
 				var plans []*preparedCirclePlan
 				for _, p := range maybePlans {
-					if p != nil {
-						plans = append(plans, p)
+					if p == nil {
+						continue
 					}
+					if p.modifiedAtOnly {
+						modAtOnly = append(modAtOnly, db.ModifiedAtUpdate{ID: p.circleID, ModifiedAt: *p.nextModifiedAt})
+						continue
+					}
+					plans = append(plans, p)
+				}
+				if len(modAtOnly) > 0 {
+					if err := db.BatchUpdateModifiedAt(ctx, pool, "collection_circle", "id", modAtOnly, chunkSize); err != nil {
+						return chunkStat{}, err
+					}
+					modAtUpdated.Add(int64(len(modAtOnly)))
+					processed.Add(int64(len(modAtOnly)))
 				}
 				if len(plans) == 0 {
 					return chunkStat{}, nil
 				}
-				return applyCirclePlans(ctx, pool, plans, len(circles), &processed)
+				return applyCirclePlans(ctx, pool, plans, len(toSync), &processed)
 			})
 		})
 		if err != nil {
@@ -668,6 +716,8 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 		}
 		slog.Info("synchronized collections",
 			"circles", len(circles),
+			"skipped", skippedCount,
+			"modifiedAtUpdated", modAtUpdated.Load(),
 			"releases", relCount,
 			"errors", errCount,
 			"insertions", iCount,

@@ -202,6 +202,7 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 					releases,
 					previousFormat,
 					notes,
+					modifiedAt: new Date(),
 					searchVector,
 				})
 				.returning({ id: changeLog.id });
@@ -276,6 +277,7 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 					releases,
 					previousFormat,
 					notes,
+					modifiedAt: new Date(),
 					...(searchVector !== undefined ? { searchVector } : {}),
 				})
 				.where(eq(changeLog.id, data.id))

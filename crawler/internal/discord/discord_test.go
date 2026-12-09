@@ -72,6 +72,42 @@ func TestHostClassificationAndHelpers(t *testing.T) {
 	}
 }
 
+func TestEffectiveTimestampAndMax(t *testing.T) {
+	edited := "2025-02-01T12:00:00Z"
+	created := "2025-01-01T12:00:00Z"
+
+	if got := EffectiveTimestamp(model.DiscordMessage{Timestamp: created, TimestampEdited: &edited}); got == nil || *got != edited {
+		t.Errorf("EffectiveTimestamp(edited) = %v, want %q", got, edited)
+	}
+	if got := EffectiveTimestamp(model.DiscordMessage{Timestamp: created}); got == nil || *got != created {
+		t.Errorf("EffectiveTimestamp(created) = %v, want %q", got, created)
+	}
+	invalid := "not-a-timestamp"
+	if got := EffectiveTimestamp(model.DiscordMessage{Timestamp: created, TimestampEdited: &invalid}); got == nil || *got != created {
+		t.Errorf("EffectiveTimestamp(invalid edited fallback) = %v, want %q", got, created)
+	}
+	if got := EffectiveTimestamp(model.DiscordMessage{Timestamp: invalid}); got != nil {
+		t.Errorf("EffectiveTimestamp(invalid) = %v, want nil", got)
+	}
+
+	later := "2025-03-01T00:00:00Z"
+	if got := MaxTimestampPtr(&created, &later); got == nil || *got != later {
+		t.Errorf("MaxTimestampPtr(created, later) = %v, want %q", got, later)
+	}
+	if got := MaxTimestampPtr(&later, &created); got == nil || *got != later {
+		t.Errorf("MaxTimestampPtr(later, created) = %v, want %q", got, later)
+	}
+	if got := MaxTimestampPtr(nil, &created); got == nil || *got != created {
+		t.Errorf("MaxTimestampPtr(nil, created) = %v, want %q", got, created)
+	}
+	if got := MaxTimestampPtr(&invalid, &created); got == nil || *got != created {
+		t.Errorf("MaxTimestampPtr(invalid, created) = %v, want %q", got, created)
+	}
+	if got := MaxTimestampPtr(nil, nil); got != nil {
+		t.Errorf("MaxTimestampPtr(nil, nil) = %v, want nil", got)
+	}
+}
+
 func TestMapMessageAndJSONSerialization(t *testing.T) {
 	t.Run("default unedited message omits empty and default fields", func(t *testing.T) {
 		msg := mapMessage(apiMessage{

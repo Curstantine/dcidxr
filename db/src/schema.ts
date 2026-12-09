@@ -72,6 +72,7 @@ export const collectionCircle = pgTable(
 		status: circleStatusEnum("status").notNull().default("incomplete"),
 		statusText: text("status_text").notNull().default("Missing releases"),
 		messageId: text("message_id"),
+		modifiedAt: timestamp("modified_at", { withTimezone: true }),
 		searchVector: tsvector("search_vector")
 			.notNull()
 			.default(sql`''::tsvector`),
@@ -130,6 +131,7 @@ export const missingDiscography = pgTable(
 		messageId: text("message_id").notNull(),
 		messageIndex: integer("message_index").notNull().default(0),
 		notes: text("notes"),
+		modifiedAt: timestamp("modified_at", { withTimezone: true }),
 		searchVector: tsvector("search_vector")
 			.notNull()
 			.default(sql`''::tsvector`),
@@ -196,6 +198,7 @@ export const sharedRelease = pgTable(
 			.notNull()
 			.default(sql`ARRAY[]::text[]`),
 		notes: text("notes"),
+		modifiedAt: timestamp("modified_at", { withTimezone: true }),
 		searchVector: tsvector("search_vector")
 			.notNull()
 			.default(sql`''::tsvector`),
@@ -302,6 +305,7 @@ export const changeLog = pgTable(
 			.default(sql`ARRAY[]::text[]`),
 		previousFormat: text("previous_format"),
 		notes: text("notes"),
+		modifiedAt: timestamp("modified_at", { withTimezone: true }),
 		searchVector: tsvector("search_vector")
 			.notNull()
 			.default(sql`''::tsvector`),

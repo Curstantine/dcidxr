@@ -7,18 +7,23 @@ import (
 )
 
 func TestCollectMissingDiscographies(t *testing.T) {
+	edited := "2025-04-01T10:00:00Z"
 	messages := []model.DiscordMessage{
 		{
-			ID:      "200",
-			Content: "**Missing from discography of Circle X**\n__Lossless__\n```\n[2020] Album A\n[2021] Album B\n```\nSome note here",
+			ID:        "200",
+			Timestamp: "2025-01-01T10:00:00Z",
+			Content:   "**Missing from discography of Circle X**\n__Lossless__\n```\n[2020] Album A\n[2021] Album B\n```\nSome note here",
 		},
 		{
-			ID:      "201",
-			Content: "__100% Log (EAC)__\n```\n[2022] Album C\n```",
+			ID:              "201",
+			Timestamp:       "2025-02-01T10:00:00Z",
+			TimestampEdited: &edited,
+			Content:         "__100% Log (EAC)__\n```\n[2022] Album C\n```",
 		},
 		{
-			ID:      "202",
-			Content: "...",
+			ID:        "202",
+			Timestamp: "2025-05-01T10:00:00Z",
+			Content:   "...",
 		},
 	}
 
@@ -41,5 +46,8 @@ func TestCollectMissingDiscographies(t *testing.T) {
 	}
 	if d.Notes == nil || *d.Notes != "Some note here" {
 		t.Errorf("Notes = %v, want 'Some note here'", d.Notes)
+	}
+	if d.ModifiedAt == nil || *d.ModifiedAt != edited {
+		t.Errorf("ModifiedAt = %v, want %q", d.ModifiedAt, edited)
 	}
 }

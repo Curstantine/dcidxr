@@ -7,23 +7,37 @@ import (
 )
 
 func TestParseCLIArgs(t *testing.T) {
-	dir, pos, help, err := parseCLIArgs([]string{"--", "--dir", "custom", "collections", "transform"})
-	if err != nil || help || dir != "custom" || !slices.Equal(pos, []string{"collections", "transform"}) {
-		t.Fatalf("parseCLIArgs = (%q, %v, %v, %v)", dir, pos, help, err)
+	opts, err := parseCLIArgs([]string{"--", "--dir", "custom", "collections", "transform"})
+	if err != nil || opts.showHelp || opts.forceFull || opts.baseDir != "custom" || !slices.Equal(opts.positional, []string{"collections", "transform"}) {
+		t.Fatalf("parseCLIArgs = (%+v, %v)", opts, err)
 	}
 
-	dir, pos, help, err = parseCLIArgs([]string{"--dir=foo", "all"})
-	if err != nil || help || dir != "foo" || !slices.Equal(pos, []string{"all"}) {
-		t.Fatalf("parseCLIArgs(--dir=foo) = (%q, %v, %v, %v)", dir, pos, help, err)
+	opts, err = parseCLIArgs([]string{"--dir=foo", "--force-full", "all"})
+	if err != nil || opts.showHelp || !opts.forceFull || opts.baseDir != "foo" || !slices.Equal(opts.positional, []string{"all"}) {
+		t.Fatalf("parseCLIArgs(--dir=foo --force-full) = (%+v, %v)", opts, err)
 	}
 
-	_, _, help, err = parseCLIArgs([]string{"--help"})
-	if err != nil || !help {
-		t.Fatalf("parseCLIArgs(--help) = (help=%v, err=%v)", help, err)
+	opts, err = parseCLIArgs([]string{"collections", "push", "--force-full", "--dir", "bar"})
+	if err != nil || opts.showHelp || !opts.forceFull || opts.baseDir != "bar" || !slices.Equal(opts.positional, []string{"collections", "push"}) {
+		t.Fatalf("parseCLIArgs(flags after positional) = (%+v, %v)", opts, err)
 	}
 
-	if _, _, _, err := parseCLIArgs([]string{"--unknown-flag"}); err == nil {
+	opts, err = parseCLIArgs([]string{"--force-full=false", "all"})
+	if err != nil || opts.forceFull || !slices.Equal(opts.positional, []string{"all"}) {
+		t.Fatalf("parseCLIArgs(--force-full=false) = (%+v, %v)", opts, err)
+	}
+
+	opts, err = parseCLIArgs([]string{"--help"})
+	if err != nil || !opts.showHelp {
+		t.Fatalf("parseCLIArgs(--help) = (showHelp=%v, err=%v)", opts.showHelp, err)
+	}
+
+	if _, err := parseCLIArgs([]string{"--unknown-flag"}); err == nil {
 		t.Error("expected unknown flag error")
+	}
+
+	if _, err := parseCLIArgs([]string{"collections", "push", "--unknown-flag"}); err == nil {
+		t.Error("expected unknown flag after positional error")
 	}
 }
 

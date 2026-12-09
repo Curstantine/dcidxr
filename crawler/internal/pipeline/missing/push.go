@@ -28,19 +28,20 @@ const (
 
 var (
 	insertMissingDiscographySQL = fmt.Sprintf(`
-		INSERT INTO missing_discography (circle_name, circle_id, message_id, message_index, notes, search_vector)
-		VALUES ($1, $2, $3, $4, $5, %s)
+		INSERT INTO missing_discography (circle_name, circle_id, message_id, message_index, notes, modified_at, search_vector)
+		VALUES ($1, $2, $3, $4, $5, $6, %s)
 		RETURNING id
-	`, db.SearchVectorSQLExpr("$6", "$7", "$8", "$9", "$10", "$11"))
+	`, db.SearchVectorSQLExpr("$7", "$8", "$9", "$10", "$11", "$12"))
 
 	updateMissingDiscographySQL = fmt.Sprintf(`
 		UPDATE missing_discography
 		SET circle_name = $1,
 			circle_id = $2,
 			notes = $3,
+			modified_at = COALESCE($4, modified_at),
 			search_vector = %s
-		WHERE id = $4
-	`, db.SearchVectorSQLExpr("$5", "$6", "$7", "$8", "$9", "$10"))
+		WHERE id = $5
+	`, db.SearchVectorSQLExpr("$6", "$7", "$8", "$9", "$10", "$11"))
 )
 
 type existingDiscographyRow struct {
@@ -50,6 +51,7 @@ type existingDiscographyRow struct {
 	circleName   string
 	circleID     *int32
 	notes        *string
+	modifiedAt   *time.Time
 }
 
 type releaseSigItem struct {
@@ -64,6 +66,8 @@ type preparedEntry struct {
 	resolvedCircle  *int32
 	existingID      *int32
 	releasesChanged bool
+	modifiedAt      *time.Time
+	modifiedAtOnly  bool
 	search          db.WeightedSearchFields
 }
 
@@ -98,7 +102,7 @@ func entryReleasesSignature(releases []model.MissingReleaseEntry) string {
 
 func loadExistingDiscographies(ctx context.Context, pool *pgxpool.Pool) ([]existingDiscographyRow, map[string]existingDiscographyRow, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT id, message_id, message_index, circle_name, circle_id, notes
+		SELECT id, message_id, message_index, circle_name, circle_id, notes, modified_at
 		FROM missing_discography
 	`)
 	if err != nil {
@@ -161,6 +165,7 @@ func applyDiscographyPlans(ctx context.Context, pool *pgxpool.Pool, plans []*pre
 					plan.entry.MessageID,
 					plan.entry.MessageIndex,
 					plan.entry.Notes,
+					plan.modifiedAt,
 					plan.search.AText,
 					plan.search.ARomaji,
 					plan.search.BText,
@@ -179,6 +184,7 @@ func applyDiscographyPlans(ctx context.Context, pool *pgxpool.Pool, plans []*pre
 					plan.entry.CircleName,
 					plan.resolvedCircle,
 					plan.entry.Notes,
+					plan.modifiedAt,
 					discID,
 					plan.search.AText,
 					plan.search.ARomaji,
@@ -296,8 +302,28 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 			return err
 		}
 
-		entryChunks := slices.Collect(slices.Chunk(entries, txChunkSize))
+		toSync := make([]model.MissingDiscographyEntry, 0, len(entries))
+		var skippedLinks []db.CircleLinkUpdate
+		skippedCount := 0
+		for _, e := range entries {
+			if existing, ok := existingByKey[db.EntryKey(e.MessageID, e.MessageIndex)]; ok && db.ShouldSkipByModifiedAt(existing.modifiedAt, e.ModifiedAt, cfg.ForceFull) {
+				skippedCount++
+				if existing.circleID == nil {
+					if cid := resolveCircleID(e); cid != nil {
+						skippedLinks = append(skippedLinks, db.CircleLinkUpdate{ID: existing.id, CircleID: *cid})
+					}
+				}
+				continue
+			}
+			toSync = append(toSync, e)
+		}
+		if err := db.BatchLinkCircleIDs(ctx, pool, "missing_discography", "id", skippedLinks, chunkSize); err != nil {
+			return err
+		}
+
+		entryChunks := slices.Collect(slices.Chunk(toSync, txChunkSize))
 		var processed atomic.Int64
+		var modAtUpdated atomic.Int64
 
 		stats, err := work.Map(ctx, entryChunks, syncConcurrency, func(ctx context.Context, chunk []model.MissingDiscographyEntry) (chunkStat, error) {
 			return work.DoValue(ctx, work.RetryOptions{
@@ -319,6 +345,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 				maybePlans, err := work.Map(ctx, chunk, max(1, runtime.GOMAXPROCS(0)), func(_ context.Context, entry model.MissingDiscographyEntry) (*preparedEntry, error) {
 					resolvedCircle := resolveCircleID(entry)
 					existing, ok := existingByKey[db.EntryKey(entry.MessageID, entry.MessageIndex)]
+					nextModAt := db.ParseModifiedAt(entry.ModifiedAt)
 
 					relContents := make([]string, len(entry.Releases))
 					for i, r := range entry.Releases {
@@ -338,6 +365,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 							entry:           entry,
 							resolvedCircle:  resolvedCircle,
 							releasesChanged: len(entry.Releases) > 0,
+							modifiedAt:      nextModAt,
 							search:          search,
 						}, nil
 					}
@@ -348,6 +376,14 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 						!work.PtrEqual(existing.notes, entry.Notes)
 
 					if !releasesChanged && !metaChanged {
+						if db.NeedsModifiedAtUpdate(existing.modifiedAt, nextModAt) {
+							return &preparedEntry{
+								entry:          entry,
+								existingID:     new(existing.id),
+								modifiedAt:     nextModAt,
+								modifiedAtOnly: true,
+							}, nil
+						}
 						return nil, nil
 					}
 
@@ -360,6 +396,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 						resolvedCircle:  resolvedCircle,
 						existingID:      new(existing.id),
 						releasesChanged: releasesChanged,
+						modifiedAt:      nextModAt,
 						search:          search,
 					}, nil
 				})
@@ -367,15 +404,27 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 					return chunkStat{}, err
 				}
 
+				var modAtOnly []db.ModifiedAtUpdate
 				var plans []*preparedEntry
 				for _, p := range maybePlans {
-					if p != nil {
-						plans = append(plans, p)
+					if p == nil {
+						continue
 					}
+					if p.modifiedAtOnly {
+						modAtOnly = append(modAtOnly, db.ModifiedAtUpdate{ID: *p.existingID, ModifiedAt: *p.modifiedAt})
+						continue
+					}
+					plans = append(plans, p)
+				}
+				if len(modAtOnly) > 0 {
+					if err := db.BatchUpdateModifiedAt(ctx, pool, "missing_discography", "id", modAtOnly, chunkSize); err != nil {
+						return chunkStat{}, err
+					}
+					modAtUpdated.Add(int64(len(modAtOnly)))
 				}
 				if len(plans) == 0 {
 					n := processed.Add(int64(len(chunk)))
-					slog.Info("synchronized missing discographies", "progress", n, "total", len(entries))
+					slog.Info("synchronized missing discographies", "progress", n, "total", len(toSync))
 					return chunkStat{}, nil
 				}
 
@@ -385,7 +434,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 				}
 
 				n := processed.Add(int64(len(chunk)))
-				slog.Info("synchronized missing discographies", "progress", n, "total", len(entries))
+				slog.Info("synchronized missing discographies", "progress", n, "total", len(toSync))
 				return stat, nil
 			})
 		})
@@ -409,6 +458,8 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 		}
 		slog.Info("synchronized missing discographies complete",
 			"discographies", len(entries),
+			"skipped", skippedCount,
+			"modifiedAtUpdated", modAtUpdated.Load(),
 			"releases", totalReleases,
 			"insertions", iCount,
 			"updates", uCount,

@@ -675,6 +675,7 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 						infoLinks,
 						images,
 						notes,
+						modifiedAt: new Date(),
 						searchVector,
 					})
 					.returning({

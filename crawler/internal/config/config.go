@@ -54,6 +54,7 @@ type Config struct {
 	DatabaseURL     string
 	DiscordBotToken string
 	R2              R2Config
+	ForceFull       bool
 }
 
 // HasDiscord reports whether a Discord bot token is configured.

@@ -145,6 +145,7 @@ type GroupBase struct {
 	MissingMessageID *string  `json:"missingMessageId"`
 	Status           *string  `json:"status"`
 	StatusMeta       *string  `json:"statusMeta"`
+	ModifiedAt       *string  `json:"modifiedAt,omitempty"`
 }
 
 type TransformOutputPayload struct {
@@ -190,6 +191,7 @@ type MissingDiscographyEntry struct {
 	MessageIDs   []string              `json:"messageIds"`
 	Releases     []MissingReleaseEntry `json:"releases"`
 	Notes        *string               `json:"notes"`
+	ModifiedAt   *string               `json:"modifiedAt,omitempty"`
 }
 
 type MissingTransformOutputPayload struct {
@@ -234,6 +236,7 @@ type SharedReleaseEntry struct {
 	InfoLinks     []SharedInfoLinkEntry     `json:"infoLinks"`
 	Attachments   []SharedAttachmentSource  `json:"attachments"`
 	Notes         *string                   `json:"notes"`
+	ModifiedAt    *string                   `json:"modifiedAt,omitempty"`
 }
 
 type SharingTransformOutputPayload struct {
@@ -284,6 +287,7 @@ type ChangeLogEntryItem struct {
 	Releases            []string        `json:"releases"`
 	PreviousFormat      *string         `json:"previousFormat"`
 	Notes               *string         `json:"notes"`
+	ModifiedAt          *string         `json:"modifiedAt,omitempty"`
 }
 
 type ChangeLogTransformOutputPayload struct {

@@ -54,30 +54,37 @@ func formatDuration(d time.Duration) string {
 
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, `Usage:
-  crawler [--dir <path>] all
-  crawler [--dir <path>] collections all
+  crawler [--dir <path>] [--force-full] all
+  crawler [--dir <path>] [--force-full] collections all
   crawler [--dir <path>] collections fetch [outputPath] [channelId]
   crawler [--dir <path>] collections transform [inputPath] [outputPath]
-  crawler [--dir <path>] collections crawl [inputPath] [outputPath]
-  crawler [--dir <path>] collections push [inputPath]
-  crawler [--dir <path>] missing all
+  crawler [--dir <path>] [--force-full] collections crawl [inputPath] [outputPath]
+  crawler [--dir <path>] [--force-full] collections push [inputPath]
+  crawler [--dir <path>] [--force-full] missing all
   crawler [--dir <path>] missing fetch [outputPath] [channelId]
   crawler [--dir <path>] missing transform [inputPath] [outputPath]
-  crawler [--dir <path>] missing push [inputPath]
-  crawler [--dir <path>] <misc|ost|upload> all
+  crawler [--dir <path>] [--force-full] missing push [inputPath]
+  crawler [--dir <path>] [--force-full] <misc|ost|upload> all
   crawler [--dir <path>] <misc|ost|upload> fetch [outputPath] [channelId]
   crawler [--dir <path>] <misc|ost|upload> transform [inputPath] [outputPath]
   crawler [--dir <path>] <misc|ost|upload> download-images [inputPath] [manifestPath]
   crawler [--dir <path>] <misc|ost|upload> upload-images [inputPath] [outputPath]
   crawler [--dir <path>] <misc|ost|upload> images [inputPath] [outputPath]
-  crawler [--dir <path>] <misc|ost|upload> push [inputPath]
-  crawler [--dir <path>] change-log all
+  crawler [--dir <path>] [--force-full] <misc|ost|upload> push [inputPath]
+  crawler [--dir <path>] [--force-full] change-log all
   crawler [--dir <path>] change-log fetch [outputPath] [channelId]
   crawler [--dir <path>] change-log transform [inputPath] [outputPath]
-  crawler [--dir <path>] change-log push [inputPath]`)
+  crawler [--dir <path>] [--force-full] change-log push [inputPath]`)
 }
 
-func parseCLIArgs(args []string) (baseDir string, positional []string, showHelp bool, err error) {
+type cliOptions struct {
+	baseDir    string
+	forceFull  bool
+	positional []string
+	showHelp   bool
+}
+
+func parseCLIArgs(args []string) (cliOptions, error) {
 	cleaned := make([]string, 0, len(args))
 	for _, a := range args {
 		if a == "--" {
@@ -89,15 +96,34 @@ func parseCLIArgs(args []string) (baseDir string, positional []string, showHelp 
 	fs := flag.NewFlagSet("crawler", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	dirFlag := fs.String("dir", ".", "working directory for .env.local and dist/")
+	forceFullFlag := fs.Bool("force-full", false, "ignore modified_at timestamps and perform a full sync")
 
-	if err := fs.Parse(cleaned); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return *dirFlag, nil, true, nil
+	var positional []string
+	rem := cleaned
+	for len(rem) > 0 {
+		if err := fs.Parse(rem); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return cliOptions{
+					baseDir:   *dirFlag,
+					forceFull: *forceFullFlag,
+					showHelp:  true,
+				}, nil
+			}
+			return cliOptions{}, err
 		}
-		return "", nil, false, err
+		rest := fs.Args()
+		if len(rest) == 0 {
+			break
+		}
+		positional = append(positional, rest[0])
+		rem = rest[1:]
 	}
 
-	return *dirFlag, fs.Args(), false, nil
+	return cliOptions{
+		baseDir:    *dirFlag,
+		forceFull:  *forceFullFlag,
+		positional: positional,
+	}, nil
 }
 
 func runGroupAll(ctx context.Context, cfg config.Config, group model.ChannelGroup) error {
@@ -120,7 +146,7 @@ func runGroupAll(ctx context.Context, cfg config.Config, group model.ChannelGrou
 				return err
 			}
 			slog.Info("running collections crawl")
-			if err := collections.Crawl(ctx, cfg, "", ""); err != nil {
+			if err := collections.Crawl(ctx, cfg, "", "", pool); err != nil {
 				return err
 			}
 			slog.Info("running collections push")
@@ -206,7 +232,7 @@ func runAllDAG(ctx context.Context, cfg config.Config) error {
 		slog.Info("phase 2: MEGA crawl and sharing image pipelines")
 		g2, ctx2 := errgroup.WithContext(ctx)
 		g2.Go(func() error {
-			return collections.Crawl(ctx2, cfg, "", "")
+			return collections.Crawl(ctx2, cfg, "", "", pool)
 		})
 		for _, channel := range model.ShareChannels() {
 			g2.Go(func() error {
@@ -242,17 +268,19 @@ func runAllDAG(ctx context.Context, cfg config.Config) error {
 }
 
 func run(ctx context.Context, args []string) error {
-	baseDir, positional, showHelp, err := parseCLIArgs(args)
+	opts, err := parseCLIArgs(args)
 	if err != nil {
 		printUsage(os.Stderr)
 		return err
 	}
-	if showHelp {
+	if opts.showHelp {
 		printUsage(os.Stderr)
 		return nil
 	}
 
-	cfg := config.Load(baseDir)
+	cfg := config.Load(opts.baseDir)
+	cfg.ForceFull = opts.forceFull
+	positional := opts.positional
 
 	var subcommand, action, inputArg, outputArg string
 	if len(positional) > 0 {
@@ -300,7 +328,7 @@ func run(ctx context.Context, args []string) error {
 		case "transform":
 			return collections.Transform(ctx, cfg, inputArg, outputArg)
 		case "crawl":
-			return collections.Crawl(ctx, cfg, inputArg, outputArg)
+			return collections.Crawl(ctx, cfg, inputArg, outputArg, nil)
 		case "push":
 			return collections.Push(ctx, cfg, inputArg, nil)
 		}

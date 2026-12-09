@@ -463,6 +463,7 @@ func extractImageAttachments(attachments []model.DiscordAttachment) []model.Shar
 type parsedMessageCandidate struct {
 	messageID     string
 	postedAt      string
+	modifiedAt    *string
 	authorName    *string
 	title         string
 	needsReplyRef bool
@@ -772,6 +773,7 @@ func parseSingleSharingMessage(msg model.DiscordMessage) *parsedMessageCandidate
 	return &parsedMessageCandidate{
 		messageID:     messageID,
 		postedAt:      postedAt,
+		modifiedAt:    discord.EffectiveTimestamp(msg),
 		authorName:    resolveAuthorName(msg.Author),
 		title:         title,
 		needsReplyRef: needsReplyRef,
@@ -798,6 +800,7 @@ func ParseSharingMessages(ctx context.Context, messages []model.DiscordMessage) 
 
 	// Pass 2: sequentially resolve Re: <parentTitle> reply fallbacks in chronological order.
 	titleByMsgID := make(map[string]string, len(candidates))
+	modAtByMsgID := make(map[string]*string, len(candidates))
 	releases := make([]model.SharedReleaseEntry, 0, len(candidates))
 
 	for _, c := range candidates {
@@ -805,14 +808,17 @@ func ParseSharingMessages(ctx context.Context, messages []model.DiscordMessage) 
 			continue
 		}
 		title := c.title
+		modAt := c.modifiedAt
 		if c.needsReplyRef {
 			parentTitle, ok := titleByMsgID[c.refID]
 			if !ok {
 				continue
 			}
 			title = "Re: " + parentTitle
+			modAt = discord.MaxTimestampPtr(c.modifiedAt, modAtByMsgID[c.refID])
 		}
 		titleByMsgID[c.messageID] = title
+		modAtByMsgID[c.messageID] = modAt
 
 		event, artist, album, catalog, format, formatKind := parseHeadlineMetadata(
 			title, c.legacyArtist, c.legacyName, c.legacyFormat, c.downloadLinks,
@@ -834,6 +840,7 @@ func ParseSharingMessages(ctx context.Context, messages []model.DiscordMessage) 
 			InfoLinks:     c.infoLinks,
 			Attachments:   c.attachments,
 			Notes:         c.notes,
+			ModifiedAt:    modAt,
 		})
 	}
 	return releases, nil

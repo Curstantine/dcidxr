@@ -7,12 +7,14 @@ import (
 )
 
 func TestCollectEntries(t *testing.T) {
+	edited := "2025-02-02T10:00:00Z"
 	messages := []model.DiscordMessage{
 		{
-			ID:        "300",
-			Type:      "Default",
-			Timestamp: "2025-02-01T10:00:00Z",
-			Content:   "Added:\n\n> **IOSYS**\n> [2024] IOSYS — Album One\n\nprev = MP3 | Upgraded to lossless\n\nhttps://discord.com/channels/1/701432222187782174/555666",
+			ID:              "300",
+			Type:            "Default",
+			Timestamp:       "2025-02-01T10:00:00Z",
+			TimestampEdited: &edited,
+			Content:         "Added:\n\n> **IOSYS**\n> [2024] IOSYS — Album One\n\nprev = MP3 | Upgraded to lossless\n\nhttps://discord.com/channels/1/701432222187782174/555666",
 		},
 		{
 			ID:        "301",
@@ -45,5 +47,8 @@ func TestCollectEntries(t *testing.T) {
 	}
 	if e.Notes == nil || *e.Notes != "Upgraded to lossless" {
 		t.Errorf("Notes = %v, want 'Upgraded to lossless'", e.Notes)
+	}
+	if e.ModifiedAt == nil || *e.ModifiedAt != edited {
+		t.Errorf("ModifiedAt = %v, want %q", e.ModifiedAt, edited)
 	}
 }

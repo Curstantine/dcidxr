@@ -7,13 +7,15 @@ import (
 )
 
 func TestParseSharingMessages(t *testing.T) {
+	parentEdited := "2025-03-02T12:00:00Z"
 	messages := []model.DiscordMessage{
 		{
-			ID:        "400",
-			Type:      "Default",
-			Timestamp: "2025-03-01T12:00:00Z",
-			Author:    &model.DiscordAuthor{Name: "user1", Nickname: "Uploader"},
-			Content:   "[C105] [Circle Z] Best Album [FLAC] {CZ-001}\nGenre: Electronic\nDL: https://mega.nz/file/abc#xyz\nInfo: https://vgmdb.net/album/42\nArchive pass: secret\n@someuser",
+			ID:              "400",
+			Type:            "Default",
+			Timestamp:       "2025-03-01T12:00:00Z",
+			TimestampEdited: &parentEdited,
+			Author:          &model.DiscordAuthor{Name: "user1", Nickname: "Uploader"},
+			Content:         "[C105] [Circle Z] Best Album [FLAC] {CZ-001}\nGenre: Electronic\nDL: https://mega.nz/file/abc#xyz\nInfo: https://vgmdb.net/album/42\nArchive pass: secret\n@someuser",
 			Attachments: []model.DiscordAttachment{
 				{ID: "att1", URL: "https://cdn.discordapp.com/attachments/1/2/cover.png", FileName: "cover.png", FileSizeBytes: 1234},
 				{ID: "att2", URL: "https://cdn.discordapp.com/attachments/1/2/booklet.pdf", FileName: "booklet.pdf", FileSizeBytes: 5678},
@@ -64,5 +66,11 @@ func TestParseSharingMessages(t *testing.T) {
 
 	if releases[1].Title != "Re: "+r.Title {
 		t.Errorf("reply Title = %q, want Re: %q", releases[1].Title, r.Title)
+	}
+	if r.ModifiedAt == nil || *r.ModifiedAt != parentEdited {
+		t.Errorf("parent ModifiedAt = %v, want %q", r.ModifiedAt, parentEdited)
+	}
+	if releases[1].ModifiedAt == nil || *releases[1].ModifiedAt != parentEdited {
+		t.Errorf("reply ModifiedAt = %v, want %q", releases[1].ModifiedAt, parentEdited)
 	}
 }

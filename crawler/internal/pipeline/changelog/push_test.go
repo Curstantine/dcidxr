@@ -1,0 +1,75 @@
+package changelog
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Curstantine/dcidxr/crawler/internal/db"
+	"github.com/Curstantine/dcidxr/crawler/internal/model"
+)
+
+func TestDiffChangeLogEntriesModifiedAt(t *testing.T) {
+	postedAt := time.Date(2025, 2, 1, 10, 0, 0, 0, time.UTC)
+	dbOld := time.Date(2025, 2, 1, 10, 0, 0, 0, time.UTC)
+	dbNewer := time.Date(2025, 3, 1, 10, 0, 0, 0, time.UTC)
+
+	circleName := "IOSYS"
+	oldMod := "2025-02-01T10:00:00Z"
+	newMod := "2025-02-02T10:00:00Z"
+
+	existing := map[string]existingChangeLogRow{
+		"1:0": {
+			id: 1, messageID: "1", messageIndex: 0, postedAt: postedAt,
+			action: model.ActionAdded, circleName: &circleName, circleID: nil,
+			releases: []string{}, modifiedAt: &dbNewer,
+		},
+		"2:0": {
+			id: 2, messageID: "2", messageIndex: 0, postedAt: postedAt,
+			action: model.ActionAdded, circleName: &circleName,
+			releases: []string{}, modifiedAt: &dbOld,
+		},
+		"3:0": {
+			id: 3, messageID: "3", messageIndex: 0, postedAt: postedAt,
+			action: model.ActionAdded, circleName: &circleName,
+			releases: []string{}, modifiedAt: nil,
+		},
+	}
+
+	entries := []model.ChangeLogEntryItem{
+		{
+			MessageID: "1", MessageIndex: 0, PostedAt: postedAt.Format(time.RFC3339Nano),
+			Action: model.ActionUpdated, CircleName: &circleName, Releases: []string{}, ModifiedAt: &oldMod,
+		},
+		{
+			MessageID: "2", MessageIndex: 0, PostedAt: postedAt.Format(time.RFC3339Nano),
+			Action: model.ActionUpdated, CircleName: &circleName, Releases: []string{}, ModifiedAt: &newMod,
+		},
+		{
+			MessageID: "3", MessageIndex: 0, PostedAt: postedAt.Format(time.RFC3339Nano),
+			Action: model.ActionAdded, CircleName: &circleName, Releases: []string{}, ModifiedAt: &oldMod,
+		},
+	}
+
+	changed, modAtOnly, skippedLinks, skipped := diffChangeLogEntries(entries, existing, nil, false)
+	if skipped != 1 {
+		t.Errorf("skipped = %d, want 1", skipped)
+	}
+	if len(skippedLinks) != 0 {
+		t.Errorf("skippedLinks = %+v, want 0 (nil lookup)", skippedLinks)
+	}
+	if len(changed) != 1 || changed[0].MessageID != "2" {
+		t.Errorf("changed = %+v, want only message 2", changed)
+	}
+	if len(modAtOnly) != 1 || modAtOnly[0].ID != 3 {
+		t.Errorf("modAtOnly = %+v, want only ID 3", modAtOnly)
+	}
+
+	// Verify forceFull bypasses timestamp skip
+	changedFull, _, _, skippedFull := diffChangeLogEntries(entries, existing, (*db.CircleLookup)(nil), true)
+	if skippedFull != 0 {
+		t.Errorf("forceFull skipped = %d, want 0", skippedFull)
+	}
+	if len(changedFull) != 2 {
+		t.Errorf("forceFull changed = %d, want 2", len(changedFull))
+	}
+}

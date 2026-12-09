@@ -60,6 +60,48 @@ func ParseTimestamp(s string) (time.Time, bool) {
 	return t, true
 }
 
+// EffectiveTimestamp returns TimestampEdited if present and valid RFC3339, else Timestamp if valid, else nil.
+func EffectiveTimestamp(msg model.DiscordMessage) *string {
+	if msg.TimestampEdited != nil {
+		if ts := strings.TrimSpace(*msg.TimestampEdited); ts != "" {
+			if _, ok := ParseTimestamp(ts); ok {
+				return new(ts)
+			}
+		}
+	}
+	if ts := strings.TrimSpace(msg.Timestamp); ts != "" {
+		if _, ok := ParseTimestamp(ts); ok {
+			return new(ts)
+		}
+	}
+	return nil
+}
+
+// MaxTimestampPtr returns the later timestamp string pointer, handling nil or invalid strings gracefully.
+func MaxTimestampPtr(a, b *string) *string {
+	var ta, tb time.Time
+	var okA, okB bool
+	if a != nil {
+		ta, okA = ParseTimestamp(strings.TrimSpace(*a))
+	}
+	if b != nil {
+		tb, okB = ParseTimestamp(strings.TrimSpace(*b))
+	}
+	switch {
+	case okA && okB:
+		if tb.After(ta) {
+			return new(strings.TrimSpace(*b))
+		}
+		return new(strings.TrimSpace(*a))
+	case okA:
+		return new(strings.TrimSpace(*a))
+	case okB:
+		return new(strings.TrimSpace(*b))
+	default:
+		return nil
+	}
+}
+
 var (
 	invisibleReplacer     = strings.NewReplacer("\uFEFF", "", "\u2068", "", "\u2069", "", "\u200B", "")
 	clearedSlotRegex      = regexp.MustCompile(`^(?:\*\*\s*\*\*|\*{1,3}|▬+|-+|_+)$`)

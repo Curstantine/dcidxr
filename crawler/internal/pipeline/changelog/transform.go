@@ -113,7 +113,7 @@ func extractCircleName(releases []string, boldCircleName, firstLine string) *str
 	return nil
 }
 
-func parseChangeLogBlock(block, messageID string, messageIndex int, postedAt string) *model.ChangeLogEntryItem {
+func parseChangeLogBlock(block, messageID string, messageIndex int, postedAt string, modifiedAt *string) *model.ChangeLogEntryItem {
 	var collectionLink string
 	var collectionMessageID *string
 	if m := collectionsChannelLinkRe.FindStringSubmatch(block); len(m) > 1 {
@@ -221,6 +221,7 @@ func parseChangeLogBlock(block, messageID string, messageIndex int, postedAt str
 		Releases:            releases,
 		PreviousFormat:      previousFormat,
 		Notes:               notes,
+		ModifiedAt:          modifiedAt,
 	}
 }
 
@@ -247,13 +248,14 @@ func CollectEntries(ctx context.Context, messages []model.DiscordMessage) ([]mod
 			return nil, nil
 		}
 
+		modAt := discord.EffectiveTimestamp(msg)
 		rawParagraphs := paragraphSplitRe.Split(cleaned, -1)
 		blocks := mergeOrphanParagraphs(rawParagraphs)
 
 		var out []model.ChangeLogEntryItem
 		msgIdx := 0
 		for _, blk := range blocks {
-			if entry := parseChangeLogBlock(blk, messageID, msgIdx, postedAt); entry != nil {
+			if entry := parseChangeLogBlock(blk, messageID, msgIdx, postedAt, modAt); entry != nil {
 				out = append(out, *entry)
 				msgIdx++
 			}

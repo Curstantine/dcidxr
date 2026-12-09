@@ -43,11 +43,11 @@ func buildUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 		INSERT INTO shared_release (
 			channel, message_id, posted_at, author_name, title,
 			event, artist, album, catalog, format, format_kind, genre,
-			download_links, info_links, images, notes, search_vector
+			download_links, info_links, images, notes, modified_at, search_vector
 		) VALUES (
 			$1::share_channel, $2, $3, $4, $5,
 			$6, $7, $8, $9, $10, $11::share_format_kind, $12,
-			$13::jsonb, $14::jsonb, $15, $16, %s
+			$13::jsonb, $14::jsonb, $15, $16, $17, %s
 		)
 		ON CONFLICT (channel, message_id) DO UPDATE SET
 			posted_at = EXCLUDED.posted_at,
@@ -64,8 +64,9 @@ func buildUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 			info_links = EXCLUDED.info_links,
 			%s
 			notes = EXCLUDED.notes,
+			modified_at = COALESCE(EXCLUDED.modified_at, shared_release.modified_at),
 			search_vector = EXCLUDED.search_vector
-	`, db.SearchVectorSQLExpr("$17", "$18", "$19", "$20", "$21", "$22"), imagesUpdateClause)
+	`, db.SearchVectorSQLExpr("$18", "$19", "$20", "$21", "$22", "$23"), imagesUpdateClause)
 }
 
 var (
@@ -90,19 +91,21 @@ type existingSharedRow struct {
 	infoLinks     []byte
 	images        []string
 	notes         *string
+	modifiedAt    *time.Time
 }
 
 type changedEntry struct {
-	entry  model.SharedReleaseEntry
-	dlJSON []byte
-	inJSON []byte
-	images []string
+	entry      model.SharedReleaseEntry
+	dlJSON     []byte
+	inJSON     []byte
+	images     []string
+	modifiedAt *time.Time
 }
 
 func loadExistingSharedRows(ctx context.Context, pool *pgxpool.Pool, channel model.ShareChannel) ([]existingSharedRow, map[string]existingSharedRow, error) {
 	rows, err := pool.Query(ctx, `
 		SELECT id, message_id, posted_at, author_name, title, event, artist, album,
-		       catalog, format, format_kind::text, genre, download_links, info_links, images, notes
+		       catalog, format, format_kind::text, genre, download_links, info_links, images, notes, modified_at
 		FROM shared_release
 		WHERE channel = $1::share_channel
 	`, string(channel))
@@ -115,7 +118,7 @@ func loadExistingSharedRows(ctx context.Context, pool *pgxpool.Pool, channel mod
 		var fk string
 		err := row.Scan(
 			&r.id, &r.messageID, &r.postedAt, &r.authorName, &r.title, &r.event, &r.artist, &r.album,
-			&r.catalog, &r.format, &fk, &r.genre, &r.downloadLinks, &r.infoLinks, &r.images, &r.notes,
+			&r.catalog, &r.format, &fk, &r.genre, &r.downloadLinks, &r.infoLinks, &r.images, &r.notes, &r.modifiedAt,
 		)
 		r.formatKind = model.ShareFormatKind(fk)
 		return r, err
@@ -136,16 +139,26 @@ func diffSharedEntries(
 	existingByMsgID map[string]existingSharedRow,
 	hasImagesIndex bool,
 	imagesByMessageID map[string][]string,
-) ([]changedEntry, error) {
+	forceFull bool,
+) ([]changedEntry, []db.ModifiedAtUpdate, int, error) {
 	var changed []changedEntry
+	var modAtOnly []db.ModifiedAtUpdate
+	skipped := 0
+
 	for _, entry := range entries {
+		existing, ok := existingByMsgID[entry.MessageID]
+		if ok && db.ShouldSkipByModifiedAt(existing.modifiedAt, entry.ModifiedAt, forceFull) {
+			skipped++
+			continue
+		}
+
 		dlJSON, err := json.Marshal(entry.DownloadLinks)
 		if err != nil {
-			return nil, err
+			return nil, nil, 0, err
 		}
 		inJSON, err := json.Marshal(entry.InfoLinks)
 		if err != nil {
-			return nil, err
+			return nil, nil, 0, err
 		}
 
 		var nextImages []string
@@ -156,12 +169,12 @@ func diffSharedEntries(
 			}
 		}
 
-		existing, ok := existingByMsgID[entry.MessageID]
+		nextModAt := db.ParseModifiedAt(entry.ModifiedAt)
 		if !ok {
 			if nextImages == nil {
 				nextImages = []string{}
 			}
-			changed = append(changed, changedEntry{entry: entry, dlJSON: dlJSON, inJSON: inJSON, images: nextImages})
+			changed = append(changed, changedEntry{entry: entry, dlJSON: dlJSON, inJSON: inJSON, images: nextImages, modifiedAt: nextModAt})
 			continue
 		}
 
@@ -187,10 +200,12 @@ func diffSharedEntries(
 			!bytes.Equal(existing.downloadLinks, dlJSON) ||
 			!bytes.Equal(existing.infoLinks, inJSON) ||
 			!slices.Equal(existing.images, nextImages) {
-			changed = append(changed, changedEntry{entry: entry, dlJSON: dlJSON, inJSON: inJSON, images: nextImages})
+			changed = append(changed, changedEntry{entry: entry, dlJSON: dlJSON, inJSON: inJSON, images: nextImages, modifiedAt: nextModAt})
+		} else if db.NeedsModifiedAtUpdate(existing.modifiedAt, nextModAt) {
+			modAtOnly = append(modAtOnly, db.ModifiedAtUpdate{ID: existing.id, ModifiedAt: *nextModAt})
 		}
 	}
-	return changed, nil
+	return changed, modAtOnly, skipped, nil
 }
 
 func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.ShareChannel, batch []changedEntry, upsertSQL string) error {
@@ -244,6 +259,7 @@ func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.Shar
 			string(p.item.inJSON),
 			p.item.images,
 			p.item.entry.Notes,
+			p.item.modifiedAt,
 			p.search.AText,
 			p.search.ARomaji,
 			p.search.BText,
@@ -316,8 +332,12 @@ func Push(ctx context.Context, cfg config.Config, channel model.ShareChannel, in
 			return err
 		}
 
-		changedEntries, err := diffSharedEntries(entries, existingByMsgID, hasImagesIndex, imagesByMessageID)
+		changedEntries, modAtOnly, skippedCount, err := diffSharedEntries(entries, existingByMsgID, hasImagesIndex, imagesByMessageID, cfg.ForceFull)
 		if err != nil {
+			return err
+		}
+
+		if err := db.BatchUpdateModifiedAt(ctx, pool, "shared_release", "id", modAtOnly, deleteChunkSize); err != nil {
 			return err
 		}
 
@@ -353,6 +373,8 @@ func Push(ctx context.Context, cfg config.Config, channel model.ShareChannel, in
 		slog.Info("synchronized sharing channel complete",
 			"channel", channel,
 			"releases", len(entries),
+			"skipped", skippedCount,
+			"modifiedAtUpdated", len(modAtOnly),
 			"changed", len(changedEntries),
 			"staleDeleted", deletedCount,
 		)

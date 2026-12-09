@@ -287,6 +287,7 @@ export const createCircle = createServerFn({ method: "POST" })
 					statusText,
 					megaLinks,
 					messageId,
+					modifiedAt: new Date(),
 					searchVector,
 				})
 				.returning({ id: collectionCircle.id, name: collectionCircle.name });
@@ -486,6 +487,7 @@ export const updateCircle = createServerFn({ method: "POST" })
 					statusText,
 					megaLinks,
 					messageId,
+					modifiedAt: new Date(),
 					...(searchVector !== undefined ? { searchVector } : {}),
 				})
 				.where(eq(collectionCircle.id, data.id))
