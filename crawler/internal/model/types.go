@@ -92,28 +92,25 @@ type DiscordGuild struct {
 }
 
 type DiscordChannel struct {
-	ID   string `json:"id"`
-	Name string `json:"name,omitempty"`
+	ID string `json:"id"`
 }
 
 type DiscordAuthor struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Nickname string `json:"nickname"`
-	IsBot    bool   `json:"isBot"`
+	Name     string `json:"name,omitempty"`
+	Nickname string `json:"nickname,omitempty"`
+	IsBot    bool   `json:"isBot,omitempty"`
 }
 
 type DiscordMention struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Nickname string `json:"nickname"`
+	Name     string `json:"name,omitempty"`
+	Nickname string `json:"nickname,omitempty"`
 }
 
 type DiscordAttachment struct {
 	ID            string `json:"id"`
 	URL           string `json:"url"`
-	FileName      string `json:"fileName"`
-	FileSizeBytes int64  `json:"fileSizeBytes"`
+	FileName      string `json:"fileName,omitempty"`
+	FileSizeBytes int64  `json:"fileSizeBytes,omitempty"`
 }
 
 type DiscordReference struct {
@@ -121,22 +118,22 @@ type DiscordReference struct {
 }
 
 type DiscordMessage struct {
-	ID          string              `json:"id"`
-	Type        string              `json:"type"`
-	Timestamp   string              `json:"timestamp"`
-	IsPinned    bool                `json:"isPinned"`
-	Content     string              `json:"content"`
-	Author      *DiscordAuthor      `json:"author,omitempty"`
-	Mentions    []DiscordMention    `json:"mentions"`
-	Attachments []DiscordAttachment `json:"attachments"`
-	Reference   *DiscordReference   `json:"reference,omitempty"`
+	ID              string              `json:"id"`
+	Type            string              `json:"type,omitempty"`
+	Timestamp       string              `json:"timestamp"`
+	TimestampEdited *string             `json:"timestampEdited,omitempty"`
+	IsPinned        bool                `json:"isPinned,omitempty"`
+	Content         string              `json:"content,omitempty"`
+	Author          *DiscordAuthor      `json:"author,omitempty"`
+	Mentions        []DiscordMention    `json:"mentions,omitempty"`
+	Attachments     []DiscordAttachment `json:"attachments,omitempty"`
+	Reference       *DiscordReference   `json:"reference,omitempty"`
 }
 
 type DiscordExportPayload struct {
-	Guild      *DiscordGuild    `json:"guild,omitempty"`
-	Channel    *DiscordChannel  `json:"channel,omitempty"`
-	ExportedAt string           `json:"exportedAt,omitempty"`
-	Messages   []DiscordMessage `json:"messages"`
+	Guild    *DiscordGuild    `json:"guild,omitempty"`
+	Channel  *DiscordChannel  `json:"channel,omitempty"`
+	Messages []DiscordMessage `json:"messages"`
 }
 
 // Collections pipeline types

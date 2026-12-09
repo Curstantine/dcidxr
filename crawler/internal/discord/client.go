@@ -31,7 +31,6 @@ const (
 )
 
 var messageTypeNames = map[int]string{
-	0:  "Default",
 	1:  "RecipientAdd",
 	2:  "RecipientRemove",
 	3:  "Call",
@@ -65,6 +64,7 @@ type apiMessage struct {
 	ID               string          `json:"id"`
 	Type             int             `json:"type"`
 	Timestamp        string          `json:"timestamp"`
+	EditedTimestamp  *string         `json:"edited_timestamp"`
 	Pinned           bool            `json:"pinned"`
 	Content          string          `json:"content"`
 	Author           *apiUser        `json:"author"`
@@ -77,7 +77,6 @@ type apiMessage struct {
 
 type apiChannel struct {
 	ID      string `json:"id"`
-	Name    string `json:"name"`
 	GuildID string `json:"guild_id"`
 }
 
@@ -219,15 +218,19 @@ func requestJSON[T any](ctx context.Context, c *Client, endpoint string) (T, err
 	})
 }
 
-func resolveInlineMentions(content string, mentions []model.DiscordMention) string {
+func resolveInlineMentions(content string, mentions []apiUser) string {
 	if content == "" || len(mentions) == 0 {
 		return content
 	}
 	mentionMap := make(map[string]string, len(mentions))
-	for _, m := range mentions {
-		display := cmp.Or(strings.TrimSpace(m.Nickname), strings.TrimSpace(m.Name))
-		if m.ID != "" && display != "" {
-			mentionMap[m.ID] = "@" + display
+	for _, u := range mentions {
+		var globalName string
+		if u.GlobalName != nil {
+			globalName = strings.TrimSpace(*u.GlobalName)
+		}
+		display := cmp.Or(globalName, strings.TrimSpace(u.Username))
+		if u.ID != "" && display != "" {
+			mentionMap[u.ID] = "@" + display
 		}
 	}
 	if len(mentionMap) == 0 {
@@ -245,23 +248,25 @@ func resolveInlineMentions(content string, mentions []model.DiscordMention) stri
 }
 
 func mapMessage(m apiMessage) model.DiscordMessage {
-	mentions := make([]model.DiscordMention, 0, len(m.Mentions))
+	var mentions []model.DiscordMention
 	for _, u := range m.Mentions {
 		name := strings.TrimSpace(u.Username)
-		nick := name
+		var nick string
 		if u.GlobalName != nil {
-			if gn := strings.TrimSpace(*u.GlobalName); gn != "" {
+			if gn := strings.TrimSpace(*u.GlobalName); gn != "" && gn != name {
 				nick = gn
 			}
 		}
+		if name == "" && nick == "" {
+			continue
+		}
 		mentions = append(mentions, model.DiscordMention{
-			ID:       u.ID,
 			Name:     name,
 			Nickname: nick,
 		})
 	}
 
-	attachments := make([]model.DiscordAttachment, 0, len(m.Attachments))
+	var attachments []model.DiscordAttachment
 	for _, a := range m.Attachments {
 		attachments = append(attachments, model.DiscordAttachment{
 			ID:            a.ID,
@@ -271,22 +276,37 @@ func mapMessage(m apiMessage) model.DiscordMessage {
 		})
 	}
 
-	typeName, ok := messageTypeNames[m.Type]
-	if !ok {
-		typeName = strconv.Itoa(m.Type)
+	var typeName string
+	if m.Type != 0 {
+		var ok bool
+		typeName, ok = messageTypeNames[m.Type]
+		if !ok {
+			typeName = strconv.Itoa(m.Type)
+		}
+	}
+
+	var timestampEdited *string
+	if m.EditedTimestamp != nil {
+		if ts := strings.TrimSpace(*m.EditedTimestamp); ts != "" {
+			timestampEdited = new(ts)
+		}
 	}
 
 	var author *model.DiscordAuthor
 	if m.Author != nil {
-		nick := m.Author.Username
-		if m.Author.GlobalName != nil && *m.Author.GlobalName != "" {
-			nick = *m.Author.GlobalName
+		name := strings.TrimSpace(m.Author.Username)
+		var nick string
+		if m.Author.GlobalName != nil {
+			if gn := strings.TrimSpace(*m.Author.GlobalName); gn != "" && gn != name {
+				nick = gn
+			}
 		}
-		author = &model.DiscordAuthor{
-			ID:       m.Author.ID,
-			Name:     m.Author.Username,
-			Nickname: nick,
-			IsBot:    m.Author.Bot,
+		if name != "" || nick != "" || m.Author.Bot {
+			author = &model.DiscordAuthor{
+				Name:     name,
+				Nickname: nick,
+				IsBot:    m.Author.Bot,
+			}
 		}
 	}
 
@@ -296,15 +316,16 @@ func mapMessage(m apiMessage) model.DiscordMessage {
 	}
 
 	return model.DiscordMessage{
-		ID:          m.ID,
-		Type:        typeName,
-		Timestamp:   m.Timestamp,
-		IsPinned:    m.Pinned,
-		Content:     resolveInlineMentions(m.Content, mentions),
-		Author:      author,
-		Mentions:    mentions,
-		Attachments: attachments,
-		Reference:   ref,
+		ID:              m.ID,
+		Type:            typeName,
+		Timestamp:       m.Timestamp,
+		TimestampEdited: timestampEdited,
+		IsPinned:        m.Pinned,
+		Content:         resolveInlineMentions(m.Content, m.Mentions),
+		Author:          author,
+		Mentions:        mentions,
+		Attachments:     attachments,
+		Reference:       ref,
 	}
 }
 
@@ -367,13 +388,11 @@ func (c *Client) FetchChannelMessages(ctx context.Context, baseDir string, group
 	}
 
 	chID := cmp.Or(channelInfo.ID, channelID)
-	chName := cmp.Or(channelInfo.Name, string(group))
 
 	payload := model.DiscordExportPayload{
-		Guild:      &model.DiscordGuild{ID: guildID},
-		Channel:    &model.DiscordChannel{ID: chID, Name: chName},
-		ExportedAt: time.Now().UTC().Format(time.RFC3339Nano),
-		Messages:   messages,
+		Guild:    &model.DiscordGuild{ID: guildID},
+		Channel:  &model.DiscordChannel{ID: chID},
+		Messages: messages,
 	}
 
 	if err := jsonfile.Write(outputPath, payload); err != nil {

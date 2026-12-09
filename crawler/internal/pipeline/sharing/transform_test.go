@@ -12,7 +12,7 @@ func TestParseSharingMessages(t *testing.T) {
 			ID:        "400",
 			Type:      "Default",
 			Timestamp: "2025-03-01T12:00:00Z",
-			Author:    &model.DiscordAuthor{ID: "u1", Name: "user1", Nickname: "Uploader"},
+			Author:    &model.DiscordAuthor{Name: "user1", Nickname: "Uploader"},
 			Content:   "[C105] [Circle Z] Best Album [FLAC] {CZ-001}\nGenre: Electronic\nDL: https://mega.nz/file/abc#xyz\nInfo: https://vgmdb.net/album/42\nArchive pass: secret\n@someuser",
 			Attachments: []model.DiscordAttachment{
 				{ID: "att1", URL: "https://cdn.discordapp.com/attachments/1/2/cover.png", FileName: "cover.png", FileSizeBytes: 1234},
