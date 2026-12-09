@@ -23,6 +23,7 @@
         buildInputs = with pkgs; [
           node
           corepack
+          go
         ];
 
         # Dependencies required at build-time.

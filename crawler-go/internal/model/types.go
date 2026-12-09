@@ -1,0 +1,288 @@
+package model
+
+type ChannelGroup string
+
+const (
+	GroupCollections ChannelGroup = "collections"
+	GroupMissing     ChannelGroup = "missing"
+	GroupMisc        ChannelGroup = "misc"
+	GroupOST         ChannelGroup = "ost"
+	GroupUpload      ChannelGroup = "upload"
+	GroupChangeLog   ChannelGroup = "change-log"
+)
+
+var AllGroups = []ChannelGroup{
+	GroupCollections,
+	GroupMissing,
+	GroupMisc,
+	GroupOST,
+	GroupUpload,
+	GroupChangeLog,
+}
+
+type ShareChannel string
+
+const (
+	ShareMisc   ShareChannel = "misc"
+	ShareOST    ShareChannel = "ost"
+	ShareUpload ShareChannel = "upload"
+)
+
+type CircleStatus string
+
+const (
+	StatusMissing    CircleStatus = "missing"
+	StatusIncomplete CircleStatus = "incomplete"
+	StatusComplete   CircleStatus = "complete"
+)
+
+type MissingFormat string
+
+const (
+	MissingAny      MissingFormat = "any"
+	MissingLossless MissingFormat = "lossless"
+	MissingLog100   MissingFormat = "log100"
+	MissingOther    MissingFormat = "other"
+)
+
+type ShareFormatKind string
+
+const (
+	FormatLossless ShareFormatKind = "lossless"
+	FormatLossy    ShareFormatKind = "lossy"
+	FormatOther    ShareFormatKind = "other"
+)
+
+type ChangeLogAction string
+
+const (
+	ActionAdded    ChangeLogAction = "added"
+	ActionRetagged ChangeLogAction = "retagged"
+	ActionRemoved  ChangeLogAction = "removed"
+	ActionChanged  ChangeLogAction = "changed"
+	ActionUpdated  ChangeLogAction = "updated"
+	ActionOther    ChangeLogAction = "other"
+)
+
+type ServerMetaKey string
+
+const (
+	MetaLastCrawled         ServerMetaKey = "last_crawled"
+	MetaLastIndexed         ServerMetaKey = "last_indexed"
+	MetaLastMissingIndexed  ServerMetaKey = "last_missing_indexed"
+	MetaLastMiscIndexed     ServerMetaKey = "last_misc_indexed"
+	MetaLastOSTIndexed      ServerMetaKey = "last_ost_indexed"
+	MetaLastUploadIndexed   ServerMetaKey = "last_upload_indexed"
+	MetaLastChangeLogIndex  ServerMetaKey = "last_change_log_indexed"
+	MetaStatusAnnouncement  ServerMetaKey = "status_announcement"
+)
+
+// Discord export types
+
+type DiscordGuild struct {
+	ID string `json:"id"`
+}
+
+type DiscordChannel struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+type DiscordAuthor struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Nickname string `json:"nickname"`
+	IsBot    bool   `json:"isBot"`
+}
+
+type DiscordMention struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Nickname string `json:"nickname"`
+}
+
+type DiscordAttachment struct {
+	ID            string `json:"id"`
+	URL           string `json:"url"`
+	FileName      string `json:"fileName"`
+	FileSizeBytes int64  `json:"fileSizeBytes"`
+}
+
+type DiscordReference struct {
+	MessageID string `json:"messageId"`
+}
+
+type DiscordMessage struct {
+	ID          string              `json:"id"`
+	Type        string              `json:"type"`
+	Timestamp   string              `json:"timestamp"`
+	IsPinned    bool                `json:"isPinned"`
+	Content     string              `json:"content"`
+	Author      *DiscordAuthor      `json:"author,omitempty"`
+	Mentions    []DiscordMention    `json:"mentions"`
+	Attachments []DiscordAttachment `json:"attachments"`
+	Reference   *DiscordReference   `json:"reference,omitempty"`
+}
+
+type DiscordExportPayload struct {
+	Guild      *DiscordGuild    `json:"guild,omitempty"`
+	Channel    *DiscordChannel  `json:"channel,omitempty"`
+	ExportedAt string           `json:"exportedAt,omitempty"`
+	Messages   []DiscordMessage `json:"messages"`
+}
+
+// Collections pipeline types
+
+type GroupBase struct {
+	Circle           string   `json:"circle"`
+	Links            []string `json:"links"`
+	MessageID        *string  `json:"messageId"`
+	MissingMessageID *string  `json:"missingMessageId"`
+	Status           *string  `json:"status"`
+	StatusMeta       *string  `json:"statusMeta"`
+}
+
+type TransformOutputPayload struct {
+	Groups []GroupBase `json:"groups"`
+}
+
+type ReleaseFile struct {
+	Name      string `json:"name"`
+	SizeBytes int64  `json:"sizeBytes"`
+}
+
+type Release struct {
+	Name      string        `json:"name"`
+	Link      string        `json:"link"`
+	Directory bool          `json:"directory"`
+	SizeBytes int64         `json:"sizeBytes"`
+	Files     []ReleaseFile `json:"files"`
+}
+
+type CrawledGroup struct {
+	GroupBase
+	Releases []Release `json:"releases"`
+	Errors   []string  `json:"errors"`
+}
+
+type CrawlOutputPayload struct {
+	Groups []CrawledGroup `json:"groups"`
+}
+
+// Missing pipeline types
+
+type MissingReleaseEntry struct {
+	Format      MissingFormat `json:"format"`
+	FormatLabel string        `json:"formatLabel"`
+	Content     string        `json:"content"`
+	Position    int           `json:"position"`
+}
+
+type MissingDiscographyEntry struct {
+	CircleName   string                `json:"circleName"`
+	MessageID    string                `json:"messageId"`
+	MessageIndex int                   `json:"messageIndex"`
+	MessageIDs   []string              `json:"messageIds"`
+	Releases     []MissingReleaseEntry `json:"releases"`
+	Notes        *string               `json:"notes"`
+}
+
+type MissingTransformOutputPayload struct {
+	GuildID       string                    `json:"guildId"`
+	ChannelID     string                    `json:"channelId"`
+	Discographies []MissingDiscographyEntry `json:"discographies"`
+}
+
+// Sharing pipeline types
+
+type SharedDownloadLinkEntry struct {
+	Label *string `json:"label"`
+	URL   string  `json:"url"`
+	Host  string  `json:"host"`
+}
+
+type SharedInfoLinkEntry struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
+type SharedAttachmentSource struct {
+	ID            string `json:"id"`
+	URL           string `json:"url"`
+	FileName      string `json:"fileName"`
+	FileSizeBytes int64  `json:"fileSizeBytes"`
+}
+
+type SharedReleaseEntry struct {
+	MessageID     string                    `json:"messageId"`
+	PostedAt      string                    `json:"postedAt"`
+	AuthorName    *string                   `json:"authorName"`
+	Title         string                    `json:"title"`
+	Event         *string                   `json:"event"`
+	Artist        *string                   `json:"artist"`
+	Album         *string                   `json:"album"`
+	Catalog       *string                   `json:"catalog"`
+	Format        *string                   `json:"format"`
+	FormatKind    ShareFormatKind           `json:"formatKind"`
+	Genre         *string                   `json:"genre"`
+	DownloadLinks []SharedDownloadLinkEntry `json:"downloadLinks"`
+	InfoLinks     []SharedInfoLinkEntry     `json:"infoLinks"`
+	Attachments   []SharedAttachmentSource  `json:"attachments"`
+	Notes         *string                   `json:"notes"`
+}
+
+type SharingTransformOutputPayload struct {
+	Channel   ShareChannel         `json:"channel"`
+	GuildID   string               `json:"guildId"`
+	ChannelID string               `json:"channelId"`
+	Releases  []SharedReleaseEntry `json:"releases"`
+}
+
+type DownloadedImageRecord struct {
+	Key               string `json:"key"`
+	MessageID         string `json:"messageId"`
+	AttachmentID      string `json:"attachmentId"`
+	LocalPath         string `json:"localPath"`
+	SizeBytes         int64  `json:"sizeBytes"`
+	OriginalSizeBytes int64  `json:"originalSizeBytes"`
+}
+
+type ImageDownloadErrorRecord struct {
+	Key          string `json:"key"`
+	MessageID    string `json:"messageId"`
+	AttachmentID string `json:"attachmentId"`
+	URL          string `json:"url"`
+	Reason       string `json:"reason"`
+	Status       *int   `json:"status,omitempty"`
+}
+
+type SharingImageManifestPayload struct {
+	Channel ShareChannel                        `json:"channel"`
+	Images  map[string]DownloadedImageRecord    `json:"images"`
+	Errors  map[string]ImageDownloadErrorRecord `json:"errors"`
+}
+
+type SharingImagesIndexPayload struct {
+	Channel           ShareChannel        `json:"channel"`
+	ImagesByMessageID map[string][]string `json:"imagesByMessageId"`
+}
+
+// Change-log pipeline types
+
+type ChangeLogEntryItem struct {
+	MessageID           string          `json:"messageId"`
+	MessageIndex        int             `json:"messageIndex"`
+	CollectionMessageID *string         `json:"collectionMessageId"`
+	PostedAt            string          `json:"postedAt"`
+	Action              ChangeLogAction `json:"action"`
+	CircleName          *string         `json:"circleName"`
+	Releases            []string        `json:"releases"`
+	PreviousFormat      *string         `json:"previousFormat"`
+	Notes               *string         `json:"notes"`
+}
+
+type ChangeLogTransformOutputPayload struct {
+	GuildID   string               `json:"guildId"`
+	ChannelID string               `json:"channelId"`
+	Entries   []ChangeLogEntryItem `json:"entries"`
+}
