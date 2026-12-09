@@ -23,7 +23,7 @@ import (
 const (
 	syncConcurrency = 8
 	chunkSize       = 1000
-	txChunkSize     = 25
+	txChunkSize     = 500
 )
 
 var (
@@ -45,13 +45,13 @@ var (
 )
 
 type existingDiscographyRow struct {
-	id           int32
-	messageID    string
-	messageIndex int
-	circleName   string
-	circleID     *int32
-	notes        *string
-	modifiedAt   *time.Time
+	ID           int32
+	MessageID    string
+	MessageIndex int
+	CircleName   string
+	CircleID     *int32
+	Notes        *string
+	ModifiedAt   *time.Time
 }
 
 type releaseSigItem struct {
@@ -114,7 +114,7 @@ func loadExistingDiscographies(ctx context.Context, pool *pgxpool.Pool) ([]exist
 	}
 	existingByKey := make(map[string]existingDiscographyRow, len(existingRows))
 	for _, r := range existingRows {
-		existingByKey[db.EntryKey(r.messageID, r.messageIndex)] = r
+		existingByKey[db.EntryKey(r.MessageID, r.MessageIndex)] = r
 	}
 	return existingRows, existingByKey, nil
 }
@@ -294,8 +294,8 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 
 		staleRows := make([]db.StaleRow, len(existingRows))
 		for i, r := range existingRows {
-			_, keep := incomingKeys[db.EntryKey(r.messageID, r.messageIndex)]
-			staleRows[i] = db.StaleRow{ID: r.id, MessageID: r.messageID, Keep: keep}
+			_, keep := incomingKeys[db.EntryKey(r.MessageID, r.MessageIndex)]
+			staleRows[i] = db.StaleRow{ID: r.ID, MessageID: r.MessageID, Keep: keep}
 		}
 		dCount, err := db.DeleteStaleNonManualRows(ctx, pool, "missing_discography", "id", staleRows, chunkSize)
 		if err != nil {
@@ -306,11 +306,11 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 		var skippedLinks []db.CircleLinkUpdate
 		skippedCount := 0
 		for _, e := range entries {
-			if existing, ok := existingByKey[db.EntryKey(e.MessageID, e.MessageIndex)]; ok && db.ShouldSkipByModifiedAt(existing.modifiedAt, e.ModifiedAt, cfg.ForceFull) {
+			if existing, ok := existingByKey[db.EntryKey(e.MessageID, e.MessageIndex)]; ok && db.ShouldSkipByModifiedAt(existing.ModifiedAt, e.ModifiedAt, cfg.ForceFull) {
 				skippedCount++
-				if existing.circleID == nil {
+				if existing.CircleID == nil {
 					if cid := resolveCircleID(e); cid != nil {
-						skippedLinks = append(skippedLinks, db.CircleLinkUpdate{ID: existing.id, CircleID: *cid})
+						skippedLinks = append(skippedLinks, db.CircleLinkUpdate{ID: existing.ID, CircleID: *cid})
 					}
 				}
 				continue
@@ -333,7 +333,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 				var existingIDs []int32
 				for _, e := range chunk {
 					if row, ok := existingByKey[db.EntryKey(e.MessageID, e.MessageIndex)]; ok {
-						existingIDs = append(existingIDs, row.id)
+						existingIDs = append(existingIDs, row.ID)
 					}
 				}
 
@@ -370,16 +370,16 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 						}, nil
 					}
 
-					releasesChanged := entryReleasesSignature(entry.Releases) != buildReleasesSignature(existingReleases[existing.id])
-					metaChanged := existing.circleName != entry.CircleName ||
-						!work.PtrEqual(existing.circleID, resolvedCircle) ||
-						!work.PtrEqual(existing.notes, entry.Notes)
+					releasesChanged := entryReleasesSignature(entry.Releases) != buildReleasesSignature(existingReleases[existing.ID])
+					metaChanged := existing.CircleName != entry.CircleName ||
+						!work.PtrEqual(existing.CircleID, resolvedCircle) ||
+						!work.PtrEqual(existing.Notes, entry.Notes)
 
 					if !releasesChanged && !metaChanged {
-						if db.NeedsModifiedAtUpdate(existing.modifiedAt, nextModAt) {
+						if db.NeedsModifiedAtUpdate(existing.ModifiedAt, nextModAt) {
 							return &preparedEntry{
 								entry:          entry,
-								existingID:     new(existing.id),
+								existingID:     new(existing.ID),
 								modifiedAt:     nextModAt,
 								modifiedAtOnly: true,
 							}, nil
@@ -394,7 +394,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 					return &preparedEntry{
 						entry:           entry,
 						resolvedCircle:  resolvedCircle,
-						existingID:      new(existing.id),
+						existingID:      new(existing.ID),
 						releasesChanged: releasesChanged,
 						modifiedAt:      nextModAt,
 						search:          search,

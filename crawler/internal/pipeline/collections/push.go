@@ -48,11 +48,11 @@ type existingCircleRow struct {
 }
 
 type existingReleaseRow struct {
-	id       int32
-	name     string
-	sizeMB   int32
-	megaLink string
-	circleID int32
+	ID       int32
+	Name     string
+	SizeMB   int32
+	MegaLink string
+	CircleID int32
 }
 
 type releaseInsertItem struct {
@@ -303,8 +303,8 @@ func loadChunkReleasesAndTracks(ctx context.Context, pool *pgxpool.Pool, circleI
 	releasesByCircle := make(map[int32][]existingReleaseRow)
 	existingReleaseIDs := make([]int32, 0, len(collectedRels))
 	for _, r := range collectedRels {
-		releasesByCircle[r.circleID] = append(releasesByCircle[r.circleID], r)
-		existingReleaseIDs = append(existingReleaseIDs, r.id)
+		releasesByCircle[r.CircleID] = append(releasesByCircle[r.CircleID], r)
+		existingReleaseIDs = append(existingReleaseIDs, r.ID)
 	}
 
 	tracksByRelease := make(map[int32][]string)
@@ -342,7 +342,7 @@ func planCircleSync(
 	id := currentCircle.id
 	existingByLink := make(map[string]existingReleaseRow, len(existing))
 	for _, r := range existing {
-		existingByLink[r.megaLink] = r
+		existingByLink[r.MegaLink] = r
 	}
 	incoming := make(map[string]struct{}, len(group.Releases))
 	for _, r := range group.Releases {
@@ -351,8 +351,8 @@ func planCircleSync(
 
 	var toDeleteIDs []int32
 	for _, r := range existing {
-		if _, ok := incoming[r.megaLink]; !ok {
-			toDeleteIDs = append(toDeleteIDs, r.id)
+		if _, ok := incoming[r.MegaLink]; !ok {
+			toDeleteIDs = append(toDeleteIDs, r.ID)
 		}
 	}
 
@@ -374,8 +374,8 @@ func planCircleSync(
 			continue
 		}
 
-		relMetaChanged := current.name != item.Name || current.sizeMB != sizeMB
-		prevTracks := tracksByRelease[current.id]
+		relMetaChanged := current.Name != item.Name || current.SizeMB != sizeMB
+		prevTracks := tracksByRelease[current.ID]
 		nextTrackNames := make([]string, len(item.Files))
 		for i, f := range item.Files {
 			nextTrackNames[i] = f.Name
@@ -384,18 +384,18 @@ func planCircleSync(
 
 		if relMetaChanged {
 			releasesToUpdate = append(releasesToUpdate, releaseUpdateItem{
-				id:     current.id,
+				id:     current.ID,
 				name:   item.Name,
 				sizeMB: sizeMB,
 			})
 		}
 		if relMetaChanged || tracksChanged {
-			releaseIDsClearTrk = append(releaseIDsClearTrk, current.id)
+			releaseIDsClearTrk = append(releaseIDsClearTrk, current.ID)
 			for _, f := range item.Files {
 				tracksForUpdatedRel = append(tracksForUpdatedRel, trackInsertItem{
 					name:      f.Name,
 					circleID:  id,
-					releaseID: current.id,
+					releaseID: current.ID,
 				})
 			}
 		}
