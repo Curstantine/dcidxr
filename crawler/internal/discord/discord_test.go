@@ -36,6 +36,117 @@ func TestURLClassificationAndExtraction(t *testing.T) {
 	if urls[2].URL != "https://example.com/path_(1)" {
 		t.Errorf("expected balanced parens without trailing dot, got %q", urls[2].URL)
 	}
+	for i, u := range urls {
+		if u.Start < 0 || u.End > len(line) || line[u.Start:u.End] != u.RawMatch {
+			t.Errorf("url[%d] span [%d:%d] = %q, want RawMatch %q", i, u.Start, u.End, line[u.Start:u.End], u.RawMatch)
+		}
+	}
+}
+
+func TestExtractURLsWithContextMarkdownEdgeCases(t *testing.T) {
+	cases := []struct {
+		name string
+		line string
+		want []struct {
+			url   string
+			label string
+		}
+	}{
+		{
+			name: "embed-suppressed angle bracket markdown link",
+			line: "Infos: [MusicBrainz](<https://musicbrainz.org/release/1>) | [Discogs](<https://www.discogs.com/release/2>)",
+			want: []struct {
+				url   string
+				label string
+			}{
+				{url: "https://musicbrainz.org/release/1", label: "MusicBrainz"},
+				{url: "https://www.discogs.com/release/2", label: "Discogs"},
+			},
+		},
+		{
+			name: "parentheses inside url for standard and angle-bracket markdown links",
+			line: "[Wiki](https://en.wikipedia.org/wiki/Music_(album)) and [File](<https://example.com/file_(1).7z>)",
+			want: []struct {
+				url   string
+				label string
+			}{
+				{url: "https://en.wikipedia.org/wiki/Music_(album)", label: "Wiki"},
+				{url: "https://example.com/file_(1).7z", label: "File"},
+			},
+		},
+		{
+			name: "markdown links wrapped in outer parentheses",
+			line: "Preview: ([1](<https://soundcloud.com/a>)) ([2](https://soundcloud.com/b))",
+			want: []struct {
+				url   string
+				label string
+			}{
+				{url: "https://soundcloud.com/a", label: "1"},
+				{url: "https://soundcloud.com/b", label: "2"},
+			},
+		},
+		{
+			name: "nested brackets in label",
+			line: "[[C105] Album [FLAC]](https://mega.nz/file/abc#xyz)",
+			want: []struct {
+				url   string
+				label string
+			}{
+				{url: "https://mega.nz/file/abc#xyz", label: "[C105] Album [FLAC]"},
+			},
+		},
+		{
+			name: "paired outer markdown formatting stripped from label while unbalanced asterisk preserved",
+			line: "[**MEGA**](https://mega.nz/file/abc#xyz) [TANO*C](https://example.com/tanoc)",
+			want: []struct {
+				url   string
+				label string
+			}{
+				{url: "https://mega.nz/file/abc#xyz", label: "MEGA"},
+				{url: "https://example.com/tanoc", label: "TANO*C"},
+			},
+		},
+		{
+			name: "optional hover title",
+			line: `[MEGA](https://mega.nz/file/abc#xyz "Full album") and [Mirror](<https://pixeldrain.com/u/123> 'Alt')`,
+			want: []struct {
+				url   string
+				label string
+			}{
+				{url: "https://mega.nz/file/abc#xyz", label: "MEGA"},
+				{url: "https://pixeldrain.com/u/123", label: "Mirror"},
+			},
+		},
+		{
+			name: "non-url markdown-like brackets ignored",
+			line: "[CD-FLAC](range)",
+			want: nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ExtractURLsWithContext(tc.line)
+			if len(got) != len(tc.want) {
+				t.Fatalf("got %d urls (%+v), want %d", len(got), got, len(tc.want))
+			}
+			for i, w := range tc.want {
+				if got[i].URL != w.url {
+					t.Errorf("url[%d] = %q, want %q", i, got[i].URL, w.url)
+				}
+				gotLabel := ""
+				if got[i].Label != nil {
+					gotLabel = *got[i].Label
+				}
+				if gotLabel != w.label {
+					t.Errorf("label[%d] = %q, want %q", i, gotLabel, w.label)
+				}
+				if got[i].Start < 0 || got[i].End > len(tc.line) || tc.line[got[i].Start:got[i].End] != got[i].RawMatch {
+					t.Errorf("span[%d] [%d:%d] = %q, want RawMatch %q", i, got[i].Start, got[i].End, tc.line[got[i].Start:got[i].End], got[i].RawMatch)
+				}
+			}
+		})
+	}
 }
 
 func TestHostClassificationAndHelpers(t *testing.T) {

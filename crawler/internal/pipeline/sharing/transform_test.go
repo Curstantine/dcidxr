@@ -74,3 +74,127 @@ func TestParseSharingMessages(t *testing.T) {
 		t.Errorf("reply ModifiedAt = %v, want %q", releases[1].ModifiedAt, parentEdited)
 	}
 }
+
+func TestParseSharingMessagesMarkdownHyperlinks(t *testing.T) {
+	messages := []model.DiscordMessage{
+		{
+			ID:        "500",
+			Type:      "Default",
+			Timestamp: "2025-04-01T10:00:00Z",
+			Content: "[Circle A - Hyper Album {CA-001}](https://www.discogs.com/release/123) [CD-FLAC]\n" +
+				"DL [MEGA](<https://mega.nz/file/abc_(1)#xyz>)\n" +
+				"Infos: [MusicBrainz](<https://musicbrainz.org/release/1>) | [Bandcamp](<https://circle.bandcamp.com/album/hyper>)\n" +
+				"Sites: [Official](<https://example.com/site>)\n" +
+				"This [release](<https://example.com/a>) matches [Apple Music](<https://music.apple.com/jp/album/1>).",
+		},
+		{
+			ID:        "501",
+			Type:      "Default",
+			Timestamp: "2025-04-01T11:00:00Z",
+			Content: "Circle B — Multi Link [WEB-FLAC]\n" +
+				"# [FLAC](https://pixeldrain.com/u/a) • [MP3](https://pixeldrain.com/u/b)\n" +
+				"DL:\n" +
+				"[MEGA](https://mega.nz/file/def#uvw) | [Mirror](https://custom.example/file.7z)\n" +
+				"Check [Mirror](https://custom.example/blog) for details",
+		},
+		{
+			ID:        "502",
+			Type:      "Default",
+			Timestamp: "2025-04-01T12:00:00Z",
+			Content: "Circle C — Standalone Custom DL [WEB-FLAC]\n" +
+				"[Download](https://custom.example/album.7z)\n" +
+				"[Download](https://circle.bandcamp.com/album/x)",
+		},
+		{
+			ID:        "503",
+			Type:      "Reply",
+			Timestamp: "2025-04-01T12:05:00Z",
+			Reference: &model.DiscordReference{MessageID: "502"},
+			Content:   "[Here is FLAC](<https://pixeldrain.com/u/abc>)",
+		},
+	}
+
+	releases, err := ParseSharingMessages(t.Context(), messages)
+	if err != nil {
+		t.Fatalf("ParseSharingMessages error: %v", err)
+	}
+	if len(releases) != 4 {
+		t.Fatalf("expected 4 releases, got %d", len(releases))
+	}
+
+	// 500: hyperlinked headline + angle-bracket markdown links + prose notes
+	r0 := releases[0]
+	if r0.Title != "Circle A - Hyper Album {CA-001} [CD-FLAC]" {
+		t.Errorf("r0.Title = %q", r0.Title)
+	}
+	if r0.Artist == nil || *r0.Artist != "Circle A" {
+		t.Errorf("r0.Artist = %v, want Circle A", r0.Artist)
+	}
+	if r0.Album == nil || *r0.Album != "Hyper Album" {
+		t.Errorf("r0.Album = %v, want Hyper Album", r0.Album)
+	}
+	if r0.Catalog == nil || *r0.Catalog != "CA-001" {
+		t.Errorf("r0.Catalog = %v, want CA-001", r0.Catalog)
+	}
+	if r0.Format == nil || *r0.Format != "CD-FLAC" {
+		t.Errorf("r0.Format = %v, want CD-FLAC", r0.Format)
+	}
+	if len(r0.DownloadLinks) != 1 || r0.DownloadLinks[0].URL != "https://mega.nz/file/abc_(1)#xyz" || r0.DownloadLinks[0].Label == nil || *r0.DownloadLinks[0].Label != "MEGA" {
+		t.Errorf("r0.DownloadLinks = %+v", r0.DownloadLinks)
+	}
+	wantInfo0 := []model.SharedInfoLinkEntry{
+		{Label: "Circle A - Hyper Album {CA-001}", URL: "https://www.discogs.com/release/123"},
+		{Label: "MusicBrainz", URL: "https://musicbrainz.org/release/1"},
+		{Label: "Bandcamp", URL: "https://circle.bandcamp.com/album/hyper"},
+		{Label: "Official", URL: "https://example.com/site"},
+		{Label: "release", URL: "https://example.com/a"},
+		{Label: "Apple Music", URL: "https://music.apple.com/jp/album/1"},
+	}
+	if len(r0.InfoLinks) != len(wantInfo0) {
+		t.Fatalf("r0.InfoLinks len = %d, want %d: %+v", len(r0.InfoLinks), len(wantInfo0), r0.InfoLinks)
+	}
+	for i, w := range wantInfo0 {
+		if r0.InfoLinks[i] != w {
+			t.Errorf("r0.InfoLinks[%d] = %+v, want %+v", i, r0.InfoLinks[i], w)
+		}
+	}
+	if r0.Notes == nil || *r0.Notes != "This release matches Apple Music." {
+		t.Errorf("r0.Notes = %v, want 'This release matches Apple Music.'", r0.Notes)
+	}
+
+	// 501: multi-link separators & pending DL section & prose Mirror stays info link
+	r1 := releases[1]
+	if len(r1.DownloadLinks) != 4 {
+		t.Fatalf("r1.DownloadLinks len = %d, want 4: %+v", len(r1.DownloadLinks), r1.DownloadLinks)
+	}
+	wantDLLabels1 := []string{"FLAC", "MP3", "MEGA", "Mirror"}
+	for i, w := range wantDLLabels1 {
+		if r1.DownloadLinks[i].Label == nil || *r1.DownloadLinks[i].Label != w {
+			t.Errorf("r1.DownloadLinks[%d].Label = %v, want %q", i, r1.DownloadLinks[i].Label, w)
+		}
+	}
+	if len(r1.InfoLinks) != 1 || r1.InfoLinks[0].Label != "Mirror" || r1.InfoLinks[0].URL != "https://custom.example/blog" {
+		t.Errorf("r1.InfoLinks = %+v", r1.InfoLinks)
+	}
+	if r1.Notes == nil || *r1.Notes != "Check Mirror for details" {
+		t.Errorf("r1.Notes = %v, want 'Check Mirror for details'", r1.Notes)
+	}
+
+	// 502: standalone unlabeled [Download] on custom host vs info-only host
+	r2 := releases[2]
+	if len(r2.DownloadLinks) != 1 || r2.DownloadLinks[0].URL != "https://custom.example/album.7z" || r2.DownloadLinks[0].Label == nil || *r2.DownloadLinks[0].Label != "Download" {
+		t.Errorf("r2.DownloadLinks = %+v", r2.DownloadLinks)
+	}
+	if len(r2.InfoLinks) != 1 || r2.InfoLinks[0].URL != "https://circle.bandcamp.com/album/x" || r2.InfoLinks[0].Label != "Download" {
+		t.Errorf("r2.InfoLinks = %+v", r2.InfoLinks)
+	}
+
+	// 503: reply with only markdown download link resolves parent title
+	r3 := releases[3]
+	if r3.Title != "Re: "+r2.Title {
+		t.Errorf("r3.Title = %q, want %q", r3.Title, "Re: "+r2.Title)
+	}
+	if len(r3.DownloadLinks) != 1 || r3.DownloadLinks[0].Label == nil || *r3.DownloadLinks[0].Label != "Here is FLAC" {
+		t.Errorf("r3.DownloadLinks = %+v", r3.DownloadLinks)
+	}
+}

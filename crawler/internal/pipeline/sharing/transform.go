@@ -37,13 +37,13 @@ var imageExtensions = map[string]struct{}{
 
 var (
 	colonLabelRe2 = regexp2.MustCompile(`^\s*([A-Za-z0-9\s/()[\].+&'†-]{1,50}?)\s*[:：](?!//)(?![A-Za-z0-9_]+[:：](?:\s|$))\s*(.*)$`, regexp2.None)
-	spaceLabelRe2 = regexp2.MustCompile(`(?i)^\s*([A-Za-z0-9/.+\-[\]() ]{1,30}?)(?<!-)\s+(?:[-–—|]\s+)?((?:<)?https?://.+|\[[^\]]+\]\(https?://.+)$`, regexp2.None)
+	spaceLabelRe2 = regexp2.MustCompile(`(?i)^\s*([A-Za-z0-9/.+\-[\]() ]{1,30}?)(?<!-)\s+(?:[-–—|]\s+)?((?:<)?https?://.+|\[(?:[^\[\]\n]|\[[^\[\]\n]*\])+\]\(<?https?://.+)$`, regexp2.None)
 
 	notesPurePingLineRe2 = regexp2.MustCompile(`(?i)^\s*(?:pings?\s*[:：]\s*|tagging\.*\s+)?`+"`"+`?@(?!DS\b)(?:[^\s@'’]+(?:#\d{4})?|[^@\n]+#\d{4})`+"`"+`?\s*$`, regexp2.None)
 	notesInlinePingRe2   = regexp2.MustCompile(`(?i)(?<![A-Za-z0-9_])@(?!DS\b)(?:\d{15,22}|[A-Za-z0-9_.-]+#\d{4}|[A-Za-z0-9_.-]{2,})(?=$|\s|@|[,.;:!?\)\]*`+"`"+`~"|])`, regexp2.None)
 
-	downloadLabelRe = regexp.MustCompile(`(?i)^(?:(?:[A-Za-z0-9/.+\-[\]\s()]{1,30}\s+)?(?:dl\d*|download(?:\s+link)?)|(?:dl\d*|download(?:\s+link)?)\s+(?:flac|mp3|wav|ogg|aac|alac|\d+k?|\[[^\]]+\]|\([^)]+\))|mirror\d*|back-?up(?:\s+link)?|re-?upload|mega|gdrive|google\s*drive|pixeldrain|mediafire|gofile|link)(?:\s*[[(][^\])]*[\])])?$`)
-	infoLabelRe     = regexp.MustCompile(`(?i)^(?:(?:\(not\)\s*)?xfd|xdf|listen\s+xfd|crossfade|preview(?:\s*\([^)]*\))?|listen|stream|sample(?:\s*\([^)]*\))?|mv|pv|trailer|site(?:\s*\([^)]*\))?|official\s*site|website|info|nfo|buy(?:\s*/\s*(?:listen|xfd|info))?|buy\s*\([^)]*\)|purchase(?:\s+it\s+here)?(?:\s*\([^)]*\))?|store|shop|bandcamp|bc|booth|vgmdb|vocadb|discogs|itunes|apple\s*music|amazon|mora|igdb|soundcloud|sc|youtube|yt|spotify|steam|melonbooks|dlsite|thwiki|ototoy|twitter|blog|wiki|playlist|cover\s*art|art|game\s*link|listen\s*/\s*(?:buy|free\s*dl)|xfd\s*/\s*(?:listen|buy)|site\s*/\s*buy|info\s*/\s*buy)$`)
+	downloadLabelRe = regexp.MustCompile(`(?i)^(?:(?:[A-Za-z0-9/.+\-[\]\s()]{1,30}\s+)?(?:dl\d*|download(?:\s+links?)?)|(?:dl\d*|download(?:\s+links?)?)\s+(?:flac|mp3|wav|ogg|aac|alac|\d+k?|\[[^\]]+\]|\([^)]+\))|mirror\d*|back-?up(?:\s+links?)?|re-?upload|mega|gdrive|google\s*drive|pixeldrain|mediafire|gofile|links?)(?:\s*[[(][^\])]*[\])])?$`)
+	infoLabelRe     = regexp.MustCompile(`(?i)^(?:(?:\(not\)\s*)?xfd|xdf|listen\s+xfd|crossfade|preview(?:\s*\([^)]*\))?|listen|stream|sample(?:\s*\([^)]*\))?|mv|pv|trailer|sites?(?:\s*\([^)]*\))?|official\s*sites?|websites?|infos?|nfo|buy(?:\s*/\s*(?:listen|xfd|info))?|buy\s*\([^)]*\)|purchase(?:\s+it\s+here)?(?:\s*\([^)]*\))?|store|shop|bandcamp|bc|booth|vgmdb|vocadb|discogs|itunes|apple\s*music|amazon|mora|igdb|soundcloud|sc|youtube|yt|spotify|steam|melonbooks|dlsite|thwiki|ototoy|twitter|blog|wiki|playlist|cover\s*art|art|game\s*link|listen\s*/\s*(?:buy|free\s*dl)|xfd\s*/\s*(?:listen|buy)|site\s*/\s*buy|info\s*/\s*buy)$`)
 
 	genreLabelRe  = regexp.MustCompile(`(?i)^\s*genres?\s*[:：]\s*(.+)$`)
 	legacyFieldRe = regexp.MustCompile(`(?i)^\s*(name|artist|format)\s*[:：]\s*(.+)$`)
@@ -71,7 +71,8 @@ var (
 	multiSpace2Re        = regexp.MustCompile(`[\s\p{Zs}]{2,}`)
 	httpProtocolRe       = regexp.MustCompile(`(?i)https?://`)
 	httpOnlyLabelRe      = regexp.MustCompile(`(?i)^https?$`)
-	linkKeywordRe        = regexp.MustCompile(`(?i)^link$`)
+	linkKeywordRe        = regexp.MustCompile(`(?i)^links?$`)
+	linkOnlySeparatorRe  = regexp.MustCompile(`^[\s\p{Zs}|/•·,;#>*_` + "`" + `~—–()-]+$`)
 	parenOnlyRe          = regexp.MustCompile(`^\(([^)]+)\)$`)
 	parenAnyRe           = regexp.MustCompile(`\(([^)]+)\)`)
 	buyParenRe           = regexp.MustCompile(`(?i)^buy\s*\(([^)]+)\)$`)
@@ -107,9 +108,13 @@ var infoLabelMap = map[string]string{
 	"pv":               "PV",
 	"trailer":          "Trailer",
 	"site":             "Site",
+	"sites":            "Site",
 	"official site":    "Site",
+	"official sites":   "Site",
 	"website":          "Site",
+	"websites":         "Site",
 	"info":             "Info",
+	"infos":            "Info",
 	"nfo":              "Info",
 	"buy":              "Buy",
 	"purchase it here": "Buy",
@@ -279,12 +284,58 @@ func normalizeInfoLabel(rawLabel string) string {
 	return cleaned
 }
 
-func stripURLsFromLine(line string, urls []discord.ExtractedURL) string {
+func isDownloadMarkdownLabel(label string) bool {
+	cleaned := strings.TrimSpace(stripOuterMarkupRe.ReplaceAllString(label, ""))
+	if cleaned == "" || linkKeywordRe.MatchString(cleaned) {
+		return false
+	}
+	return downloadLabelRe.MatchString(cleaned)
+}
+
+func replaceURLSpans(line string, urls []discord.ExtractedURL, keepLabels bool) string {
+	if len(urls) == 0 {
+		return strings.TrimSpace(multiSpaceRe.ReplaceAllString(line, " "))
+	}
+
+	var b strings.Builder
+	b.Grow(len(line))
+	cursor := 0
+	fallback := false
+	for _, u := range urls {
+		if u.Start < cursor || u.End > len(line) || u.Start >= u.End {
+			fallback = true
+			break
+		}
+		b.WriteString(line[cursor:u.Start])
+		if keepLabels && u.Label != nil && *u.Label != "" {
+			b.WriteString(*u.Label)
+		} else {
+			b.WriteByte(' ')
+		}
+		cursor = u.End
+	}
+	if !fallback {
+		b.WriteString(line[cursor:])
+		return strings.TrimSpace(multiSpaceRe.ReplaceAllString(b.String(), " "))
+	}
+
 	res := line
 	for _, u := range urls {
-		res = strings.Replace(res, u.RawMatch, " ", 1)
+		repl := " "
+		if keepLabels && u.Label != nil && *u.Label != "" {
+			repl = *u.Label
+		}
+		res = strings.Replace(res, u.RawMatch, repl, 1)
 	}
 	return strings.TrimSpace(multiSpaceRe.ReplaceAllString(res, " "))
+}
+
+func stripURLsFromLine(line string, urls []discord.ExtractedURL) string {
+	return replaceURLSpans(line, urls, false)
+}
+
+func replaceURLsWithLabels(line string, urls []discord.ExtractedURL) string {
+	return replaceURLSpans(line, urls, true)
 }
 
 func resolveAuthorName(author *model.DiscordAuthor) *string {
@@ -579,7 +630,9 @@ func (p *sharingMessageParser) parseLabeledLine(line string) bool {
 	remainder := stripURLsFromLine(valueCandidate, urls)
 	var trailingLabel *string
 	if pm := parenOnlyRe.FindStringSubmatch(remainder); len(pm) > 1 {
-		trailingLabel = new(strings.TrimSpace(pm[1]))
+		if trimmed := strings.TrimSpace(pm[1]); trimmed != "" {
+			trailingLabel = new(trimmed)
+		}
 	}
 
 	for _, ext := range urls {
@@ -615,10 +668,13 @@ func (p *sharingMessageParser) parseURLLine(line string) bool {
 	remainder := stripURLsFromLine(line, urls)
 	var shortLabel *string
 	if pm := parenOnlyRe.FindStringSubmatch(remainder); len(pm) > 1 {
-		shortLabel = new(strings.TrimSpace(pm[1]))
+		if trimmed := strings.TrimSpace(pm[1]); trimmed != "" {
+			shortLabel = new(trimmed)
+		}
 	}
+	isEmptyOrSep := remainder == "" || linkOnlySeparatorRe.MatchString(remainder)
 
-	if p.pending != nil && (remainder == "" || shortLabel != nil) {
+	if p.pending != nil && (isEmptyOrSep || shortLabel != nil) {
 		for _, ext := range urls {
 			if p.pending.kind == sectionDownload {
 				p.addDownloadLink(ext.URL, cmp.Or(ext.Label, shortLabel, p.pending.label))
@@ -638,9 +694,10 @@ func (p *sharingMessageParser) parseURLLine(line string) bool {
 	}
 
 	p.pending = nil
+	isLinkOnlyLine := isEmptyOrSep || shortLabel != nil
 	for _, ext := range urls {
 		parts := discord.ParseURLParts(ext.URL)
-		if parts.IsDownloadHost() {
+		if parts.IsDownloadHost() || (isLinkOnlyLine && !parts.IsInfoOnlyHost() && ext.Label != nil && isDownloadMarkdownLabel(*ext.Label)) {
 			p.addDownloadLink(ext.URL, cmp.Or(ext.Label, shortLabel))
 		} else {
 			lbl := cmp.Or(parts.Hostname, "Link")
@@ -651,8 +708,9 @@ func (p *sharingMessageParser) parseURLLine(line string) bool {
 		}
 	}
 
-	if remainder != "" && shortLabel == nil && !isLinkLabelRemainder(remainder) {
-		if cr := stripTrailingLinkLabels(remainder); cr != "" {
+	if !isEmptyOrSep && shortLabel == nil && !isLinkLabelRemainder(remainder) {
+		textLine := replaceURLsWithLabels(line, urls)
+		if cr := stripTrailingLinkLabels(textLine); cr != "" {
 			p.textLines = append(p.textLines, cr)
 		}
 	}
@@ -672,7 +730,7 @@ func (p *sharingMessageParser) parseLine(rawLine string) {
 	if gm := genreLabelRe.FindStringSubmatch(line); len(gm) > 1 {
 		p.pending = nil
 		urls := discord.ExtractURLsWithContext(gm[1])
-		if cg := stripURLsFromLine(gm[1], urls); cg != "" {
+		if cg := replaceURLsWithLabels(gm[1], urls); cg != "" {
 			p.genre = new(cg)
 		}
 		return

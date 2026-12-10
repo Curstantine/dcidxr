@@ -12,6 +12,8 @@ type ExtractedURL struct {
 	URL      string
 	Label    *string
 	RawMatch string
+	Start    int
+	End      int
 }
 
 type URLParts struct {
@@ -20,7 +22,7 @@ type URLParts struct {
 }
 
 var (
-	urlTokenRe      = regexp.MustCompile(`\[([^\]\n]+)\]\((https?://[^\s<>)]+)\)|<(https?://[^\s<>]+)>|(https?://[^\s<>]+)`)
+	urlTokenRe      = regexp.MustCompile(`(?i)\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\(<(https?://[^\s<>]+)>(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\)|\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\((https?://(?:[^\s<>()]+|\([^\s<>()]*\))+)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\)|<(https?://[^\s<>]+)>|(https?://[^\s<>]+)`)
 	httpPrefixRe    = regexp.MustCompile(`(?i)^https?://`)
 	fallbackHostRe  = regexp.MustCompile(`(?i)^https?://(?:www\.)?([^/?#\s]+)`)
 	fallbackPathRe  = regexp.MustCompile(`(?i)^https?://[^/?#\s]+(/[^?#\s]*)?`)
@@ -116,6 +118,26 @@ var infoExactHosts = map[string]struct{}{
 	"animategames.jp":             {},
 }
 
+var pairedMarkdownDelims = []string{"***", "**", "__", "~~", "||", "*", "_", "`"}
+
+func stripPairedMarkdown(s string) string {
+	for {
+		trimmed := strings.TrimSpace(s)
+		changed := trimmed != s
+		s = trimmed
+		for _, delim := range pairedMarkdownDelims {
+			if len(s) > 2*len(delim) && strings.HasPrefix(s, delim) && strings.HasSuffix(s, delim) {
+				s = s[len(delim) : len(s)-len(delim)]
+				changed = true
+				break
+			}
+		}
+		if !changed {
+			return s
+		}
+	}
+}
+
 func trimBareURL(rawURL string) string {
 	u := strings.TrimRight(strings.TrimSpace(rawURL), ".,;!?")
 	for strings.HasSuffix(u, ")") && strings.Count(u, ")") > strings.Count(u, "(") {
@@ -125,28 +147,45 @@ func trimBareURL(rawURL string) string {
 }
 
 func ExtractURLsWithContext(line string) []ExtractedURL {
-	matches := urlTokenRe.FindAllStringSubmatch(line, -1)
-	if len(matches) == 0 {
+	locs := urlTokenRe.FindAllStringSubmatchIndex(line, -1)
+	if len(locs) == 0 {
 		return nil
 	}
-	results := make([]ExtractedURL, 0, len(matches))
-	for _, m := range matches {
+	results := make([]ExtractedURL, 0, len(locs))
+	for _, loc := range locs {
+		var rawLabel string
+		switch {
+		case loc[2] >= 0:
+			rawLabel = line[loc[2]:loc[3]]
+		case loc[6] >= 0:
+			rawLabel = line[loc[6]:loc[7]]
+		}
+
 		var label *string
-		if lbl := strings.TrimSpace(m[1]); lbl != "" {
-			label = &lbl
+		if lbl := stripPairedMarkdown(rawLabel); lbl != "" {
+			label = new(lbl)
 		}
-		rawURL := cmp.Or(m[2], m[3], m[4])
-		if rawURL == "" {
-			continue
+
+		var u string
+		switch {
+		case loc[4] >= 0:
+			u = strings.TrimSpace(line[loc[4]:loc[5]])
+		case loc[8] >= 0:
+			u = strings.TrimSpace(line[loc[8]:loc[9]])
+		case loc[10] >= 0:
+			u = strings.TrimSpace(line[loc[10]:loc[11]])
+		case loc[12] >= 0:
+			u = trimBareURL(line[loc[12]:loc[13]])
 		}
-		u := trimBareURL(rawURL)
 		if !httpPrefixRe.MatchString(u) {
 			continue
 		}
 		results = append(results, ExtractedURL{
 			URL:      u,
 			Label:    label,
-			RawMatch: m[0],
+			RawMatch: line[loc[0]:loc[1]],
+			Start:    loc[0],
+			End:      loc[1],
 		})
 	}
 	return results
