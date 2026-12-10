@@ -38,7 +38,7 @@ import {
 } from "./sharing-images";
 import { nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
 
-import { db } from "@/db";
+import { dbNoCache as db } from "@/db";
 
 export const MAX_PENDING_SUBMISSIONS_PER_USER = 10;
 const PAGE_SIZE = 30;

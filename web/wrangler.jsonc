@@ -22,6 +22,10 @@
 			"binding": "HYPERDRIVE",
 			"id": "5b51b9c19fef47d7b01b97021084512f",
 		},
+		{
+			"binding": "HYPERDRIVE_CACHE_DISABLED",
+			"id": "0c0b9ca73e0d4beb9fbd78f46b61f4f5",
+		},
 	],
 	"r2_buckets": [
 		{

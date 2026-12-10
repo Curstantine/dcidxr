@@ -15,7 +15,7 @@ import { loggingMiddleware } from "@/integrations/logging";
 import type { UserItem } from "@/types/users";
 
 import { auth } from "@/auth";
-import { db } from "@/db";
+import { dbNoCache as db } from "@/db";
 
 const userIdSchema = z.string().check(z.minLength(1, "User ID is required"));
 

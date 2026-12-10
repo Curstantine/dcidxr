@@ -84,7 +84,8 @@ export const checkDiscordAccess = createServerOnlyFn(async (token: string) => {
 			`https://discord.com/api/users/@me/guilds/${env.DISCORD_GUILD_ID}/member`,
 			{ headers: { Authorization: `Bearer ${token}` } },
 		);
-	} catch {
+	} catch (e) {
+		console.error("[checkDiscordAccess]: network error:", e);
 		throw new APIError("SERVICE_UNAVAILABLE", {
 			message: "Unable to verify Discord access right now. Please try again.",
 		});
@@ -97,6 +98,7 @@ export const checkDiscordAccess = createServerOnlyFn(async (token: string) => {
 	}
 
 	if (!res.ok) {
+		console.error("[checkDiscordAccess]: HTTP status:", res.status);
 		throw new APIError("SERVICE_UNAVAILABLE", {
 			message: "Unable to verify Discord access right now. Please try again.",
 		});
@@ -104,7 +106,10 @@ export const checkDiscordAccess = createServerOnlyFn(async (token: string) => {
 
 	const member: DiscordGuildMember = await res.json();
 
-	if (!member.roles.some((r: string) => env.DISCORD_ROLE_IDS.includes(r))) {
+	if (
+		!Array.isArray(member.roles) ||
+		!member.roles.some((r: string) => env.DISCORD_ROLE_IDS.includes(r))
+	) {
 		throw new APIError("FORBIDDEN", {
 			message: "You don't have the required role.",
 		});

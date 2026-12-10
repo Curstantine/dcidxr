@@ -9,12 +9,17 @@ import { checkDiscordAccess, isAdminRole } from "@/auth/func";
 
 import * as schema from "db/schema";
 
-import { db } from "@/db";
+import { dbNoCache } from "@/db";
 import { env } from "@/env";
 
 export const auth = betterAuth({
 	rateLimit: {
 		enabled: true,
+	},
+	advanced: {
+		ipAddress: {
+			ipAddressHeaders: ["cf-connecting-ip"],
+		},
 	},
 	session: {
 		cookieCache: {
@@ -22,7 +27,7 @@ export const auth = betterAuth({
 			maxAge: 300,
 		},
 	},
-	database: drizzleAdapter(db, { provider: "pg", schema }),
+	database: drizzleAdapter(dbNoCache, { provider: "pg", schema, transaction: true }),
 	emailAndPassword: {
 		enabled: true,
 		disableSignUp: true,
@@ -85,11 +90,17 @@ export const auth = betterAuth({
 
 				await checkDiscordAccess(accessToken);
 			} catch (e) {
-				await revokeNewSession();
+				try {
+					await revokeNewSession();
+				} catch (revokeError) {
+					console.error("[auth:hooks:after]: Failed to revoke session:", revokeError);
+				}
+
 				if (isAPIError(e) && e.status === "FORBIDDEN") {
 					throw ctx.redirect("/auth/login?hasAccess=false");
 				}
 
+				console.error("[auth:hooks:after]: Discord access check failed:", e);
 				const code =
 					isAPIError(e) && e.status === "SERVICE_UNAVAILABLE"
 						? "discord_unavailable"
