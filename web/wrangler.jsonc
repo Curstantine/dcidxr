@@ -4,7 +4,7 @@
 	"main": "@tanstack/react-start/server-entry",
 	"compatibility_date": "2026-11-30",
 	"placement": {
-		"mode": "smart",
+		"region": "aws:us-east-1",
 	},
 	"observability": {
 		"enabled": true,
