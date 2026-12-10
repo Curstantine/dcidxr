@@ -31,6 +31,12 @@ const loginSchema = z.object({
 	password: z.string().check(z.minLength(1, "Password is required")),
 });
 
+const ERROR_MESSAGES: Record<string, string> = {
+	discord_unavailable: "Unable to verify Discord access right now. Please try again.",
+	discord_auth_failed: "Failed to sign in with Discord. Please try again.",
+	access_denied: "Discord authorization was cancelled.",
+};
+
 type FieldErrors = Partial<Record<keyof z.infer<typeof loginSchema>, string[] | undefined>>;
 
 function RouteComponent() {
@@ -48,6 +54,7 @@ function RouteComponent() {
 			const result = await authClient.signIn.social({
 				provider: "discord",
 				callbackURL: "/",
+				errorCallbackURL: "/auth/login",
 			});
 			if (result.error) {
 				setFieldErrors({
@@ -101,7 +108,12 @@ function RouteComponent() {
 			<StatusAnnouncementBanner className="mb-4 w-full" />
 			{hasAccess !== undefined && !hasAccess && (
 				<div className="mb-4 w-full border border-destructive/40 bg-destructive/10 px-3 py-2 text-center text-xs text-destructive">
-					<p>You do not have access to the certain server and channel!!</p>
+					<p>You do not have access to the required channels</p>
+				</div>
+			)}
+			{error && (
+				<div className="mb-4 w-full border border-destructive/40 bg-destructive/10 px-3 py-2 text-center text-xs text-destructive">
+					<p>{ERROR_MESSAGES[error] ?? error}</p>
 				</div>
 			)}
 			<h1 className="mb-6 text-2xl font-medium">Login</h1>
@@ -138,8 +150,6 @@ function RouteComponent() {
 					/>
 					<FieldError />
 				</Field>
-
-				{error && <p className="text-xs text-destructive">{error}</p>}
 
 				<Button type="submit" size="lg" disabled={isLoading}>
 					{isLoading ? "Signing in..." : "Sign in with Email"}

@@ -104,7 +104,7 @@ export const checkDiscordAccess = createServerOnlyFn(async (token: string) => {
 
 	const member: DiscordGuildMember = await res.json();
 
-	if (!member.roles.some((role: string) => env.DISCORD_ROLE_IDS.includes(role))) {
+	if (!member.roles.some((r: string) => env.DISCORD_ROLE_IDS.includes(r))) {
 		throw new APIError("FORBIDDEN", {
 			message: "You don't have the required role.",
 		});

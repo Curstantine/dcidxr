@@ -1,5 +1,5 @@
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { deleteSessionCookie } from "better-auth/cookies";
 import { betterAuth } from "better-auth/minimal";
 import { admin } from "better-auth/plugins/admin";
@@ -86,11 +86,15 @@ export const auth = betterAuth({
 				await checkDiscordAccess(accessToken);
 			} catch (e) {
 				await revokeNewSession();
-				if (e instanceof APIError && e.status === "FORBIDDEN") {
+				if (isAPIError(e) && e.status === "FORBIDDEN") {
 					throw ctx.redirect("/auth/login?hasAccess=false");
 				}
 
-				throw e;
+				const code =
+					isAPIError(e) && e.status === "SERVICE_UNAVAILABLE"
+						? "discord_unavailable"
+						: "discord_auth_failed";
+				throw ctx.redirect(`/auth/login?error=${code}`);
 			}
 		}),
 	},
