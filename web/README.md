@@ -19,7 +19,7 @@ Copy [`.env.example`](./.env.example) to `.env.local` and fill in the required v
 - `DISCORD_ID` / `DISCORD_SECRET` - Discord OAuth application credentials
 - `DISCORD_GUILD_ID` - Required Discord server ID for role verification
 - `DISCORD_ROLE_IDS` - Semicolon-separated list of allowed Discord role IDs
-- `VITE_SOURCE_URL` - Source repository URL shown in the UI
+- `VITE_SOURCE_URL` - Build-time source repository URL shown in the UI (configure under Cloudflare Workers Builds → Build variables and secrets for production)
 - `ADMIN_USERS` - Optional semicolon-separated `email;password` pairs used by `pnpm seed:users`
 - `R2_PUBLIC_URL` - Optional public Cloudflare R2 URL (custom domain or `r2.dev` URL) prepended to sharing channel cover image keys (when omitted, cover images are disabled)
 
