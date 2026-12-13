@@ -346,3 +346,173 @@ func TestPlanCircleSyncEmptyLinksAndReleases(t *testing.T) {
 		t.Errorf("toDeleteIDs = %v, want [101]", plan.toDeleteIDs)
 	}
 }
+
+func TestCollectGroupsTrailingQualifiers(t *testing.T) {
+	messages := []model.DiscordMessage{
+		{
+			ID:        "500",
+			Timestamp: "2025-05-01T00:00:00Z",
+			Content: "**Rules**:\nStatus: Completed\n\n**ルール**:\nStatus: Missing\n\n**2151** (東方)\nStatus: __Missing__\n\n**2151** (MR2151)\nStatus: __Missing__\n\n**Black Onyx**\nStatus: __Missing__\n\n**Black Onyx** (東方)\nStatus: __Completed__\nLink: https://mega.nz/folder/bo1#1\n\n**みるくかふぇ** (Milkcafe) [vgm]\nStatus: __Missing__\n\n**みるくかふぇ** (Milkcafe) [vocaloid]\nStatus: __Completed__\nLink: https://mega.nz/folder/mc1#1\n\n**舞風** -Maikaze\nStatus: __Completed__\nLink: https://mega.nz/folder/mk1#1\n\n**とらのあな(虎の穴)** [TORANOANA]\nStatus: __Completed__\nLink: https://mega.nz/folder/tr1#1\n\n**Circle Inline** Status: Completed\nLink: https://mega.nz/folder/ci1#1",
+		},
+	}
+
+	groups, err := CollectGroups(t.Context(), messages)
+	if err != nil {
+		t.Fatalf("CollectGroups error: %v", err)
+	}
+
+	wantCircles := []string{
+		"2151 (東方)",
+		"2151 (MR2151)",
+		"Black Onyx",
+		"Black Onyx (東方)",
+		"みるくかふぇ (Milkcafe) [vgm]",
+		"みるくかふぇ (Milkcafe) [vocaloid]",
+		"舞風 -Maikaze",
+		"とらのあな(虎の穴) [TORANOANA]",
+		"Circle Inline",
+	}
+
+	if len(groups) != len(wantCircles) {
+		gotNames := make([]string, len(groups))
+		for i, g := range groups {
+			gotNames[i] = g.Circle
+		}
+		t.Fatalf("got %d groups (%v), want %d (%v)", len(groups), gotNames, len(wantCircles), wantCircles)
+	}
+	for i, want := range wantCircles {
+		if groups[i].Circle != want {
+			t.Errorf("groups[%d].Circle = %q, want %q", i, groups[i].Circle, want)
+		}
+	}
+	if groups[2].Status == nil || *groups[2].Status != "missing" || len(groups[2].Links) != 0 {
+		t.Errorf("Black Onyx bare should stay missing with 0 links, got %+v", groups[2])
+	}
+	if groups[3].Status == nil || *groups[3].Status != "completed" || len(groups[3].Links) != 1 {
+		t.Errorf("Black Onyx (東方) should stay completed with 1 link, got %+v", groups[3])
+	}
+}
+
+func TestMatchExistingCirclesAndRenamePlan(t *testing.T) {
+	existingByName := map[string]existingCircleRow{
+		"16次元レコード": {
+			id:         10,
+			name:       "16次元レコード",
+			megaLinks:  []string{"https://mega.nz/folder/16d#1"},
+			status:     model.StatusComplete,
+			statusText: "Completed",
+			messageID:  new("100"),
+		},
+		"みるくかふぇ": {
+			id:         20,
+			name:       "みるくかふぇ",
+			megaLinks:  []string{"https://mega.nz/folder/mc_voc#1"},
+			status:     model.StatusComplete,
+			statusText: "Completed",
+			messageID:  new("200"),
+		},
+		"Black Onyx": {
+			id:         30,
+			name:       "Black Onyx",
+			megaLinks:  []string{"https://mega.nz/folder/bo_bare#1"},
+			status:     model.StatusComplete,
+			statusText: "Completed",
+			messageID:  new("300"),
+		},
+		"Foo": {
+			id:         40,
+			name:       "Foo",
+			megaLinks:  []string{"https://mega.nz/folder/foo_old#1"},
+			status:     model.StatusComplete,
+			statusText: "Completed",
+			messageID:  new("400"),
+		},
+	}
+
+	circles := []model.CrawledGroup{
+		{
+			GroupBase: model.GroupBase{
+				Circle:    "16次元レコード (16dimensional records)",
+				Links:     []string{"https://mega.nz/folder/16d#1"},
+				Status:    new("completed"),
+				MessageID: new("100"),
+			},
+		},
+		{
+			GroupBase: model.GroupBase{
+				Circle:    "みるくかふぇ (Milkcafe) [vgm]",
+				Links:     []string{},
+				Status:    new("missing"),
+				MessageID: new("201"),
+			},
+		},
+		{
+			GroupBase: model.GroupBase{
+				Circle:    "みるくかふぇ (Milkcafe) [vocaloid]",
+				Links:     []string{"https://mega.nz/folder/mc_voc#1"},
+				Status:    new("completed"),
+				MessageID: new("200"),
+			},
+		},
+		{
+			GroupBase: model.GroupBase{
+				Circle:    "Black Onyx (東方)",
+				Links:     []string{"https://mega.nz/folder/bo_bare#1"},
+				Status:    new("completed"),
+				MessageID: new("300"),
+			},
+		},
+		{
+			GroupBase: model.GroupBase{
+				Circle:    "Black Onyx",
+				Links:     []string{"https://mega.nz/folder/bo_new#1"},
+				Status:    new("completed"),
+				MessageID: new("301"),
+			},
+		},
+		{
+			GroupBase: model.GroupBase{
+				Circle:    "Foo (New)",
+				Links:     []string{"https://mega.nz/folder/foo_new#1"},
+				Status:    new("completed"),
+				MessageID: new("999"),
+			},
+		},
+	}
+
+	matched := matchExistingCircles(circles, existingByName)
+
+	// 1. Single renamed circle matches in-place and triggers metaChanged=true
+	row16, ok := matched["16次元レコード (16dimensional records)"]
+	if !ok || row16.id != 10 {
+		t.Fatalf("expected 16次元レコード rename match id=10, got ok=%v row=%+v", ok, row16)
+	}
+	plan, err := planCircleSync(circles[0], row16, nil, nil, false)
+	if err != nil {
+		t.Fatalf("planCircleSync rename error: %v", err)
+	}
+	if plan == nil || !plan.metaChanged || plan.modifiedAtOnly || plan.circleName != "16次元レコード (16dimensional records)" {
+		t.Fatalf("expected full rename plan, got %+v", plan)
+	}
+
+	// 2. Split twins: [vocaloid] inherits DB row 20, [vgm] is unmatched (inserted as new)
+	if _, ok := matched["みるくかふぇ (Milkcafe) [vgm]"]; ok {
+		t.Error("expected [vgm] twin to be unmatched")
+	}
+	if rowMC, ok := matched["みるくかふぇ (Milkcafe) [vocaloid]"]; !ok || rowMC.id != 20 {
+		t.Errorf("expected [vocaloid] twin to match id=20, got ok=%v row=%+v", ok, rowMC)
+	}
+
+	// 3. Exact match wins Pass 1 even when appearing after a qualified variant
+	if rowBO, ok := matched["Black Onyx"]; !ok || rowBO.id != 30 {
+		t.Errorf("expected exact Black Onyx match id=30, got ok=%v row=%+v", ok, rowBO)
+	}
+	if _, ok := matched["Black Onyx (東方)"]; ok {
+		t.Error("expected Black Onyx (東方) to be unmatched when exact Black Onyx exists")
+	}
+
+	// 4. Unrelated circle with same base but different links & messageID does not steal DB row
+	if _, ok := matched["Foo (New)"]; ok {
+		t.Error("expected Foo (New) with differing links/messageID not to match id=40")
+	}
+}

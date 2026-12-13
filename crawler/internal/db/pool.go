@@ -148,8 +148,82 @@ func DeleteStaleNonManualRows(ctx context.Context, q Querier, table, idCol strin
 	return len(staleIDs), nil
 }
 
+var circleQualifierDelims = []string{" (", " [", " -", " ~", " ～"}
+
+// CircleBaseNames returns distinct trimmed base-name prefixes of name ordered
+// longest-first by splitting at space-prefixed trailing qualifier delimiters.
+func CircleBaseNames(name string) []string {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return nil
+	}
+	var bases []string
+	for i := len(trimmed) - 1; i > 0; i-- {
+		if trimmed[i] != ' ' {
+			continue
+		}
+		rest := trimmed[i:]
+		matched := false
+		for _, delim := range circleQualifierDelims {
+			if strings.HasPrefix(rest, delim) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		prefix := strings.TrimSpace(trimmed[:i])
+		if prefix == "" || prefix == trimmed || slices.Contains(bases, prefix) {
+			continue
+		}
+		bases = append(bases, prefix)
+	}
+	return bases
+}
+
+type CircleLookupRow struct {
+	ID   int32
+	Name string
+}
+
 type CircleLookup struct {
 	byName map[string]int32
+	byBase map[string]int32
+}
+
+func NewCircleLookup(rows []CircleLookupRow) *CircleLookup {
+	byName := make(map[string]int32, len(rows))
+	baseCounts := make(map[string]int)
+	baseIDs := make(map[string]int32)
+
+	for _, r := range rows {
+		norm := strings.ToLower(strings.TrimSpace(r.Name))
+		if norm == "" {
+			continue
+		}
+		byName[norm] = r.ID
+		for _, base := range CircleBaseNames(norm) {
+			baseCounts[base]++
+			baseIDs[base] = r.ID
+		}
+	}
+
+	byBase := make(map[string]int32)
+	for base, count := range baseCounts {
+		if count != 1 {
+			continue
+		}
+		if _, existsExact := byName[base]; existsExact {
+			continue
+		}
+		byBase[base] = baseIDs[base]
+	}
+
+	return &CircleLookup{
+		byName: byName,
+		byBase: byBase,
+	}
 }
 
 func LoadCircleIDLookup(ctx context.Context, q Querier) (*CircleLookup, error) {
@@ -157,20 +231,11 @@ func LoadCircleIDLookup(ctx context.Context, q Querier) (*CircleLookup, error) {
 	if err != nil {
 		return nil, err
 	}
-	type circleRow struct {
-		ID   int32
-		Name string
-	}
-	collected, err := pgx.CollectRows(rows, pgx.RowToStructByPos[circleRow])
+	collected, err := pgx.CollectRows(rows, pgx.RowToStructByPos[CircleLookupRow])
 	if err != nil {
 		return nil, err
 	}
-
-	byName := make(map[string]int32, len(collected))
-	for _, r := range collected {
-		byName[strings.ToLower(strings.TrimSpace(r.Name))] = r.ID
-	}
-	return &CircleLookup{byName: byName}, nil
+	return NewCircleLookup(collected), nil
 }
 
 func (l *CircleLookup) Resolve(circleName string) (int32, bool) {
@@ -184,8 +249,14 @@ func (l *CircleLookup) Resolve(circleName string) (int32, bool) {
 	if id, ok := l.byName[normalized]; ok {
 		return id, true
 	}
-	if base, _, found := strings.Cut(normalized, " ("); found && base != "" {
-		if id, ok := l.byName[strings.TrimSpace(base)]; ok {
+	if id, ok := l.byBase[normalized]; ok {
+		return id, true
+	}
+	for _, base := range CircleBaseNames(normalized) {
+		if id, ok := l.byName[base]; ok {
+			return id, true
+		}
+		if id, ok := l.byBase[base]; ok {
 			return id, true
 		}
 	}

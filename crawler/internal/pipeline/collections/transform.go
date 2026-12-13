@@ -122,12 +122,19 @@ func hasCollectionSignal(line string) bool {
 
 func parseBoldHeader(line string) (string, bool) {
 	m := boldHeaderRe.FindStringSubmatch(line)
-	if len(m) < 2 {
+	if len(m) < 3 {
 		return "", false
 	}
 	inner := strings.TrimSpace(m[1])
 	if inner == "" || discord.IsClearedSlot(inner) || nonCircleBoldRe.MatchString(inner) || strings.HasSuffix(inner, ":") {
 		return "", false
+	}
+	trailing := strings.TrimSpace(m[2])
+	if strings.HasPrefix(trailing, ":") {
+		return "", false
+	}
+	if trailing != "" && !isFieldLine(trailing) && !megaLinkRe.MatchString(trailing) && !urlStartRe.MatchString(trailing) {
+		return inner + " " + trailing, true
 	}
 	return inner, true
 }
@@ -171,7 +178,7 @@ func extractBlockCircle(lines []string) string {
 	}
 	if len(lines) > 0 {
 		first := lines[0]
-		if !isFieldLine(first) && !urlStartRe.MatchString(first) && !strings.HasPrefix(first, "#") && !strings.HasPrefix(first, "-") {
+		if !isFieldLine(first) && !urlStartRe.MatchString(first) && !strings.HasPrefix(first, "#") && !strings.HasPrefix(first, "-") && !strings.HasSuffix(first, ":") {
 			return strings.TrimSpace(first)
 		}
 	}

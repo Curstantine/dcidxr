@@ -60,7 +60,8 @@ var (
 
 	bulkUpdateCirclesSQL = fmt.Sprintf(`
 		UPDATE collection_circle AS c
-		SET mega_links = ARRAY(SELECT jsonb_array_elements_text(v.mega_links::jsonb)),
+		SET name = v.name,
+			mega_links = ARRAY(SELECT jsonb_array_elements_text(v.mega_links::jsonb)),
 			status = v.status::circle_status,
 			status_text = v.status_text,
 			message_id = v.message_id,
@@ -72,14 +73,15 @@ var (
 			$3::text[],
 			$4::text[],
 			$5::text[],
-			$6::timestamptz[],
-			$7::text[],
+			$6::text[],
+			$7::timestamptz[],
 			$8::text[],
 			$9::text[],
 			$10::text[],
 			$11::text[],
-			$12::text[]
-		) AS v(id, mega_links, status, status_text, message_id, modified_at, a_text, a_romaji, b_text, b_romaji, c_text, c_romaji)
+			$12::text[],
+			$13::text[]
+		) AS v(id, name, mega_links, status, status_text, message_id, modified_at, a_text, a_romaji, b_text, b_romaji, c_text, c_romaji)
 		WHERE c.id = v.id
 	`, db.SearchVectorSQLExpr("v.a_text", "v.a_romaji", "v.b_text", "v.b_romaji", "v.c_text", "v.c_romaji"))
 )
@@ -273,6 +275,89 @@ func sameSortedStrings(a, b []string) bool {
 	return slices.Equal(sa, sb)
 }
 
+func sharesAnyString(a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	set := make(map[string]struct{}, len(a))
+	for _, s := range a {
+		set[s] = struct{}{}
+	}
+	for _, s := range b {
+		if _, ok := set[s]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func matchExistingCircles(circles []model.CrawledGroup, existingByName map[string]existingCircleRow) map[string]existingCircleRow {
+	matched := make(map[string]existingCircleRow, len(circles))
+	claimedIDs := make(map[int32]bool, len(circles))
+
+	// Pass 1: exact name matches always claim their existing circle row first.
+	for _, g := range circles {
+		if row, ok := existingByName[g.Circle]; ok {
+			matched[g.Circle] = row
+			claimedIDs[row.id] = true
+		}
+	}
+
+	// Pass 2: match newly qualified circles against unclaimed base-name rows
+	// when confirmed by a shared MEGA link or Discord message ID.
+	type renameCandidate struct {
+		circle string
+		row    existingCircleRow
+		prio   int
+	}
+	candidatesByID := make(map[int32][]renameCandidate)
+	var candidateOrder []int32
+
+	for _, g := range circles {
+		if _, ok := matched[g.Circle]; ok {
+			continue
+		}
+		for _, base := range db.CircleBaseNames(g.Circle) {
+			row, ok := existingByName[base]
+			if !ok || claimedIDs[row.id] {
+				continue
+			}
+			linkMatch := sharesAnyString(row.megaLinks, g.Links)
+			msgMatch := row.messageID != nil && g.MessageID != nil && *row.messageID == *g.MessageID
+			if !linkMatch && !msgMatch {
+				continue
+			}
+			prio := 1
+			if linkMatch {
+				prio = 2
+			}
+			if _, exists := candidatesByID[row.id]; !exists {
+				candidateOrder = append(candidateOrder, row.id)
+			}
+			candidatesByID[row.id] = append(candidatesByID[row.id], renameCandidate{
+				circle: g.Circle,
+				row:    row,
+				prio:   prio,
+			})
+			break
+		}
+	}
+
+	for _, rowID := range candidateOrder {
+		cands := candidatesByID[rowID]
+		best := cands[0]
+		for _, c := range cands[1:] {
+			if c.prio > best.prio {
+				best = c
+			}
+		}
+		matched[best.circle] = best.row
+		claimedIDs[rowID] = true
+	}
+
+	return matched
+}
+
 func loadExistingCircles(ctx context.Context, pool *pgxpool.Pool) (map[string]existingCircleRow, error) {
 	slog.Info("loading existing circles")
 	rows, err := pool.Query(ctx, `
@@ -435,6 +520,7 @@ func planCircleSync(
 	nextStatus := normalizeStatus(group.Status)
 	nextStatusText := buildStatusText(group, nextStatus)
 	metaChanged := isNew ||
+		currentCircle.name != group.Circle ||
 		currentCircle.status != nextStatus ||
 		currentCircle.statusText != nextStatusText ||
 		!work.PtrEqual(currentCircle.messageID, group.MessageID) ||
@@ -711,6 +797,7 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 		if len(existingPlanIndices) > 0 {
 			n := len(existingPlanIndices)
 			ids := make([]int32, n)
+			names := make([]string, n)
 			linksJSON := make([]string, n)
 			statuses := make([]string, n)
 			statusTexts := make([]string, n)
@@ -733,6 +820,7 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 					return err
 				}
 				ids[j] = circleIDs[idx]
+				names[j] = p.circleName
 				linksJSON[j] = lj
 				statuses[j] = string(p.nextStatus)
 				statusTexts[j] = p.nextStatusText
@@ -747,7 +835,7 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 			}
 
 			if _, err := tx.Exec(ctx, bulkUpdateCirclesSQL,
-				ids, linksJSON, statuses, statusTexts, messageIDs, modifiedAts,
+				ids, names, linksJSON, statuses, statusTexts, messageIDs, modifiedAts,
 				aText, aRomaji, bText, bRomaji, cText, cRomaji,
 			); err != nil {
 				return err
@@ -834,11 +922,12 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 		if err != nil {
 			return err
 		}
+		matchedExisting := matchExistingCircles(circles, existingByName)
 
 		toSync := make([]model.CrawledGroup, 0, len(circles))
 		skippedCount := 0
 		for _, g := range circles {
-			if existing, ok := existingByName[g.Circle]; ok && db.ShouldSkipByModifiedAt(existing.modifiedAt, g.ModifiedAt, cfg.ForceFull) {
+			if existing, ok := matchedExisting[g.Circle]; ok && existing.name == g.Circle && db.ShouldSkipByModifiedAt(existing.modifiedAt, g.ModifiedAt, cfg.ForceFull) {
 				skippedCount++
 				continue
 			}
@@ -858,7 +947,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 			}, func(ctx context.Context) (chunkStat, error) {
 				existingCircleIDs := make([]int32, 0, len(chunk))
 				for _, g := range chunk {
-					if row, ok := existingByName[g.Circle]; ok {
+					if row, ok := matchedExisting[g.Circle]; ok {
 						existingCircleIDs = append(existingCircleIDs, row.id)
 					}
 				}
@@ -869,7 +958,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 				}
 
 				maybePlans, err := work.Map(ctx, chunk, planConcurrency, func(_ context.Context, group model.CrawledGroup) (*preparedCirclePlan, error) {
-					currentCircle, exists := existingByName[group.Circle]
+					currentCircle, exists := matchedExisting[group.Circle]
 					var existingRels []existingReleaseRow
 					if exists {
 						existingRels = releasesByCircle[currentCircle.id]
