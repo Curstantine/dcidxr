@@ -13,7 +13,7 @@ import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
 	parsePostedAt,
-	resolveCircleIdByName,
+	resolveCircleById,
 	resolveManualMessageId,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
@@ -147,7 +147,7 @@ const changeLogIdSchema = positiveIdSchema;
 
 const changeLogMutationFields = {
 	action: z.enum(changeLogActionEnum.enumValues),
-	circleName: nullableTrimmedStringSchema,
+	circleId: z.optional(z.nullable(positiveIdSchema)),
 	postedAt: z.optional(z.string().check(z.trim())),
 	releases: z.array(z.string().check(z.trim())),
 	previousFormat: nullableTrimmedStringSchema,
@@ -173,13 +173,14 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
 		const postedAt = parsePostedAt(data.postedAt);
-		const circleName = normalizeNullableText(data.circleName);
+		const circle = data.circleId != null ? await resolveCircleById(data.circleId) : null;
+		const circleId = circle?.id ?? null;
+		const circleName = circle?.name ?? null;
 		const previousFormat = normalizeNullableText(data.previousFormat);
 		const notes = normalizeNullableText(data.notes);
 		const collectionMessageId = normalizeNullableText(data.collectionMessageId);
 		const messageId = resolveManualMessageId(data.messageId);
 		const releases = data.releases.filter((r) => r.length > 0);
-		const circleId = await resolveCircleIdByName(circleName, { stripParenthetical: true });
 
 		const extraText = [previousFormat, notes].filter(Boolean).join(" ");
 		const searchVector = buildWeightedSearchVector({
@@ -239,13 +240,14 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 		}
 
 		const postedAt = parsePostedAt(data.postedAt);
-		const circleName = normalizeNullableText(data.circleName);
+		const circle = data.circleId != null ? await resolveCircleById(data.circleId) : null;
+		const circleId = circle?.id ?? null;
+		const circleName = circle?.name ?? null;
 		const previousFormat = normalizeNullableText(data.previousFormat);
 		const notes = normalizeNullableText(data.notes);
 		const collectionMessageId = normalizeNullableText(data.collectionMessageId);
 		const messageId = resolveManualMessageId(data.messageId, existing.messageId);
 		const releases = data.releases.filter((r) => r.length > 0);
-		const circleId = await resolveCircleIdByName(circleName, { stripParenthetical: true });
 
 		const searchChanged =
 			(existing.circleName ?? null) !== circleName ||

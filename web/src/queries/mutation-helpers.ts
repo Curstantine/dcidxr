@@ -1,5 +1,5 @@
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { and, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 
 import { changeLog, collectionCircle, missingDiscography } from "db/schema";
 
@@ -253,36 +253,19 @@ export function resolveManualMessageId(
 	return `${MANUAL_MESSAGE_ID_PREFIX}${crypto.randomUUID()}`;
 }
 
-export async function resolveCircleIdByName(
-	name: string | null | undefined,
-	options?: { stripParenthetical?: boolean },
-): Promise<number | null> {
-	const trimmed = normalizeNullableText(name);
-	if (trimmed) {
-		const lower = trimmed.toLowerCase();
-		const [exact] = await db
-			.select({ id: collectionCircle.id })
-			.from(collectionCircle)
-			.where(sql`lower(${collectionCircle.name}) = ${lower}`)
-			.limit(1);
+export async function resolveCircleById(circleId: number): Promise<{ id: number; name: string }> {
+	const [circle] = await db
+		.select({ id: collectionCircle.id, name: collectionCircle.name })
+		.from(collectionCircle)
+		.where(eq(collectionCircle.id, circleId))
+		.limit(1);
 
-		if (exact) return exact.id;
-
-		if (options?.stripParenthetical) {
-			const parenIdx = lower.indexOf(" (");
-			if (parenIdx > 0) {
-				const base = lower.slice(0, parenIdx).trim();
-				const [byBase] = await db
-					.select({ id: collectionCircle.id })
-					.from(collectionCircle)
-					.where(sql`lower(${collectionCircle.name}) = ${base}`)
-					.limit(1);
-				if (byBase) return byBase.id;
-			}
-		}
+	if (!circle) {
+		setResponseStatus(400);
+		throw new Error("Selected circle does not exist.");
 	}
 
-	return null;
+	return circle;
 }
 
 type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];

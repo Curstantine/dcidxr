@@ -2,6 +2,7 @@ import { createFormHook, createFormHookContexts, useStore } from "@tanstack/reac
 import { useId, type ComponentProps } from "react";
 
 import { Button } from "@/components/button";
+import { CircleCombobox } from "@/components/circle-combobox";
 import { Field, FieldDescription, FieldLabel } from "@/components/field";
 import { Input } from "@/components/input";
 import {
@@ -13,6 +14,8 @@ import {
 	SelectValue,
 } from "@/components/select";
 import { Textarea } from "@/components/textarea";
+
+import type { CircleOption } from "@/queries/circle";
 
 import type { SelectOption } from "@/utils/grammar";
 
@@ -226,6 +229,46 @@ function SelectField({
 	);
 }
 
+type CircleComboboxFieldProps = {
+	label: string;
+	description?: string;
+	placeholder?: string;
+	autoFocus?: boolean;
+	required?: boolean;
+	clearable?: boolean;
+};
+
+function CircleComboboxField({
+	label,
+	description,
+	placeholder,
+	autoFocus,
+	required,
+	clearable,
+}: CircleComboboxFieldProps) {
+	const { id, field, showError } = useFormFieldState<CircleOption | null>();
+
+	return (
+		<Field data-invalid={showError || undefined}>
+			<FieldLabel htmlFor={id}>{label}</FieldLabel>
+			<CircleCombobox
+				id={id}
+				name={field.name}
+				value={field.state.value}
+				onValueChange={(next) => field.handleChange(next)}
+				onBlur={field.handleBlur}
+				placeholder={placeholder}
+				autoFocus={autoFocus}
+				required={required}
+				clearable={clearable}
+				invalid={showError}
+			/>
+			{description && <FieldDescription>{description}</FieldDescription>}
+			<FormFieldError errors={field.state.meta.errors} show={showError} />
+		</Field>
+	);
+}
+
 function SubmitButton({
 	label,
 	pendingLabel,
@@ -258,6 +301,7 @@ export const { useAppForm } = createFormHook({
 		TextField,
 		TextareaField,
 		SelectField,
+		CircleComboboxField,
 	},
 	formComponents: {
 		SubmitButton,

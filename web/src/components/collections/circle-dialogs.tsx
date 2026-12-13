@@ -189,6 +189,7 @@ function CircleFormInner({
 					const saved = await updateMutation.mutateAsync(parsed);
 					await Promise.all([
 						queryClient.invalidateQueries({ queryKey: ["circles"] }),
+						queryClient.invalidateQueries({ queryKey: ["circleOptions"] }),
 						queryClient.invalidateQueries({ queryKey: ["missingDiscographies"] }),
 						queryClient.invalidateQueries({ queryKey: ["changeLogEntries"] }),
 					]);
@@ -198,6 +199,7 @@ function CircleFormInner({
 					const saved = await createMutation.mutateAsync(parsed);
 					await Promise.all([
 						queryClient.invalidateQueries({ queryKey: ["circles"] }),
+						queryClient.invalidateQueries({ queryKey: ["circleOptions"] }),
 						queryClient.invalidateQueries({ queryKey: ["missingDiscographies"] }),
 						queryClient.invalidateQueries({ queryKey: ["changeLogEntries"] }),
 					]);
@@ -593,7 +595,12 @@ export function DeleteCircleDialog({
 }) {
 	const deleteMutation = useConfirmActionMutation({
 		mutationFn: async (id: number) => deleteCircle({ data: { id } }),
-		invalidateKeys: [["circles"], ["missingDiscographies"], ["changeLogEntries"]],
+		invalidateKeys: [
+			["circles"],
+			["circleOptions"],
+			["missingDiscographies"],
+			["changeLogEntries"],
+		],
 		successMessage: () => `Deleted circle ${circle?.name ?? ""}`,
 		errorMessage: "Failed to delete circle.",
 		onClose,

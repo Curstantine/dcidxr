@@ -1,7 +1,7 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
 import { circleStatusEnum, collectionCircle, collectionRelease, collectionTrack } from "db/schema";
@@ -190,6 +190,71 @@ export const circleForEditQueryOptions = (id: number) =>
 		queryFn: () => fetchCircleForEdit({ data: { id } }),
 		staleTime: 0,
 		gcTime: 0,
+	});
+
+export type CircleOption = {
+	id: number;
+	name: string;
+};
+
+export const searchCircleOptionsInput = z.object({
+	search: z.optional(z.string().check(z.trim())),
+});
+
+export const searchCircleOptions = createServerFn({ method: "GET" })
+	.validator(searchCircleOptionsInput)
+	.middleware([authMiddleware, loggingMiddleware])
+	.handler(async ({ data: { search } }) => {
+		const sv = search?.trim() ?? "";
+
+		if (!sv) {
+			const circles = await db
+				.select({
+					id: collectionCircle.id,
+					name: collectionCircle.name,
+				})
+				.from(collectionCircle)
+				.orderBy(sql`lower(${collectionCircle.name}) asc`, asc(collectionCircle.id))
+				.limit(25);
+
+			return { circles };
+		}
+
+		const escaped = sv.replace(/[\\%_]/g, "\\$&");
+		const ilikePattern = `%${escaped}%`;
+		const lowerSv = sv.toLowerCase();
+		const tsQuery = sql`websearch_to_tsquery('simple', ${sv})`;
+
+		const circles = await db
+			.select({
+				id: collectionCircle.id,
+				name: collectionCircle.name,
+			})
+			.from(collectionCircle)
+			.where(
+				sql`${collectionCircle.name} ILIKE ${ilikePattern} OR (${collectionCircle.searchVector} @@ ${tsQuery} AND ts_filter(${collectionCircle.searchVector}, '{a}') @@ ${tsQuery})`,
+			)
+			.orderBy(
+				sql`CASE
+					WHEN lower(${collectionCircle.name}) = ${lowerSv} THEN 0
+					WHEN starts_with(lower(${collectionCircle.name}), ${lowerSv}) THEN 1
+					WHEN ${collectionCircle.name} ILIKE ${ilikePattern} THEN 2
+					ELSE 3
+				END asc`,
+				sql`lower(${collectionCircle.name}) asc`,
+				asc(collectionCircle.id),
+			)
+			.limit(25);
+
+		return { circles };
+	});
+
+export const circleOptionsQueryOptions = (search: string) =>
+	queryOptions({
+		queryKey: ["circleOptions", search],
+		queryFn: () => searchCircleOptions({ data: { search } }),
+		staleTime: 30_000,
+		placeholderData: keepPreviousData,
 	});
 
 export const circleReleaseMutationInput = z.object({

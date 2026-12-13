@@ -21,6 +21,7 @@ import {
 	updateChangeLogEntry,
 	updateChangeLogInput,
 } from "@/queries/change-log";
+import type { CircleOption } from "@/queries/circle";
 
 import { useAppForm } from "@/integrations/form";
 import { fromDateTimeLocalValue, toDateTimeLocalValue } from "@/utils/date";
@@ -106,7 +107,9 @@ function ChangeLogFormInner({
 		defaultValues: {
 			action: (entry?.action ?? "added") as string,
 			postedAt: entry ? toDateTimeLocalValue(entry.postedAt) : toDateTimeLocalValue(),
-			circleName: entry?.circleName ?? "",
+			circle: (entry?.circle
+				? { id: entry.circle.id, name: entry.circle.name }
+				: null) as CircleOption | null,
 			releasesText: entry ? entry.releases.join("\n") : "",
 			previousFormat: entry?.previousFormat ?? "",
 			notes: entry?.notes ?? "",
@@ -122,7 +125,7 @@ function ChangeLogFormInner({
 			const payload = {
 				action: value.action as ChangeLogAction,
 				postedAt: isoPostedAt,
-				circleName: value.circleName || null,
+				circleId: value.circle?.id ?? null,
 				releases: splitLines(value.releasesText),
 				previousFormat: value.previousFormat || null,
 				notes: value.notes || null,
@@ -203,12 +206,18 @@ function ChangeLogFormInner({
 					</form.AppField>
 				</div>
 
-				<form.AppField name="circleName">
+				<form.AppField name="circle">
 					{(field) => (
-						<field.TextField
-							label="Circle name"
-							placeholder="Optional (auto-links to #collections)"
+						<field.CircleComboboxField
+							label="Circle"
+							placeholder="Optional — search circles..."
+							description={
+								isEdit && !entry.circle && entry.circleName
+									? `Currently unlinked ("${entry.circleName}"). Select a valid circle or leave blank.`
+									: undefined
+							}
 							autoFocus
+							clearable
 						/>
 					)}
 				</form.AppField>

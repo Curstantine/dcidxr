@@ -24,6 +24,7 @@ import {
 } from "@/components/select";
 import { toast } from "@/components/toast";
 
+import type { CircleOption } from "@/queries/circle";
 import {
 	createMissingDiscography,
 	createMissingInput,
@@ -95,7 +96,7 @@ export function MissingFormDialog({
 					</DialogTitle>
 					<DialogDescription>
 						{isEdit
-							? "Update the circle name, missing releases, and notes."
+							? "Update the linked circle, missing releases, and notes."
 							: "Create a new entry in #missing-discogs."}
 					</DialogDescription>
 				</DialogHeader>
@@ -153,7 +154,9 @@ function MissingFormInner({
 
 	const form = useAppForm({
 		defaultValues: {
-			circleName: initial?.circleName ?? "",
+			circle: (initial?.circle
+				? { id: initial.circle.id, name: initial.circle.name }
+				: null) as CircleOption | null,
 			messageId: initial
 				? isManualMessageId(initial.messageId)
 					? ""
@@ -172,9 +175,10 @@ function MissingFormInner({
 		},
 		onSubmit: async ({ value }) => {
 			setServerError(null);
+			if (!value.circle) return;
 			const parsedIdx = Number.parseInt(value.messageIndex.trim() || "0", 10);
 			const payload = {
-				circleName: value.circleName,
+				circleId: value.circle.id,
 				messageId: value.messageId || null,
 				messageIndex: Number.isFinite(parsedIdx) ? parsedIdx : -1,
 				notes: value.notes || null,
@@ -246,17 +250,21 @@ function MissingFormInner({
 				)}
 
 				<form.AppField
-					name="circleName"
+					name="circle"
 					validators={{
 						onChange: ({ value }) =>
-							value.trim().length === 0 ? "Circle name is required" : undefined,
+							value === null ? "Select a circle from #collections" : undefined,
 					}}
 				>
 					{(field) => (
-						<field.TextField
-							label="Circle name"
-							placeholder="e.g. Alstroemeria Records"
-							description="Automatically links to a matching circle in #collections."
+						<field.CircleComboboxField
+							label="Circle"
+							placeholder="Search circles..."
+							description={
+								isEdit && !initial.circle && initial.circleName
+									? `Currently unlinked ("${initial.circleName}"). Select a valid circle from #collections.`
+									: "Search and select an existing circle from #collections."
+							}
 							autoFocus
 							required
 						/>

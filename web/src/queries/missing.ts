@@ -15,7 +15,7 @@ import type { MissingFormat } from "@/types/missing";
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
-	resolveCircleIdByName,
+	resolveCircleById,
 	resolveManualMessageId,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
@@ -184,12 +184,16 @@ export const fetchMissingForEdit = createServerFn({ method: "GET" })
 			columns: {
 				id: true,
 				circleName: true,
+				circleId: true,
 				messageId: true,
 				messageIndex: true,
 				notes: true,
 			},
 			where: { id },
 			with: {
+				circle: {
+					columns: { id: true, name: true },
+				},
 				releases: {
 					columns: {
 						id: true,
@@ -228,7 +232,7 @@ export const missingReleaseMutationInput = z.object({
 });
 
 const missingMutationFields = {
-	circleName: z.string().check(z.trim(), z.minLength(1, "Circle name is required")),
+	circleId: positiveIdSchema,
 	messageId: nullableTrimmedStringSchema,
 	messageIndex: z._default(z.optional(z.number().check(z.int(), z.gte(0))), 0),
 	notes: nullableTrimmedStringSchema,
@@ -252,10 +256,10 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 	.handler(async ({ data }) => {
 		const messageId = resolveManualMessageId(data.messageId);
 		const notes = normalizeNullableText(data.notes);
-		const circleId = await resolveCircleIdByName(data.circleName);
+		const circle = await resolveCircleById(data.circleId);
 
 		const searchVector = buildWeightedSearchVector({
-			a: data.circleName,
+			a: circle.name,
 			b: data.releases.map((r) => r.content),
 			c: notes ?? "",
 		});
@@ -265,8 +269,8 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 				const [inserted] = await tx
 					.insert(missingDiscography)
 					.values({
-						circleName: data.circleName,
-						circleId,
+						circleName: circle.name,
+						circleId: circle.id,
 						messageId,
 						messageIndex: data.messageIndex,
 						notes,
@@ -327,17 +331,17 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 
 		const messageId = resolveManualMessageId(data.messageId, existing.messageId);
 		const notes = normalizeNullableText(data.notes);
-		const circleId = await resolveCircleIdByName(data.circleName);
+		const circle = await resolveCircleById(data.circleId);
 
 		const searchChanged =
-			existing.circleName !== data.circleName ||
+			existing.circleName !== circle.name ||
 			(existing.notes ?? null) !== notes ||
 			existingReleases.length !== data.releases.length ||
 			existingReleases.some((r, idx) => r.content !== data.releases[idx]?.content);
 
 		const searchVector = searchChanged
 			? buildWeightedSearchVector({
-					a: data.circleName,
+					a: circle.name,
 					b: data.releases.map((r) => r.content),
 					c: notes ?? "",
 				})
@@ -348,8 +352,8 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 				const [updated] = await tx
 					.update(missingDiscography)
 					.set({
-						circleName: data.circleName,
-						circleId,
+						circleName: circle.name,
+						circleId: circle.id,
 						messageId,
 						messageIndex: data.messageIndex,
 						notes,
