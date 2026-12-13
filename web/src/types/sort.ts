@@ -11,4 +11,4 @@ export type SortOption = (typeof SORT_OPTIONS)[number];
 
 export type EffectiveSortOption = SortOption | "relevance";
 
-export const DEFAULT_SORT: SortOption = "name_asc";
+export const DEFAULT_SORT: SortOption = "created_desc";
