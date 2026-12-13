@@ -20,7 +20,13 @@ import {
 	type IdRankPageParam,
 	normalizeSearch,
 } from "./search-helpers";
-import { httpUrlSchema, nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
+import {
+	httpUrlSchema,
+	infoLinkMutationInput,
+	normalizeInfoLinks,
+	nullableTrimmedStringSchema,
+	positiveIdSchema,
+} from "./validation-helpers";
 
 import { db } from "@/db";
 
@@ -88,6 +94,7 @@ export const fetchCircles = createServerFn({ method: "GET" })
 					statusText: true,
 					messageId: true,
 					megaLinks: true,
+					infoLinks: true,
 				},
 				where: Object.keys(clause.where ?? {}).length > 0 ? clause.where : undefined,
 				with: {
@@ -157,6 +164,7 @@ export const fetchCircleForEdit = createServerFn({ method: "GET" })
 				status: true,
 				statusText: true,
 				megaLinks: true,
+				infoLinks: true,
 				messageId: true,
 			},
 			where: { id },
@@ -270,6 +278,7 @@ const circleMutationFields = {
 	status: z.enum(circleStatusEnum.enumValues),
 	statusText: z.optional(z.string().check(z.trim())),
 	megaLinks: z.array(httpUrlSchema("Enter a valid MEGA URL")),
+	infoLinks: z.array(infoLinkMutationInput),
 	messageId: nullableTrimmedStringSchema,
 	releases: z.array(circleReleaseMutationInput),
 };
@@ -289,6 +298,7 @@ const TRACK_INSERT_CHUNK_SIZE = 500;
 
 function prepareCirclePayload(data: z.infer<typeof createCircleInput>) {
 	const megaLinks = Array.from(new Set(data.megaLinks.filter((l) => l.length > 0)));
+	const infoLinks = normalizeInfoLinks(data.infoLinks);
 	const normalizedReleases = data.releases.map((rel) => ({
 		...rel,
 		tracks: rel.tracks.filter((t) => t.length > 0),
@@ -296,7 +306,7 @@ function prepareCirclePayload(data: z.infer<typeof createCircleInput>) {
 	const statusText = resolveStatusText(data.status, data.statusText);
 	const messageId = normalizeNullableText(data.messageId);
 
-	return { megaLinks, normalizedReleases, statusText, messageId };
+	return { megaLinks, infoLinks, normalizedReleases, statusText, messageId };
 }
 
 function sameSortedStrings(a: string[], b: string[]): boolean {
@@ -335,7 +345,8 @@ export const createCircle = createServerFn({ method: "POST" })
 	.validator(createCircleInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
-		const { megaLinks, normalizedReleases, statusText, messageId } = prepareCirclePayload(data);
+		const { megaLinks, infoLinks, normalizedReleases, statusText, messageId } =
+			prepareCirclePayload(data);
 
 		const searchVector = buildWeightedSearchVector({
 			a: data.name,
@@ -351,6 +362,7 @@ export const createCircle = createServerFn({ method: "POST" })
 					status: data.status,
 					statusText,
 					megaLinks,
+					infoLinks,
 					messageId,
 					modifiedAt: new Date(),
 					searchVector,
@@ -393,7 +405,8 @@ export const updateCircle = createServerFn({ method: "POST" })
 	.validator(updateCircleInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
-		const { megaLinks, normalizedReleases, statusText, messageId } = prepareCirclePayload(data);
+		const { megaLinks, infoLinks, normalizedReleases, statusText, messageId } =
+			prepareCirclePayload(data);
 
 		return await db.transaction(async (tx) => {
 			const [existing] = await tx
@@ -551,6 +564,7 @@ export const updateCircle = createServerFn({ method: "POST" })
 					status: data.status,
 					statusText,
 					megaLinks,
+					infoLinks,
 					messageId,
 					modifiedAt: new Date(),
 					...(searchVector !== undefined ? { searchVector } : {}),

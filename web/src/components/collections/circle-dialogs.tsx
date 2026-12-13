@@ -27,6 +27,11 @@ import {
 	updateCircleInput,
 } from "@/queries/circle";
 
+import {
+	type InfoLinkDraft,
+	normalizeInfoLinkDrafts,
+} from "@/components/sharing/sharing-form-sections";
+
 import { FormFieldError, shouldShowFieldError, useAppForm } from "@/integrations/form";
 import { splitLines, validateHttpUrl, validateNonNegativeInt } from "@/utils/form-validators";
 import { CIRCLE_STATUS_ITEMS } from "@/utils/grammar";
@@ -148,6 +153,13 @@ function CircleFormInner({
 			status: (initial?.status ?? "incomplete") as string,
 			statusText: initial?.statusText ?? "",
 			megaLinksText: initial ? initial.megaLinks.join("\n") : "",
+			infoLinks: initial
+				? initial.infoLinks.map((l) => ({
+						key: crypto.randomUUID(),
+						label: l.label,
+						url: l.url,
+					}))
+				: ([] as InfoLinkDraft[]),
 			messageId: initial?.messageId ?? "",
 			releases: initial
 				? initial.releases.map((rel) => ({
@@ -163,6 +175,7 @@ function CircleFormInner({
 		onSubmit: async ({ value }) => {
 			setServerError(null);
 			const megaLinks = splitLines(value.megaLinksText);
+			const normalizedInfos = normalizeInfoLinkDrafts(value.infoLinks);
 			const parsedReleases = value.releases.map((rel) => {
 				const parsedSize = Number.parseInt(rel.sizeMb.trim() || "0", 10);
 				return {
@@ -179,6 +192,7 @@ function CircleFormInner({
 				status: value.status as CircleStatus,
 				statusText: value.statusText,
 				megaLinks,
+				infoLinks: normalizedInfos,
 				messageId: value.messageId || null,
 				releases: parsedReleases,
 			};
@@ -318,6 +332,125 @@ function CircleFormInner({
 						/>
 					)}
 				</form.AppField>
+
+				<form.Field name="infoLinks" mode="array">
+					{(infoField) => (
+						<FieldSet className="gap-1.5 border border-border p-2">
+							<div className="flex items-center justify-between gap-1.5">
+								<FieldLegend variant="label" className="mb-0">
+									Info links ({infoField.state.value.length})
+								</FieldLegend>
+								<Button
+									type="button"
+									size="sm"
+									variant="outline"
+									onClick={() =>
+										infoField.pushValue({
+											key: crypto.randomUUID(),
+											label: "",
+											url: "",
+										})
+									}
+								>
+									<span
+										className="iconify size-3 lucide--plus"
+										aria-hidden="true"
+									/>
+									Add link
+								</Button>
+							</div>
+
+							{infoField.state.value.length === 0 ? (
+								<p className="text-xs text-muted-foreground">No info links.</p>
+							) : (
+								<div className="flex flex-col gap-1.5">
+									{infoField.state.value.map((link, idx) => (
+										<div
+											key={link.key}
+											className="grid grid-cols-[1fr_auto] items-center gap-1.5 sm:grid-cols-[9rem_1fr_auto]"
+										>
+											<form.Field name={`infoLinks[${idx}].label`}>
+												{(labelField) => (
+													<Input
+														name={labelField.name}
+														value={labelField.state.value}
+														onBlur={labelField.handleBlur}
+														onChange={(e) =>
+															labelField.handleChange(e.target.value)
+														}
+														placeholder="Label (e.g. VGMdb)"
+														aria-label={`Info link ${idx + 1} label`}
+													/>
+												)}
+											</form.Field>
+
+											<form.Field
+												name={`infoLinks[${idx}].url`}
+												validators={{
+													onChange: ({ value }) =>
+														validateHttpUrl(
+															value,
+															"Enter an info URL or remove this row",
+														),
+												}}
+											>
+												{(urlField) => {
+													const showError = shouldShowFieldError(
+														urlField.state.meta.isBlurred,
+														submissionAttempts,
+														urlField.state.meta.isValid,
+													);
+													return (
+														<div className="flex flex-col gap-1">
+															<Input
+																name={urlField.name}
+																type="url"
+																value={urlField.state.value}
+																onBlur={urlField.handleBlur}
+																onChange={(e) =>
+																	urlField.handleChange(
+																		e.target.value,
+																	)
+																}
+																placeholder="https://vgmdb.net/..."
+																aria-label={`Info link ${idx + 1} URL`}
+																aria-invalid={
+																	showError || undefined
+																}
+																autoCorrect="off"
+																autoCapitalize="none"
+																spellCheck={false}
+																required
+															/>
+															<FormFieldError
+																errors={urlField.state.meta.errors}
+																show={showError}
+															/>
+														</div>
+													);
+												}}
+											</form.Field>
+
+											<Button
+												type="button"
+												size="icon-sm"
+												variant="ghost"
+												aria-label={`Remove info link ${idx + 1}`}
+												title="Remove info link"
+												onClick={() => infoField.removeValue(idx)}
+											>
+												<span
+													className="iconify lucide--trash-2"
+													aria-hidden="true"
+												/>
+											</Button>
+										</div>
+									))}
+								</div>
+							)}
+						</FieldSet>
+					)}
+				</form.Field>
 
 				<form.Field name="releases" mode="array">
 					{(releasesField) => (

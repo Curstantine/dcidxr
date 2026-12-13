@@ -281,6 +281,7 @@ function Results({
 					status={circle.status}
 					statusText={circle.statusText}
 					megaLinks={circle.megaLinks}
+					infoLinks={circle.infoLinks}
 					messageId={circle.messageId}
 					missingDiscographies={circle.missingDiscographies}
 					releases={circle.releases}
@@ -301,6 +302,7 @@ function CircleLine({
 	statusText,
 	releases,
 	megaLinks,
+	infoLinks,
 	missingDiscographies,
 	deferred,
 	isAdmin,
@@ -361,6 +363,21 @@ function CircleLine({
 					<ReleaseLine key={release.id} release={release} />
 				))}
 			</ul>
+			{infoLinks.length > 0 && (
+				<div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+					{infoLinks.map((link, idx) => (
+						<a
+							key={`${link.url}-${idx}`}
+							href={link.url}
+							target="_blank"
+							rel="noopener noreferrer"
+							className="underline decoration-muted-foreground/40 underline-offset-2 hover:text-foreground"
+						>
+							{link.label}
+						</a>
+					))}
+				</div>
+			)}
 		</ResultListItem>
 	);
 }

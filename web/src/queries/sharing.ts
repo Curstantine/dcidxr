@@ -31,7 +31,12 @@ import {
 	validateImageFiles,
 	validateImageKeys,
 } from "./sharing-images";
-import { httpUrlSchema, nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
+import {
+	httpUrlSchema,
+	infoLinkMutationInput,
+	nullableTrimmedStringSchema,
+	positiveIdSchema,
+} from "./validation-helpers";
 
 import { db } from "@/db";
 
@@ -216,10 +221,7 @@ export const downloadLinkMutationInput = z.object({
 	url: httpUrlSchema("Enter a valid download URL"),
 });
 
-export const infoLinkMutationInput = z.object({
-	label: z.optional(z.string().check(z.trim())),
-	url: httpUrlSchema("Enter a valid info URL"),
-});
+export { infoLinkMutationInput };
 
 const sharingMutationFields = {
 	channel: z.enum(shareChannelEnum.enumValues),

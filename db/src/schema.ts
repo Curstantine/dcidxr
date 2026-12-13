@@ -49,10 +49,12 @@ export type SharedDownloadLink = {
 	host: string;
 };
 
-export type SharedInfoLink = {
+export type InfoLink = {
 	label: string;
 	url: string;
 };
+
+export type SharedInfoLink = InfoLink;
 
 const tsvector = customType<{ data: string }>({
 	dataType() {
@@ -69,6 +71,10 @@ export const collectionCircle = pgTable(
 			.array()
 			.notNull()
 			.default(sql`ARRAY[]::text[]`),
+		infoLinks: jsonb("info_links")
+			.$type<InfoLink[]>()
+			.notNull()
+			.default(sql`'[]'::jsonb`),
 		status: circleStatusEnum("status").notNull().default("incomplete"),
 		statusText: text("status_text").notNull().default("Missing releases"),
 		messageId: text("message_id"),

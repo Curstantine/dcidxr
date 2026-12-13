@@ -1,5 +1,9 @@
 import * as z from "zod/mini";
 
+import type { InfoLink } from "db/schema";
+
+import { extractUrlHost } from "@/utils/links";
+
 export function isHttpUrl(value: string): boolean {
 	try {
 		const parsed = new URL(value);
@@ -18,4 +22,18 @@ export function httpUrlSchema(message: string) {
 		z.string().check(z.trim()),
 		z.url(message).check(z.refine(isHttpUrl, "URL must start with http:// or https://")),
 	);
+}
+
+export const infoLinkMutationInput = z.object({
+	label: z.optional(z.string().check(z.trim())),
+	url: httpUrlSchema("Enter a valid info URL"),
+});
+
+export function normalizeInfoLinks(
+	links: Array<{ label?: string; url: string }>,
+): InfoLink[] {
+	return links.map((link) => ({
+		label: link.label?.trim() || extractUrlHost(link.url) || link.url,
+		url: link.url,
+	}));
 }

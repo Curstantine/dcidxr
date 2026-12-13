@@ -8,6 +8,7 @@ import { sharedRelease, sharedReleaseSubmission } from "db/schema";
 import { extractUrlHost } from "@/utils/links";
 
 import { normalizeNullableText } from "./mutation-helpers";
+import { normalizeInfoLinks } from "./validation-helpers";
 
 import { db } from "@/db";
 import { env } from "@/env";
@@ -72,10 +73,7 @@ export function normalizeSharingLinks(data: {
 		host: extractUrlHost(link.url) || "link",
 	}));
 
-	const infoLinks = data.infoLinks.map((link) => ({
-		label: link.label?.trim() || extractUrlHost(link.url) || link.url,
-		url: link.url,
-	}));
+	const infoLinks = normalizeInfoLinks(data.infoLinks);
 
 	return { downloadLinks, infoLinks };
 }
