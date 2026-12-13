@@ -4,7 +4,13 @@ import { setResponseStatus } from "@tanstack/react-start/server";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
-import { circleStatusEnum, collectionCircle, collectionRelease, collectionTrack } from "db/schema";
+import {
+	circleStatusEnum,
+	collectionCircle,
+	collectionRelease,
+	collectionTrack,
+	missingDiscography,
+} from "db/schema";
 
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
@@ -19,6 +25,7 @@ import {
 	buildFtsMatchSql,
 	buildSortConfig,
 	cursorInputFields,
+	escapeLikePattern,
 	getSortNextPageParam,
 	normalizeSearch,
 	resolveEffectiveSort,
@@ -33,7 +40,7 @@ import {
 	positiveIdSchema,
 } from "./validation-helpers";
 
-import { db } from "@/db";
+import { db, dbNoCache } from "@/db";
 
 const PAGE_SIZE = 100;
 
@@ -145,7 +152,6 @@ export const fetchCircles = createServerFn({ method: "GET" })
 					name: true,
 					status: true,
 					statusText: true,
-					messageId: true,
 					megaLinks: true,
 					infoLinks: true,
 				},
@@ -160,12 +166,12 @@ export const fetchCircles = createServerFn({ method: "GET" })
 								: { columns: { id: true, name: true }, orderBy: { name: "asc" } },
 						},
 					},
-					missingDiscographies: {
-						columns: { id: true },
-						limit: 1,
-					},
 				},
-				extras: clause.extras,
+				extras: {
+					...clause.extras,
+					hasMissing: (t) =>
+						sql<boolean>`EXISTS (SELECT 1 FROM ${missingDiscography} WHERE ${missingDiscography.circleId} = ${t.id})`,
+				},
 				orderBy: clause.orderBy,
 			});
 
@@ -222,7 +228,7 @@ export const fetchCircleForEdit = createServerFn({ method: "GET" })
 	.validator(fetchCircleForEditInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
-		const circle = await db.query.collectionCircle.findFirst({
+		const circle = await dbNoCache.query.collectionCircle.findFirst({
 			columns: {
 				id: true,
 				name: true,
@@ -293,7 +299,7 @@ export const searchCircleOptions = createServerFn({ method: "GET" })
 			return { circles };
 		}
 
-		const escaped = sv.replace(/[\\%_]/g, "\\$&");
+		const escaped = escapeLikePattern(sv);
 		const ilikePattern = `%${escaped}%`;
 		const lowerSv = sv.toLowerCase();
 		const tsQuery = sql`websearch_to_tsquery('simple', ${sv})`;
@@ -382,7 +388,7 @@ function sameSortedStrings(a: string[], b: string[]): boolean {
 }
 
 async function insertTracksInChunks(
-	tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+	tx: Parameters<Parameters<typeof dbNoCache.transaction>[0]>[0],
 	rows: { circleId: number; releaseId: number; name: string }[],
 ) {
 	for (let i = 0; i < rows.length; i += TRACK_INSERT_CHUNK_SIZE) {
@@ -421,7 +427,7 @@ export const createCircle = createServerFn({ method: "POST" })
 
 		const now = new Date();
 
-		return await db.transaction(async (tx) => {
+		return await dbNoCache.transaction(async (tx) => {
 			const [insertedCircle] = await tx
 				.insert(collectionCircle)
 				.values({
@@ -476,7 +482,7 @@ export const updateCircle = createServerFn({ method: "POST" })
 		const { megaLinks, infoLinks, normalizedReleases, statusText, messageId } =
 			prepareCirclePayload(data);
 
-		return await db.transaction(async (tx) => {
+		return await dbNoCache.transaction(async (tx) => {
 			const [existing] = await tx
 				.select({ id: collectionCircle.id, name: collectionCircle.name })
 				.from(collectionCircle)
@@ -533,6 +539,12 @@ export const updateCircle = createServerFn({ method: "POST" })
 					.where(inArray(collectionRelease.id, toDeleteIds));
 			}
 
+			const releasesToUpdate: {
+				id: number;
+				name: string;
+				sizeMb: number;
+				megaLink: string;
+			}[] = [];
 			const releaseIdsToClearTracks: number[] = [];
 			const trackRowsToInsert: { circleId: number; releaseId: number; name: string }[] = [];
 			const newReleases: typeof normalizedReleases = [];
@@ -545,14 +557,12 @@ export const updateCircle = createServerFn({ method: "POST" })
 						prev.sizeMb !== rel.sizeMb ||
 						prev.megaLink !== rel.megaLink
 					) {
-						await tx
-							.update(collectionRelease)
-							.set({
-								name: rel.name,
-								sizeMb: rel.sizeMb,
-								megaLink: rel.megaLink,
-							})
-							.where(eq(collectionRelease.id, rel.id));
+						releasesToUpdate.push({
+							id: rel.id,
+							name: rel.name,
+							sizeMb: rel.sizeMb,
+							megaLink: rel.megaLink,
+						});
 					}
 
 					const prevTracks = existingTracksByRelease.get(rel.id) ?? [];
@@ -569,6 +579,22 @@ export const updateCircle = createServerFn({ method: "POST" })
 				} else {
 					newReleases.push(rel);
 				}
+			}
+
+			if (releasesToUpdate.length > 0) {
+				const values = sql.join(
+					releasesToUpdate.map(
+						(r) =>
+							sql`(${r.id}::int4, ${r.name}::text, ${r.sizeMb}::int4, ${r.megaLink}::text)`,
+					),
+					sql`, `,
+				);
+				await tx.execute(sql`
+					UPDATE ${collectionRelease} AS r
+					SET name = v.name, size_mb = v.size_mb, mega_link = v.mega_link
+					FROM (VALUES ${values}) AS v(id, name, size_mb, mega_link)
+					WHERE r.id = v.id
+				`);
 			}
 
 			if (releaseIdsToClearTracks.length > 0) {
@@ -640,7 +666,9 @@ export const updateCircle = createServerFn({ method: "POST" })
 				.where(eq(collectionCircle.id, data.id))
 				.returning({ id: collectionCircle.id, name: collectionCircle.name });
 
-			await linkUnlinkedCircleReferences(tx, updatedCircle.id, updatedCircle.name);
+			if (existing.name.trim().toLowerCase() !== updatedCircle.name.trim().toLowerCase()) {
+				await linkUnlinkedCircleReferences(tx, updatedCircle.id, updatedCircle.name);
+			}
 
 			return updatedCircle;
 		});
@@ -650,7 +678,7 @@ export const deleteCircle = createServerFn({ method: "POST" })
 	.validator(deleteCircleInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
-		const deleted = await db
+		const deleted = await dbNoCache
 			.delete(collectionCircle)
 			.where(eq(collectionCircle.id, id))
 			.returning({ id: collectionCircle.id });

@@ -27,22 +27,60 @@ const (
 )
 
 var (
-	insertMissingDiscographySQL = fmt.Sprintf(`
+	bulkInsertMissingDiscographiesSQL = fmt.Sprintf(`
 		INSERT INTO missing_discography (circle_name, circle_id, message_id, message_index, notes, created_at, modified_at, search_vector)
-		VALUES ($1, $2, $3, $4, $5, COALESCE($6, now()), $7, %s)
-		RETURNING id
-	`, db.SearchVectorSQLExpr("$8", "$9", "$10", "$11", "$12", "$13"))
+		SELECT
+			v.circle_name,
+			v.circle_id,
+			v.message_id,
+			v.message_index,
+			v.notes,
+			COALESCE(v.created_at, now()),
+			v.modified_at,
+			%s
+		FROM unnest(
+			$1::text[],
+			$2::int4[],
+			$3::text[],
+			$4::int4[],
+			$5::text[],
+			$6::timestamptz[],
+			$7::timestamptz[],
+			$8::text[],
+			$9::text[],
+			$10::text[],
+			$11::text[],
+			$12::text[],
+			$13::text[]
+		) AS v(circle_name, circle_id, message_id, message_index, notes, created_at, modified_at, a_text, a_romaji, b_text, b_romaji, c_text, c_romaji)
+		RETURNING id, message_id, message_index
+	`, db.SearchVectorSQLExpr("v.a_text", "v.a_romaji", "v.b_text", "v.b_romaji", "v.c_text", "v.c_romaji"))
 
-	updateMissingDiscographySQL = fmt.Sprintf(`
-		UPDATE missing_discography
-		SET circle_name = $1,
-			circle_id = $2,
-			notes = $3,
-			created_at = COALESCE($4, created_at),
-			modified_at = COALESCE($5, modified_at),
-			search_vector = %s
-		WHERE id = $6
-	`, db.SearchVectorSQLExpr("$7", "$8", "$9", "$10", "$11", "$12"))
+	bulkUpdateMissingDiscographiesSQL = fmt.Sprintf(`
+		UPDATE missing_discography AS m
+		SET circle_name = v.circle_name,
+			circle_id = v.circle_id,
+			notes = v.notes,
+			created_at = COALESCE(v.created_at, m.created_at),
+			modified_at = COALESCE(v.modified_at, m.modified_at),
+			search_vector = CASE WHEN v.update_sv THEN %s ELSE m.search_vector END
+		FROM unnest(
+			$1::int4[],
+			$2::text[],
+			$3::int4[],
+			$4::text[],
+			$5::timestamptz[],
+			$6::timestamptz[],
+			$7::bool[],
+			$8::text[],
+			$9::text[],
+			$10::text[],
+			$11::text[],
+			$12::text[],
+			$13::text[]
+		) AS v(id, circle_name, circle_id, notes, created_at, modified_at, update_sv, a_text, a_romaji, b_text, b_romaji, c_text, c_romaji)
+		WHERE m.id = v.id
+	`, db.SearchVectorSQLExpr("v.a_text", "v.a_romaji", "v.b_text", "v.b_romaji", "v.c_text", "v.c_romaji"))
 )
 
 type existingDiscographyRow struct {
@@ -68,6 +106,7 @@ type preparedEntry struct {
 	resolvedCircle  *int32
 	existingID      *int32
 	releasesChanged bool
+	searchChanged   bool
 	createdAt       *time.Time
 	modifiedAt      *time.Time
 	modifiedAtOnly  bool
@@ -158,72 +197,178 @@ func loadExistingReleases(ctx context.Context, pool *pgxpool.Pool, existingIDs [
 func applyDiscographyPlans(ctx context.Context, pool *pgxpool.Pool, plans []*preparedEntry) (chunkStat, error) {
 	var stat chunkStat
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		for _, plan := range plans {
-			var discID int32
-			shouldReplaceReleases := false
+		stat = chunkStat{}
+		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = off"); err != nil {
+			return err
+		}
 
+		var newPlans []*preparedEntry
+		var updatePlans []*preparedEntry
+		for _, plan := range plans {
 			if plan.existingID == nil {
-				if err := tx.QueryRow(ctx, insertMissingDiscographySQL,
-					plan.entry.CircleName,
-					plan.resolvedCircle,
-					plan.entry.MessageID,
-					plan.entry.MessageIndex,
-					plan.entry.Notes,
-					plan.createdAt,
-					plan.modifiedAt,
-					plan.search.AText,
-					plan.search.ARomaji,
-					plan.search.BText,
-					plan.search.BRomaji,
-					plan.search.CText,
-					plan.search.CRomaji,
-				).Scan(&discID); err != nil {
-					return err
-				}
-				stat.inserted++
-				shouldReplaceReleases = len(plan.entry.Releases) > 0
+				newPlans = append(newPlans, plan)
 			} else {
-				discID = *plan.existingID
-				stat.updated++
-				if _, err := tx.Exec(ctx, updateMissingDiscographySQL,
-					plan.entry.CircleName,
-					plan.resolvedCircle,
-					plan.entry.Notes,
-					plan.createdAt,
-					plan.modifiedAt,
-					discID,
-					plan.search.AText,
-					plan.search.ARomaji,
-					plan.search.BText,
-					plan.search.BRomaji,
-					plan.search.CText,
-					plan.search.CRomaji,
-				); err != nil {
-					return err
+				updatePlans = append(updatePlans, plan)
+			}
+		}
+
+		type missingReleaseRow struct {
+			discID      int32
+			format      string
+			formatLabel string
+			content     string
+			position    int32
+		}
+		var allReleasesToCopy []missingReleaseRow
+
+		if len(newPlans) > 0 {
+			n := len(newPlans)
+			circleNames := make([]string, n)
+			circleIDs := make([]*int32, n)
+			messageIDs := make([]string, n)
+			messageIndices := make([]int32, n)
+			notes := make([]*string, n)
+			createdAts := make([]*time.Time, n)
+			modifiedAts := make([]*time.Time, n)
+			aText := make([]string, n)
+			aRomaji := make([]string, n)
+			bText := make([]string, n)
+			bRomaji := make([]string, n)
+			cText := make([]string, n)
+			cRomaji := make([]string, n)
+
+			for i, p := range newPlans {
+				circleNames[i] = p.entry.CircleName
+				circleIDs[i] = p.resolvedCircle
+				messageIDs[i] = p.entry.MessageID
+				messageIndices[i] = int32(p.entry.MessageIndex)
+				notes[i] = p.entry.Notes
+				createdAts[i] = p.createdAt
+				modifiedAts[i] = p.modifiedAt
+				aText[i] = p.search.AText
+				aRomaji[i] = p.search.ARomaji
+				bText[i] = p.search.BText
+				bRomaji[i] = p.search.BRomaji
+				cText[i] = p.search.CText
+				cRomaji[i] = p.search.CRomaji
+			}
+
+			rows, err := tx.Query(ctx, bulkInsertMissingDiscographiesSQL,
+				circleNames, circleIDs, messageIDs, messageIndices, notes, createdAts, modifiedAts,
+				aText, aRomaji, bText, bRomaji, cText, cRomaji,
+			)
+			if err != nil {
+				return err
+			}
+			type insertedDisc struct {
+				ID           int32
+				MessageID    string
+				MessageIndex int
+			}
+			inserted, err := pgx.CollectRows(rows, pgx.RowToStructByPos[insertedDisc])
+			if err != nil {
+				return err
+			}
+			idByKey := make(map[string]int32, len(inserted))
+			for _, ins := range inserted {
+				idByKey[db.EntryKey(ins.MessageID, ins.MessageIndex)] = ins.ID
+			}
+			for _, p := range newPlans {
+				key := db.EntryKey(p.entry.MessageID, p.entry.MessageIndex)
+				discID, ok := idByKey[key]
+				if !ok {
+					return fmt.Errorf("missing: missing inserted discography id for %q", key)
 				}
-				if plan.releasesChanged {
-					if _, err := tx.Exec(ctx, "DELETE FROM missing_release WHERE discography_id = $1", discID); err != nil {
-						return err
+				for _, r := range p.entry.Releases {
+					allReleasesToCopy = append(allReleasesToCopy, missingReleaseRow{
+						discID:      discID,
+						format:      string(r.Format),
+						formatLabel: r.FormatLabel,
+						content:     r.Content,
+						position:    int32(r.Position),
+					})
+				}
+			}
+			stat.inserted += n
+		}
+
+		if len(updatePlans) > 0 {
+			n := len(updatePlans)
+			ids := make([]int32, n)
+			circleNames := make([]string, n)
+			circleIDs := make([]*int32, n)
+			notes := make([]*string, n)
+			createdAts := make([]*time.Time, n)
+			modifiedAts := make([]*time.Time, n)
+			updateSV := make([]bool, n)
+			aText := make([]string, n)
+			aRomaji := make([]string, n)
+			bText := make([]string, n)
+			bRomaji := make([]string, n)
+			cText := make([]string, n)
+			cRomaji := make([]string, n)
+			var clearReleaseDiscIDs []int32
+
+			for i, p := range updatePlans {
+				discID := *p.existingID
+				ids[i] = discID
+				circleNames[i] = p.entry.CircleName
+				circleIDs[i] = p.resolvedCircle
+				notes[i] = p.entry.Notes
+				createdAts[i] = p.createdAt
+				modifiedAts[i] = p.modifiedAt
+				updateSV[i] = p.searchChanged
+				aText[i] = p.search.AText
+				aRomaji[i] = p.search.ARomaji
+				bText[i] = p.search.BText
+				bRomaji[i] = p.search.BRomaji
+				cText[i] = p.search.CText
+				cRomaji[i] = p.search.CRomaji
+
+				if p.releasesChanged {
+					clearReleaseDiscIDs = append(clearReleaseDiscIDs, discID)
+					for _, r := range p.entry.Releases {
+						allReleasesToCopy = append(allReleasesToCopy, missingReleaseRow{
+							discID:      discID,
+							format:      string(r.Format),
+							formatLabel: r.FormatLabel,
+							content:     r.Content,
+							position:    int32(r.Position),
+						})
 					}
-					shouldReplaceReleases = len(plan.entry.Releases) > 0
 				}
 			}
 
-			if shouldReplaceReleases && len(plan.entry.Releases) > 0 {
-				_, err := tx.CopyFrom(
-					ctx,
-					pgx.Identifier{"missing_release"},
-					[]string{"discography_id", "format", "format_label", "content", "position"},
-					pgx.CopyFromSlice(len(plan.entry.Releases), func(i int) ([]any, error) {
-						r := plan.entry.Releases[i]
-						return []any{discID, string(r.Format), r.FormatLabel, r.Content, int32(r.Position)}, nil
-					}),
-				)
-				if err != nil {
+			if _, err := tx.Exec(ctx, bulkUpdateMissingDiscographiesSQL,
+				ids, circleNames, circleIDs, notes, createdAts, modifiedAts, updateSV,
+				aText, aRomaji, bText, bRomaji, cText, cRomaji,
+			); err != nil {
+				return err
+			}
+			stat.updated += n
+
+			if len(clearReleaseDiscIDs) > 0 {
+				if err := db.DeleteByIDsInChunks(ctx, tx, "missing_release", "discography_id", clearReleaseDiscIDs, chunkSize); err != nil {
 					return err
 				}
 			}
 		}
+
+		if len(allReleasesToCopy) > 0 {
+			_, err := tx.CopyFrom(
+				ctx,
+				pgx.Identifier{"missing_release"},
+				[]string{"discography_id", "format", "format_label", "content", "position"},
+				pgx.CopyFromSlice(len(allReleasesToCopy), func(i int) ([]any, error) {
+					r := allReleasesToCopy[i]
+					return []any{r.discID, r.format, r.formatLabel, r.content, r.position}, nil
+				}),
+			)
+			if err != nil {
+				return err
+			}
+		}
+
 		return nil
 	})
 	return stat, err
@@ -379,6 +524,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 							entry:           entry,
 							resolvedCircle:  resolvedCircle,
 							releasesChanged: len(entry.Releases) > 0,
+							searchChanged:   true,
 							createdAt:       nextCreatedAt,
 							modifiedAt:      nextModAt,
 							search:          search,
@@ -406,15 +552,23 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 						return nil, nil
 					}
 
-					search, err := db.PrepareWeightedSearchVector([]string{entry.CircleName}, relContents, noteSlice)
-					if err != nil {
-						return nil, err
+					searchChanged := releasesChanged ||
+						existing.CircleName != entry.CircleName ||
+						!work.PtrEqual(existing.Notes, entry.Notes)
+					var search db.WeightedSearchFields
+					if searchChanged {
+						var err error
+						search, err = db.PrepareWeightedSearchVector([]string{entry.CircleName}, relContents, noteSlice)
+						if err != nil {
+							return nil, err
+						}
 					}
 					return &preparedEntry{
 						entry:           entry,
 						resolvedCircle:  resolvedCircle,
 						existingID:      new(existing.ID),
 						releasesChanged: releasesChanged,
+						searchChanged:   searchChanged,
 						createdAt:       nextCreatedAt,
 						modifiedAt:      nextModAt,
 						search:          search,

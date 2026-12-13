@@ -6,6 +6,7 @@ export type UserItem = {
 	email: string;
 	emailVerified: boolean;
 	createdAt: Date;
+	updatedAt: Date;
 	providers: string[];
 	activeSessionCount: number;
 	isAdmin: boolean;

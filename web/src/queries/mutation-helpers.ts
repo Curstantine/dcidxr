@@ -5,7 +5,7 @@ import { changeLog, collectionCircle, missingDiscography } from "db/schema";
 
 import { isManualMessageId, MANUAL_MESSAGE_ID_PREFIX } from "@/utils/links";
 
-import { db } from "@/db";
+import { dbNoCache } from "@/db";
 
 const KANA_DIGRAPHS: Record<string, string> = {
 	きゃ: "kya",
@@ -225,16 +225,26 @@ export function buildWeightedSearchVector({
 	b?: string | string[] | null;
 	c?: string | string[] | null;
 }): SQL {
-	const wa = toSearchTextAndRomaji(a);
-	const wb = toSearchTextAndRomaji(b);
-	const wc = toSearchTextAndRomaji(c);
+	const parts: SQL[] = [];
+	const pushWeight = (input: string | string[] | null | undefined, weight: "A" | "B" | "C") => {
+		const { text, romaji } = toSearchTextAndRomaji(input);
+		if (text) {
+			parts.push(sql`setweight(to_tsvector('simple', ${text}), ${sql.raw(`'${weight}'`)})`);
+		}
+		if (romaji) {
+			parts.push(sql`setweight(to_tsvector('simple', ${romaji}), ${sql.raw(`'${weight}'`)})`);
+		}
+	};
 
-	return sql`setweight(to_tsvector('simple', ${wa.text}), 'A')
-		|| setweight(to_tsvector('simple', ${wa.romaji}), 'A')
-		|| setweight(to_tsvector('simple', ${wb.text}), 'B')
-		|| setweight(to_tsvector('simple', ${wb.romaji}), 'B')
-		|| setweight(to_tsvector('simple', ${wc.text}), 'C')
-		|| setweight(to_tsvector('simple', ${wc.romaji}), 'C')`;
+	pushWeight(a, "A");
+	pushWeight(b, "B");
+	pushWeight(c, "C");
+
+	if (parts.length === 0) {
+		return sql`''::tsvector`;
+	}
+
+	return sql.join(parts, sql` || `);
 }
 
 export function normalizeNullableText(value?: string | null): string | null {
@@ -253,8 +263,14 @@ export function resolveManualMessageId(
 	return `${MANUAL_MESSAGE_ID_PREFIX}${crypto.randomUUID()}`;
 }
 
-export async function resolveCircleById(circleId: number): Promise<{ id: number; name: string }> {
-	const [circle] = await db
+type DbTx = Parameters<Parameters<typeof dbNoCache.transaction>[0]>[0];
+type DbExecutor = typeof dbNoCache | DbTx;
+
+export async function resolveCircleById(
+	circleId: number,
+	executor: DbExecutor = dbNoCache,
+): Promise<{ id: number; name: string }> {
+	const [circle] = await executor
 		.select({ id: collectionCircle.id, name: collectionCircle.name })
 		.from(collectionCircle)
 		.where(eq(collectionCircle.id, circleId))
@@ -267,8 +283,6 @@ export async function resolveCircleById(circleId: number): Promise<{ id: number;
 
 	return circle;
 }
-
-type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export async function linkUnlinkedCircleReferences(
 	tx: DbTx,

@@ -16,7 +16,7 @@ import { usersQueryOptions, usersSearchInput } from "@/queries/users";
 
 import { USER_PROVIDER_ITEMS } from "@/utils/grammar";
 
-import { DEFAULT_SORT } from "@/types/sort";
+import { DEFAULT_SORT, type SortOption } from "@/types/sort";
 import type { UserItem, UserProviderFilter } from "@/types/users";
 
 import { useSearchNavigation } from "@/hooks/use-search-navigation";
@@ -52,11 +52,8 @@ export const Route = createFileRoute("/users")({
 		meta: [{ title: "Users | Doujin Cafe Indexer" }],
 	}),
 	validateSearch: usersSearchInput,
-	loaderDeps: ({ search }) => ({
-		sort: search.sort,
-	}),
-	loader: async ({ context, deps }) => {
-		return context.queryClient.query(usersQueryOptions(deps.sort)).catch(noop);
+	loader: async ({ context }) => {
+		return context.queryClient.query(usersQueryOptions()).catch(noop);
 	},
 	beforeLoad: requireAdmin,
 	component: RouteComponent,
@@ -136,8 +133,7 @@ function RouteComponent() {
 }
 
 function FooterSummary() {
-	const sort = Route.useSearch({ select: (s) => s.sort });
-	const { data } = useSuspenseQuery(usersQueryOptions(sort));
+	const { data } = useSuspenseQuery(usersQueryOptions());
 
 	return (
 		<section className="flex flex-col">
@@ -232,6 +228,36 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 	);
 }
 
+function compareUsers(a: UserItem, b: UserItem, sort: SortOption): number {
+	const idCmp = a.id.localeCompare(b.id);
+	switch (sort) {
+		case "name_asc": {
+			const cmp = a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+			return cmp !== 0 ? cmp : idCmp;
+		}
+		case "name_desc": {
+			const cmp = b.name.toLowerCase().localeCompare(a.name.toLowerCase());
+			return cmp !== 0 ? cmp : -idCmp;
+		}
+		case "created_asc": {
+			const diff = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+			return diff !== 0 ? diff : idCmp;
+		}
+		case "created_desc": {
+			const diff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+			return diff !== 0 ? diff : -idCmp;
+		}
+		case "updated_asc": {
+			const diff = new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime();
+			return diff !== 0 ? diff : idCmp;
+		}
+		case "updated_desc": {
+			const diff = new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+			return diff !== 0 ? diff : -idCmp;
+		}
+	}
+}
+
 function UsersList({
 	onResetPassword,
 	onToggleRole,
@@ -246,16 +272,19 @@ function UsersList({
 	const { search, provider, sort } = Route.useSearch({
 		select: ({ search, provider, sort }) => ({ search, provider, sort }),
 	});
-	const { data } = useSuspenseQuery(usersQueryOptions(sort));
+	const { data } = useSuspenseQuery(usersQueryOptions());
+	const effectiveSort = sort ?? DEFAULT_SORT;
 	const normalizedSearch = search?.toLowerCase() ?? "";
-	const filteredUsers = data.users.filter((user) => {
-		const matchesProvider = provider === "all" || user.providers.includes(provider);
-		const matchesSearch =
-			normalizedSearch.length === 0 ||
-			user.name.toLowerCase().includes(normalizedSearch) ||
-			user.email.toLowerCase().includes(normalizedSearch);
-		return matchesProvider && matchesSearch;
-	});
+	const filteredUsers = data.users
+		.filter((user) => {
+			const matchesProvider = provider === "all" || user.providers.includes(provider);
+			const matchesSearch =
+				normalizedSearch.length === 0 ||
+				user.name.toLowerCase().includes(normalizedSearch) ||
+				user.email.toLowerCase().includes(normalizedSearch);
+			return matchesProvider && matchesSearch;
+		})
+		.sort((a, b) => compareUsers(a, b, effectiveSort));
 
 	return (
 		<section id="users" tabIndex={-1} className="mt-2 flex flex-col gap-2">

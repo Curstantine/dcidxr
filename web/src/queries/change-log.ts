@@ -4,7 +4,7 @@ import { setResponseStatus } from "@tanstack/react-start/server";
 import { eq, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
-import { changeLog, changeLogActionEnum } from "db/schema";
+import { changeLog, changeLogActionEnum, collectionCircle } from "db/schema";
 
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
@@ -30,7 +30,7 @@ import {
 } from "./search-helpers";
 import { nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
 
-import { db } from "@/db";
+import { db, dbNoCache } from "@/db";
 
 const PAGE_SIZE = 50;
 
@@ -243,7 +243,7 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 		});
 
 		try {
-			const [inserted] = await db
+			const [inserted] = await dbNoCache
 				.insert(changeLog)
 				.values({
 					messageId,
@@ -274,26 +274,40 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 	.validator(updateChangeLogInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
-		const [existing] = await db
-			.select({
-				id: changeLog.id,
-				messageId: changeLog.messageId,
-				circleName: changeLog.circleName,
-				releases: changeLog.releases,
-				previousFormat: changeLog.previousFormat,
-				notes: changeLog.notes,
-			})
-			.from(changeLog)
-			.where(eq(changeLog.id, data.id))
-			.limit(1);
+		const [[existing], circleRows] = await Promise.all([
+			dbNoCache
+				.select({
+					id: changeLog.id,
+					messageId: changeLog.messageId,
+					circleName: changeLog.circleName,
+					releases: changeLog.releases,
+					previousFormat: changeLog.previousFormat,
+					notes: changeLog.notes,
+				})
+				.from(changeLog)
+				.where(eq(changeLog.id, data.id))
+				.limit(1),
+			data.circleId != null
+				? dbNoCache
+						.select({ id: collectionCircle.id, name: collectionCircle.name })
+						.from(collectionCircle)
+						.where(eq(collectionCircle.id, data.circleId))
+						.limit(1)
+				: Promise.resolve([]),
+		]);
 
 		if (!existing) {
 			setResponseStatus(404);
 			throw new Error("Changelog entry not found.");
 		}
 
+		const circle = data.circleId != null ? (circleRows[0] ?? null) : null;
+		if (data.circleId != null && !circle) {
+			setResponseStatus(400);
+			throw new Error("Selected circle does not exist.");
+		}
+
 		const createdAt = parseCreatedAt(data.createdAt);
-		const circle = data.circleId != null ? await resolveCircleById(data.circleId) : null;
 		const circleId = circle?.id ?? null;
 		const circleName = circle?.name ?? null;
 		const previousFormat = normalizeNullableText(data.previousFormat);
@@ -319,7 +333,7 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 			: undefined;
 
 		try {
-			const [updated] = await db
+			const [updated] = await dbNoCache
 				.update(changeLog)
 				.set({
 					messageId,
@@ -351,7 +365,7 @@ export const deleteChangeLogEntry = createServerFn({ method: "POST" })
 	.validator(deleteChangeLogInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
-		const deleted = await db
+		const deleted = await dbNoCache
 			.delete(changeLog)
 			.where(eq(changeLog.id, id))
 			.returning({ id: changeLog.id });

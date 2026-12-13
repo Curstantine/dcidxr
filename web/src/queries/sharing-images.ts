@@ -1,7 +1,7 @@
 import { createServerOnlyFn } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
 import { env as cfEnv } from "cloudflare:workers";
-import { and, eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
 import { sharedRelease, sharedReleaseSubmission } from "db/schema";
 
@@ -10,7 +10,7 @@ import { extractUrlHost } from "@/utils/links";
 import { normalizeNullableText } from "./mutation-helpers";
 import { normalizeInfoLinks } from "./validation-helpers";
 
-import { db } from "@/db";
+import { dbNoCache } from "@/db";
 import { env } from "@/env";
 
 export const ALLOWED_IMAGE_MIME_TYPES = new Set([
@@ -160,26 +160,26 @@ export const deleteUnreferencedR2Keys = createServerOnlyFn(async (keys: string[]
 	if (uniqueKeys.length === 0) return;
 
 	try {
-		const [referencedReleases, referencedSubmissions] = await Promise.all([
-			db
-				.select({ images: sharedRelease.images })
-				.from(sharedRelease)
-				.where(sql`${sharedRelease.images} && ${uniqueKeys}::text[]`),
-			db
-				.select({ images: sharedReleaseSubmission.images })
-				.from(sharedReleaseSubmission)
-				.where(
-					and(
-						eq(sharedReleaseSubmission.status, "pending"),
-						sql`${sharedReleaseSubmission.images} && ${uniqueKeys}::text[]`,
-					),
-				),
-		]);
+		const keysArray = sql`ARRAY[${sql.join(
+			uniqueKeys.map((k) => sql`${k}`),
+			sql`, `,
+		)}]::text[]`;
 
-		const stillReferenced = new Set([
-			...referencedReleases.flatMap((row) => row.images),
-			...referencedSubmissions.flatMap((row) => row.images),
-		]);
+		const result = await dbNoCache.execute<{ key: string }>(sql`
+			SELECT DISTINCT key FROM (
+				SELECT unnest(${sharedRelease.images}) AS key
+				FROM ${sharedRelease}
+				WHERE ${sharedRelease.images} && ${keysArray}
+				UNION ALL
+				SELECT unnest(${sharedReleaseSubmission.images}) AS key
+				FROM ${sharedReleaseSubmission}
+				WHERE ${sharedReleaseSubmission.status} = 'pending'
+				  AND ${sharedReleaseSubmission.images} && ${keysArray}
+			) AS refs
+			WHERE key = ANY(${keysArray})
+		`);
+
+		const stillReferenced = new Set(result.rows.map((row) => row.key));
 		const unreferenced = uniqueKeys.filter((k) => !stillReferenced.has(k));
 		if (unreferenced.length === 0) return;
 

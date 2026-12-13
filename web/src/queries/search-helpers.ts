@@ -27,12 +27,16 @@ export const cursorInputFields = {
 	cursorRank: z.optional(z.number()),
 };
 
+export function escapeLikePattern(value: string): string {
+	return value.replace(/[\\%_]/g, "\\$&");
+}
+
 export function normalizeSearch(search?: string): {
 	sv: string | undefined;
 	svs: string | undefined;
 } {
 	const sv = takeIf(search, (x) => x !== undefined && x !== "") ?? undefined;
-	const svs = takeMapped(sv, (x) => `%${x}%`) ?? undefined;
+	const svs = takeMapped(sv, (x) => `%${escapeLikePattern(x)}%`) ?? undefined;
 	return { sv, svs };
 }
 
@@ -64,13 +68,12 @@ export function buildFtsConfig<T extends FtsTable>(
 	return {
 		rawWhere: (t: T): SQL => {
 			const match = sql`${t.searchVector} @@ ${matchQuery}`;
-			const rank = sql`ts_rank(${t.searchVector}, ${matchQuery})::float8`;
-			const afterCursor =
-				cursor !== undefined && cursorRank !== undefined
-					? sql`(${rank}, ${t.id}) < (${cursorRank}::float8, ${cursor})`
-					: sql`true`;
+			if (cursor !== undefined && cursorRank !== undefined) {
+				const rank = sql`ts_rank(${t.searchVector}, ${matchQuery})::float8`;
+				return sql`${match} AND (${rank}, ${t.id}) < (${cursorRank}::float8, ${cursor})`;
+			}
 
-			return sql`${match} AND ${afterCursor}`;
+			return match;
 		},
 		extras: {
 			rank: (t: T) => sql<number>`ts_rank(${t.searchVector}, ${matchQuery})::float8`,

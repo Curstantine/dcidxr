@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
 import { isAdminRole } from "@/auth/roles";
@@ -98,6 +98,8 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 			...(sortConfig.cursorWhere ? { RAW: sortConfig.cursorWhere } : {}),
 		};
 
+		const isFirstPage = cursor === undefined;
+
 		const [rows, statusCountRows] = await Promise.all([
 			db.query.sharedReleaseSubmission.findMany({
 				limit: PAGE_SIZE,
@@ -144,28 +146,33 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 				extras: sortConfig.extras,
 				orderBy: sortConfig.orderBy,
 			}),
-			db
-				.select({
-					status: sharedReleaseSubmission.status,
-					total: count(),
-				})
-				.from(sharedReleaseSubmission)
-				.where(
-					isAdmin
-						? undefined
-						: eq(sharedReleaseSubmission.submittedByUserId, sessionUser.id),
-				)
-				.groupBy(sharedReleaseSubmission.status),
+			isFirstPage
+				? db
+						.select({
+							status: sharedReleaseSubmission.status,
+							total: count(),
+						})
+						.from(sharedReleaseSubmission)
+						.where(
+							isAdmin
+								? undefined
+								: eq(sharedReleaseSubmission.submittedByUserId, sessionUser.id),
+						)
+						.groupBy(sharedReleaseSubmission.status)
+				: Promise.resolve(null),
 		]);
 
-		const summary = {
-			pending: 0,
-			approved: 0,
-			rejected: 0,
-		};
+		let summary: { pending: number; approved: number; rejected: number } | undefined;
+		if (statusCountRows !== null) {
+			summary = {
+				pending: 0,
+				approved: 0,
+				rejected: 0,
+			};
 
-		for (const row of statusCountRows) {
-			summary[row.status] = row.total;
+			for (const row of statusCountRows) {
+				summary[row.status] = row.total;
+			}
 		}
 
 		return {
@@ -657,8 +664,13 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 
 				previousImages = existing.images;
 
+				const explicitAuthorName = normalizeNullableText(data.authorName);
 				let submitterName: string | null = null;
-				if (!existing.isAnonymous && existing.submittedByUserId) {
+				if (
+					explicitAuthorName === null &&
+					!existing.isAnonymous &&
+					existing.submittedByUserId
+				) {
 					const [submitter] = await tx
 						.select({ name: user.name })
 						.from(user)
@@ -668,8 +680,7 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 				}
 
 				const resolvedAuthorName =
-					normalizeNullableText(data.authorName) ??
-					(existing.isAnonymous ? "Anonymous" : submitterName);
+					explicitAuthorName ?? (existing.isAnonymous ? "Anonymous" : submitterName);
 
 				const [inserted] = await tx
 					.insert(sharedRelease)
@@ -753,49 +764,47 @@ export const rejectSharedReleaseSubmission = createServerFn({ method: "POST" })
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ context, data }) => {
 		const adminId = context.auth.session.user.id;
-		const [existing] = await db
-			.select({
-				id: sharedReleaseSubmission.id,
-				status: sharedReleaseSubmission.status,
-				images: sharedReleaseSubmission.images,
-			})
-			.from(sharedReleaseSubmission)
-			.where(eq(sharedReleaseSubmission.id, data.id))
-			.limit(1);
+		const reviewNote = normalizeNullableText(data.reviewNote);
+		const reviewedAt = new Date();
 
-		if (!existing) {
-			setResponseStatus(404);
-			throw new Error("Submission not found.");
-		}
-		if (existing.status !== "pending") {
-			setResponseStatus(409);
-			throw new Error("Submission has already been reviewed.");
-		}
-
-		const [updated] = await db
-			.update(sharedReleaseSubmission)
-			.set({
-				status: "rejected",
-				reviewedByUserId: adminId,
-				reviewedAt: new Date(),
-				reviewNote: normalizeNullableText(data.reviewNote),
-				images: [],
-			})
-			.where(
-				and(
-					eq(sharedReleaseSubmission.id, data.id),
-					eq(sharedReleaseSubmission.status, "pending"),
-				),
+		const result = await db.execute<{ id: number; images: string[] }>(sql`
+			WITH target AS (
+				SELECT id, images
+				FROM ${sharedReleaseSubmission}
+				WHERE id = ${data.id} AND status = 'pending'
+				FOR UPDATE
 			)
-			.returning({ id: sharedReleaseSubmission.id });
+			UPDATE ${sharedReleaseSubmission} AS s
+			SET status = 'rejected',
+				reviewed_by_user_id = ${adminId},
+				reviewed_at = ${reviewedAt},
+				review_note = ${reviewNote},
+				images = ARRAY[]::text[],
+				updated_at = ${reviewedAt}
+			FROM target
+			WHERE s.id = target.id
+			RETURNING s.id, target.images
+		`);
 
-		if (!updated) {
+		const rejected = result.rows[0];
+
+		if (!rejected) {
+			const [existing] = await db
+				.select({ id: sharedReleaseSubmission.id })
+				.from(sharedReleaseSubmission)
+				.where(eq(sharedReleaseSubmission.id, data.id))
+				.limit(1);
+
+			if (!existing) {
+				setResponseStatus(404);
+				throw new Error("Submission not found.");
+			}
 			setResponseStatus(409);
 			throw new Error("Submission has already been reviewed.");
 		}
 
-		if (existing.images.length > 0) {
-			await deleteUnreferencedR2Keys(existing.images);
+		if (rejected.images.length > 0) {
+			await deleteUnreferencedR2Keys(rejected.images);
 		}
 
 		return { ok: true };

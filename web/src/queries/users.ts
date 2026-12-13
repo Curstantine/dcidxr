@@ -7,12 +7,11 @@ import * as z from "zod/mini";
 
 import { isAdminRole } from "@/auth/roles";
 
-import { session } from "db/schema";
+import { account, session, user } from "db/schema";
 
 import { adminAuthMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
-import { DEFAULT_SORT, type SortOption } from "@/types/sort";
 import type { UserItem } from "@/types/users";
 
 import { sortOptionSchema } from "./search-helpers";
@@ -68,52 +67,37 @@ export const usersSearchInput = z.object({
 	sort: sortOptionSchema,
 });
 
-export const fetchUsersInput = z.object({
-	sort: sortOptionSchema,
-});
-
 export const fetchUsers = createServerFn({ method: "GET" })
-	.validator(fetchUsersInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
-	.handler(async ({ context, data: { sort } }) => {
+	.handler(async ({ context }) => {
 		const now = new Date();
-		const effectiveSort = sort ?? DEFAULT_SORT;
 
-		const rows = await db.query.user.findMany({
-			columns: {
-				id: true,
-				name: true,
-				email: true,
-				emailVerified: true,
-				role: true,
-				createdAt: true,
-			},
-			with: {
-				accounts: {
-					columns: { providerId: true },
-				},
-				sessions: {
-					columns: { id: true },
-					where: { expiresAt: { gt: now } },
-				},
-			},
-			orderBy: (t) => {
-				switch (effectiveSort) {
-					case "name_asc":
-						return sql`lower(${t.name}) asc, ${t.id} asc`;
-					case "name_desc":
-						return sql`lower(${t.name}) desc, ${t.id} desc`;
-					case "created_desc":
-						return sql`${t.createdAt} desc, ${t.id} desc`;
-					case "created_asc":
-						return sql`${t.createdAt} asc, ${t.id} asc`;
-					case "updated_desc":
-						return sql`${t.updatedAt} desc, ${t.id} desc`;
-					case "updated_asc":
-						return sql`${t.updatedAt} asc, ${t.id} asc`;
-				}
-			},
-		});
+		const rows = await db
+			.select({
+				id: user.id,
+				name: user.name,
+				email: user.email,
+				emailVerified: user.emailVerified,
+				role: user.role,
+				createdAt: user.createdAt,
+				updatedAt: user.updatedAt,
+				providers: sql<string[]>`COALESCE(
+					ARRAY(
+						SELECT DISTINCT ${account.providerId}
+						FROM ${account}
+						WHERE ${account.userId} = ${user.id}
+					),
+					ARRAY[]::text[]
+				)`,
+				activeSessionCount: sql<number>`(
+					SELECT count(*)::int
+					FROM ${session}
+					WHERE ${session.userId} = ${user.id}
+					  AND ${session.expiresAt} > ${now}
+				)`,
+			})
+			.from(user)
+			.orderBy(sql`lower(${user.name}) asc`, sql`${user.id} asc`);
 
 		let emailCount = 0;
 		let discordCount = 0;
@@ -122,8 +106,8 @@ export const fetchUsers = createServerFn({ method: "GET" })
 		const users: UserItem[] = [];
 
 		for (const row of rows) {
-			const providers = Array.from(new Set(row.accounts.map((a) => a.providerId)));
-			const activeSessionCount = row.sessions.length;
+			const providers = row.providers ?? [];
+			const activeSessionCount = row.activeSessionCount;
 
 			if (providers.includes("credential")) emailCount += 1;
 			if (providers.includes("discord")) discordCount += 1;
@@ -135,6 +119,7 @@ export const fetchUsers = createServerFn({ method: "GET" })
 				email: row.email,
 				emailVerified: row.emailVerified,
 				createdAt: row.createdAt,
+				updatedAt: row.updatedAt,
 				providers,
 				activeSessionCount,
 				isAdmin: isAdminRole(row.role),
@@ -155,10 +140,10 @@ export const fetchUsers = createServerFn({ method: "GET" })
 
 export type FetchUsersShape = Awaited<ReturnType<typeof fetchUsers>>;
 
-export const usersQueryOptions = (sort?: SortOption) =>
+export const usersQueryOptions = () =>
 	queryOptions({
-		queryKey: ["users", sort ?? DEFAULT_SORT],
-		queryFn: () => fetchUsers({ data: { sort } }),
+		queryKey: ["users"],
+		queryFn: () => fetchUsers(),
 	});
 
 export const createEmailUserInput = z.object({

@@ -2,7 +2,7 @@ import { takeIf } from "@jabascript/core";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { eq, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
 import { missingDiscography, missingFormatEnum, missingRelease } from "db/schema";
@@ -32,7 +32,7 @@ import {
 } from "./search-helpers";
 import { nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
 
-import { db } from "@/db";
+import { db, dbNoCache } from "@/db";
 
 const PAGE_SIZE = 100;
 
@@ -155,14 +155,10 @@ export const fetchMissing = createServerFn({ method: "GET" })
 					id: true,
 					circleName: true,
 					circleId: true,
-					messageId: true,
 					notes: true,
 				},
 				where: Object.keys(clause.where ?? {}).length > 0 ? clause.where : undefined,
 				with: {
-					circle: {
-						columns: { id: true, name: true, messageId: true },
-					},
 					releases: {
 						columns: {
 							id: true,
@@ -236,7 +232,7 @@ export const fetchMissingForEdit = createServerFn({ method: "GET" })
 	.validator(fetchMissingForEditInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
-		const discography = await db.query.missingDiscography.findFirst({
+		const discography = await dbNoCache.query.missingDiscography.findFirst({
 			columns: {
 				id: true,
 				circleName: true,
@@ -323,7 +319,7 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 		const now = new Date();
 
 		try {
-			return await db.transaction(async (tx) => {
+			return await dbNoCache.transaction(async (tx) => {
 				const [inserted] = await tx
 					.insert(missingDiscography)
 					.values({
@@ -367,47 +363,64 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 	.validator(updateMissingInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
-		const [existing] = await db
-			.select({
-				id: missingDiscography.id,
-				circleName: missingDiscography.circleName,
-				messageId: missingDiscography.messageId,
-				notes: missingDiscography.notes,
-			})
-			.from(missingDiscography)
-			.where(eq(missingDiscography.id, data.id))
-			.limit(1);
-
-		if (!existing) {
-			setResponseStatus(404);
-			throw new Error("Missing discography not found.");
-		}
-
-		const existingReleases = await db
-			.select({ content: missingRelease.content })
-			.from(missingRelease)
-			.where(eq(missingRelease.discographyId, data.id));
-
-		const messageId = resolveManualMessageId(data.messageId, existing.messageId);
 		const notes = normalizeNullableText(data.notes);
-		const circle = await resolveCircleById(data.circleId);
-
-		const searchChanged =
-			existing.circleName !== circle.name ||
-			(existing.notes ?? null) !== notes ||
-			existingReleases.length !== data.releases.length ||
-			existingReleases.some((r, idx) => r.content !== data.releases[idx]?.content);
-
-		const searchVector = searchChanged
-			? buildWeightedSearchVector({
-					a: circle.name,
-					b: data.releases.map((r) => r.content),
-					c: notes ?? "",
-				})
-			: undefined;
 
 		try {
-			return await db.transaction(async (tx) => {
+			return await dbNoCache.transaction(async (tx) => {
+				const [existing] = await tx
+					.select({
+						id: missingDiscography.id,
+						circleName: missingDiscography.circleName,
+						messageId: missingDiscography.messageId,
+						notes: missingDiscography.notes,
+					})
+					.from(missingDiscography)
+					.where(eq(missingDiscography.id, data.id))
+					.limit(1);
+
+				if (!existing) {
+					setResponseStatus(404);
+					throw new Error("Missing discography not found.");
+				}
+
+				const [existingReleases, circle] = await Promise.all([
+					tx
+						.select({
+							format: missingRelease.format,
+							formatLabel: missingRelease.formatLabel,
+							content: missingRelease.content,
+						})
+						.from(missingRelease)
+						.where(eq(missingRelease.discographyId, data.id))
+						.orderBy(asc(missingRelease.position)),
+					resolveCircleById(data.circleId, tx),
+				]);
+
+				const messageId = resolveManualMessageId(data.messageId, existing.messageId);
+
+				const releasesChanged =
+					existingReleases.length !== data.releases.length ||
+					existingReleases.some(
+						(r, idx) =>
+							r.format !== data.releases[idx]?.format ||
+							r.formatLabel !== data.releases[idx]?.formatLabel ||
+							r.content !== data.releases[idx]?.content,
+					);
+
+				const searchChanged =
+					existing.circleName !== circle.name ||
+					(existing.notes ?? null) !== notes ||
+					existingReleases.length !== data.releases.length ||
+					existingReleases.some((r, idx) => r.content !== data.releases[idx]?.content);
+
+				const searchVector = searchChanged
+					? buildWeightedSearchVector({
+							a: circle.name,
+							b: data.releases.map((r) => r.content),
+							c: notes ?? "",
+						})
+					: undefined;
+
 				const [updated] = await tx
 					.update(missingDiscography)
 					.set({
@@ -425,18 +438,22 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 						circleName: missingDiscography.circleName,
 					});
 
-				await tx.delete(missingRelease).where(eq(missingRelease.discographyId, data.id));
+				if (releasesChanged) {
+					await tx
+						.delete(missingRelease)
+						.where(eq(missingRelease.discographyId, data.id));
 
-				if (data.releases.length > 0) {
-					await tx.insert(missingRelease).values(
-						data.releases.map((rel, index) => ({
-							discographyId: data.id,
-							format: rel.format,
-							formatLabel: rel.formatLabel,
-							content: rel.content,
-							position: index,
-						})),
-					);
+					if (data.releases.length > 0) {
+						await tx.insert(missingRelease).values(
+							data.releases.map((rel, index) => ({
+								discographyId: data.id,
+								format: rel.format,
+								formatLabel: rel.formatLabel,
+								content: rel.content,
+								position: index,
+							})),
+						);
+					}
 				}
 
 				return updated;
@@ -453,7 +470,7 @@ export const deleteMissingDiscography = createServerFn({ method: "POST" })
 	.validator(deleteMissingInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
-		const deleted = await db
+		const deleted = await dbNoCache
 			.delete(missingDiscography)
 			.where(eq(missingDiscography.id, id))
 			.returning({ id: missingDiscography.id });

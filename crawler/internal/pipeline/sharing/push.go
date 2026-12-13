@@ -1,7 +1,6 @@
 package sharing
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,7 +33,7 @@ var metaKeyByChannel = map[model.ShareChannel]model.ServerMetaKey{
 	model.ShareUpload: model.MetaLastUploadIndexed,
 }
 
-func buildUpsertSharedReleaseSQL(hasImagesIndex bool) string {
+func buildBulkUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 	imagesUpdateClause := ""
 	if hasImagesIndex {
 		imagesUpdateClause = "images = EXCLUDED.images,"
@@ -44,10 +43,54 @@ func buildUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 			channel, message_id, created_at, author_name, title,
 			event, artist, album, catalog, format, format_kind, genre,
 			download_links, info_links, images, notes, modified_at, search_vector
-		) VALUES (
-			$1::share_channel, $2, $3, $4, $5,
-			$6, $7, $8, $9, $10, $11::share_format_kind, $12,
-			$13::jsonb, $14::jsonb, $15, $16, $17, %s
+		)
+		SELECT
+			$1::share_channel,
+			v.message_id,
+			v.created_at,
+			v.author_name,
+			v.title,
+			v.event,
+			v.artist,
+			v.album,
+			v.catalog,
+			v.format,
+			v.format_kind::share_format_kind,
+			v.genre,
+			v.download_links::jsonb,
+			v.info_links::jsonb,
+			ARRAY(SELECT jsonb_array_elements_text(v.images::jsonb)),
+			v.notes,
+			v.modified_at,
+			%s
+		FROM unnest(
+			$2::text[],
+			$3::timestamptz[],
+			$4::text[],
+			$5::text[],
+			$6::text[],
+			$7::text[],
+			$8::text[],
+			$9::text[],
+			$10::text[],
+			$11::text[],
+			$12::text[],
+			$13::text[],
+			$14::text[],
+			$15::text[],
+			$16::text[],
+			$17::timestamptz[],
+			$18::text[],
+			$19::text[],
+			$20::text[],
+			$21::text[],
+			$22::text[],
+			$23::text[]
+		) AS v(
+			message_id, created_at, author_name, title,
+			event, artist, album, catalog, format, format_kind, genre,
+			download_links, info_links, images, notes, modified_at,
+			a_text, a_romaji, b_text, b_romaji, c_text, c_romaji
 		)
 		ON CONFLICT (channel, message_id) DO UPDATE SET
 			created_at = EXCLUDED.created_at,
@@ -66,12 +109,12 @@ func buildUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 			notes = EXCLUDED.notes,
 			modified_at = COALESCE(EXCLUDED.modified_at, shared_release.modified_at),
 			search_vector = EXCLUDED.search_vector
-	`, db.SearchVectorSQLExpr("$18", "$19", "$20", "$21", "$22", "$23"), imagesUpdateClause)
+	`, db.SearchVectorSQLExpr("v.a_text", "v.a_romaji", "v.b_text", "v.b_romaji", "v.c_text", "v.c_romaji"), imagesUpdateClause)
 }
 
 var (
-	upsertSharedWithImagesSQL    = buildUpsertSharedReleaseSQL(true)
-	upsertSharedWithoutImagesSQL = buildUpsertSharedReleaseSQL(false)
+	upsertSharedWithImagesSQL    = buildBulkUpsertSharedReleaseSQL(true)
+	upsertSharedWithoutImagesSQL = buildBulkUpsertSharedReleaseSQL(false)
 )
 
 type existingSharedRow struct {
@@ -87,11 +130,32 @@ type existingSharedRow struct {
 	format        *string
 	formatKind    model.ShareFormatKind
 	genre         *string
-	downloadLinks []byte
-	infoLinks     []byte
+	downloadLinks []model.SharedDownloadLinkEntry
+	infoLinks     []model.SharedInfoLinkEntry
 	images        []string
 	notes         *string
 	modifiedAt    *time.Time
+}
+
+func equalDownloadLinks(a, b []model.SharedDownloadLinkEntry) bool {
+	return slices.EqualFunc(a, b, func(x, y model.SharedDownloadLinkEntry) bool {
+		return work.PtrEqual(x.Label, y.Label) && x.URL == y.URL && x.Host == y.Host
+	})
+}
+
+func equalInfoLinks(a, b []model.SharedInfoLinkEntry) bool {
+	return slices.Equal(a, b)
+}
+
+func marshalStringSliceJSON(items []string) (string, error) {
+	if len(items) == 0 {
+		return "[]", nil
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
 }
 
 type changedEntry struct {
@@ -197,8 +261,8 @@ func diffSharedEntries(
 			existing.formatKind != entry.FormatKind ||
 			!work.PtrEqual(existing.genre, entry.Genre) ||
 			!work.PtrEqual(existing.notes, entry.Notes) ||
-			!bytes.Equal(existing.downloadLinks, dlJSON) ||
-			!bytes.Equal(existing.infoLinks, inJSON) ||
+			!equalDownloadLinks(existing.downloadLinks, entry.DownloadLinks) ||
+			!equalInfoLinks(existing.infoLinks, entry.InfoLinks) ||
 			!slices.Equal(existing.images, nextImages) {
 			changed = append(changed, changedEntry{entry: entry, dlJSON: dlJSON, inJSON: inJSON, images: nextImages, modifiedAt: nextModAt})
 		} else if db.NeedsModifiedAtUpdate(existing.modifiedAt, nextModAt) {
@@ -240,43 +304,90 @@ func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.Shar
 		return err
 	}
 
-	pgBatch := &pgx.Batch{}
-	for _, p := range prepared {
-		pgBatch.Queue(upsertSQL,
-			string(channel),
-			p.item.entry.MessageID,
-			p.createdAt,
-			p.item.entry.AuthorName,
-			p.item.entry.Title,
-			p.item.entry.Event,
-			p.item.entry.Artist,
-			p.item.entry.Album,
-			p.item.entry.Catalog,
-			p.item.entry.Format,
-			string(p.item.entry.FormatKind),
-			p.item.entry.Genre,
-			string(p.item.dlJSON),
-			string(p.item.inJSON),
-			p.item.images,
-			p.item.entry.Notes,
-			p.item.modifiedAt,
-			p.search.AText,
-			p.search.ARomaji,
-			p.search.BText,
-			p.search.BRomaji,
-			p.search.CText,
-			p.search.CRomaji,
-		)
-	}
+	n := len(prepared)
+	messageIDs := make([]string, n)
+	createdAts := make([]time.Time, n)
+	authorNames := make([]*string, n)
+	titles := make([]string, n)
+	events := make([]*string, n)
+	artists := make([]*string, n)
+	albums := make([]*string, n)
+	catalogs := make([]*string, n)
+	formats := make([]*string, n)
+	formatKinds := make([]string, n)
+	genres := make([]*string, n)
+	dlJSONs := make([]string, n)
+	inJSONs := make([]string, n)
+	imagesJSONs := make([]string, n)
+	notes := make([]*string, n)
+	modifiedAts := make([]*time.Time, n)
+	aText := make([]string, n)
+	aRomaji := make([]string, n)
+	bText := make([]string, n)
+	bRomaji := make([]string, n)
+	cText := make([]string, n)
+	cRomaji := make([]string, n)
 
-	br := pool.SendBatch(ctx, pgBatch)
-	for range prepared {
-		if _, err := br.Exec(); err != nil {
-			_ = br.Close()
+	for i, p := range prepared {
+		imgJSON, err := marshalStringSliceJSON(p.item.images)
+		if err != nil {
 			return err
 		}
+		messageIDs[i] = p.item.entry.MessageID
+		createdAts[i] = p.createdAt
+		authorNames[i] = p.item.entry.AuthorName
+		titles[i] = p.item.entry.Title
+		events[i] = p.item.entry.Event
+		artists[i] = p.item.entry.Artist
+		albums[i] = p.item.entry.Album
+		catalogs[i] = p.item.entry.Catalog
+		formats[i] = p.item.entry.Format
+		formatKinds[i] = string(p.item.entry.FormatKind)
+		genres[i] = p.item.entry.Genre
+		dlJSONs[i] = string(p.item.dlJSON)
+		inJSONs[i] = string(p.item.inJSON)
+		imagesJSONs[i] = imgJSON
+		notes[i] = p.item.entry.Notes
+		modifiedAts[i] = p.item.modifiedAt
+		aText[i] = p.search.AText
+		aRomaji[i] = p.search.ARomaji
+		bText[i] = p.search.BText
+		bRomaji[i] = p.search.BRomaji
+		cText[i] = p.search.CText
+		cRomaji[i] = p.search.CRomaji
 	}
-	return br.Close()
+
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = off"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, upsertSQL,
+			string(channel),
+			messageIDs,
+			createdAts,
+			authorNames,
+			titles,
+			events,
+			artists,
+			albums,
+			catalogs,
+			formats,
+			formatKinds,
+			genres,
+			dlJSONs,
+			inJSONs,
+			imagesJSONs,
+			notes,
+			modifiedAts,
+			aText,
+			aRomaji,
+			bText,
+			bRomaji,
+			cText,
+			cRomaji,
+		)
+		return err
+	})
 }
 
 func Push(ctx context.Context, cfg config.Config, channel model.ShareChannel, inputArg string, existingPool *pgxpool.Pool) error {

@@ -69,7 +69,7 @@ var (
 			message_id = v.message_id,
 			created_at = COALESCE(v.created_at, c.created_at),
 			modified_at = COALESCE(v.modified_at, c.modified_at),
-			search_vector = %s
+			search_vector = CASE WHEN v.update_sv THEN %s ELSE c.search_vector END
 		FROM unnest(
 			$1::int4[],
 			$2::text[],
@@ -79,13 +79,14 @@ var (
 			$6::text[],
 			$7::timestamptz[],
 			$8::timestamptz[],
-			$9::text[],
+			$9::bool[],
 			$10::text[],
 			$11::text[],
 			$12::text[],
 			$13::text[],
-			$14::text[]
-		) AS v(id, name, mega_links, status, status_text, message_id, created_at, modified_at, a_text, a_romaji, b_text, b_romaji, c_text, c_romaji)
+			$14::text[],
+			$15::text[]
+		) AS v(id, name, mega_links, status, status_text, message_id, created_at, modified_at, update_sv, a_text, a_romaji, b_text, b_romaji, c_text, c_romaji)
 		WHERE c.id = v.id
 	`, db.SearchVectorSQLExpr("v.a_text", "v.a_romaji", "v.b_text", "v.b_romaji", "v.c_text", "v.c_romaji"))
 )
@@ -144,6 +145,7 @@ type preparedCirclePlan struct {
 	nextCreatedAt       *time.Time
 	nextModifiedAt      *time.Time
 	metaChanged         bool
+	searchChanged       bool
 	modifiedAtOnly      bool
 	createdAtOnly       bool
 	search              db.WeightedSearchFields
@@ -477,6 +479,7 @@ func planCircleSync(
 	var releasesToUpdate []releaseUpdateItem
 	var releaseIDsClearTrk []int32
 	var tracksForUpdatedRel []trackInsertItem
+	relNameChanged := false
 
 	for _, item := range group.Releases {
 		sizeMB := bytesToMB(item.SizeBytes)
@@ -492,18 +495,20 @@ func planCircleSync(
 		}
 
 		relMetaChanged := current.Name != item.Name || current.SizeMB != sizeMB
+		if current.Name != item.Name {
+			relNameChanged = true
+		}
+
 		tracksChanged := false
-		if !relMetaChanged {
-			prevTracks := tracksByRelease[current.ID]
-			if len(prevTracks) != len(item.Files) {
-				tracksChanged = true
-			} else if len(item.Files) > 0 {
-				nextTrackNames := make([]string, len(item.Files))
-				for i, f := range item.Files {
-					nextTrackNames[i] = f.Name
-				}
-				tracksChanged = !sameSortedStrings(prevTracks, nextTrackNames)
+		prevTracks := tracksByRelease[current.ID]
+		if len(prevTracks) != len(item.Files) {
+			tracksChanged = true
+		} else if len(item.Files) > 0 {
+			nextTrackNames := make([]string, len(item.Files))
+			for i, f := range item.Files {
+				nextTrackNames[i] = f.Name
 			}
+			tracksChanged = !sameSortedStrings(prevTracks, nextTrackNames)
 		}
 
 		if relMetaChanged {
@@ -513,7 +518,7 @@ func planCircleSync(
 				sizeMB: sizeMB,
 			})
 		}
-		if relMetaChanged || tracksChanged {
+		if tracksChanged {
 			releaseIDsClearTrk = append(releaseIDsClearTrk, current.ID)
 			for _, f := range item.Files {
 				tracksForUpdatedRel = append(tracksForUpdatedRel, trackInsertItem{
@@ -553,17 +558,28 @@ func planCircleSync(
 		return nil, nil
 	}
 
-	releaseNames := make([]string, len(group.Releases))
-	var trackNames []string
-	for i, r := range group.Releases {
-		releaseNames[i] = r.Name
-		for _, f := range r.Files {
-			trackNames = append(trackNames, f.Name)
+	searchChanged := isNew ||
+		currentCircle.name != group.Circle ||
+		len(toDeleteIDs) > 0 ||
+		len(releasesToInsert) > 0 ||
+		relNameChanged ||
+		len(releaseIDsClearTrk) > 0
+
+	var search db.WeightedSearchFields
+	if searchChanged {
+		releaseNames := make([]string, len(group.Releases))
+		var trackNames []string
+		for i, r := range group.Releases {
+			releaseNames[i] = r.Name
+			for _, f := range r.Files {
+				trackNames = append(trackNames, f.Name)
+			}
 		}
-	}
-	search, err := db.PrepareWeightedSearchVector([]string{group.Circle}, releaseNames, trackNames)
-	if err != nil {
-		return nil, err
+		var err error
+		search, err = db.PrepareWeightedSearchVector([]string{group.Circle}, releaseNames, trackNames)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return &preparedCirclePlan{
@@ -582,6 +598,7 @@ func planCircleSync(
 		nextCreatedAt:       nextCreatedAt,
 		nextModifiedAt:      nextModAt,
 		metaChanged:         metaChanged,
+		searchChanged:       searchChanged,
 		search:              search,
 	}, nil
 }
@@ -820,6 +837,7 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 			messageIDs := make([]*string, n)
 			createdAts := make([]*time.Time, n)
 			modifiedAts := make([]*time.Time, n)
+			updateSV := make([]bool, n)
 			aText := make([]string, n)
 			aRomaji := make([]string, n)
 			bText := make([]string, n)
@@ -844,6 +862,7 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 				messageIDs[j] = p.nextMessageID
 				createdAts[j] = p.nextCreatedAt
 				modifiedAts[j] = p.nextModifiedAt
+				updateSV[j] = p.searchChanged
 				aText[j] = p.search.AText
 				aRomaji[j] = p.search.ARomaji
 				bText[j] = p.search.BText
@@ -853,7 +872,7 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 			}
 
 			if _, err := tx.Exec(ctx, bulkUpdateCirclesSQL,
-				ids, names, linksJSON, statuses, statusTexts, messageIDs, createdAts, modifiedAts,
+				ids, names, linksJSON, statuses, statusTexts, messageIDs, createdAts, modifiedAts, updateSV,
 				aText, aRomaji, bText, bRomaji, cText, cRomaji,
 			); err != nil {
 				return err

@@ -3,7 +3,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { lazy, Suspense, useCallback, useState } from "react";
 
-import { requireSession, sessionQueryOptions } from "@/auth/func";
+import { requireSession } from "@/auth/func";
 
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
@@ -65,11 +65,8 @@ export const Route = createFileRoute("/submissions")({
 		sort: search.sort,
 	}),
 	loader: async ({ context, deps }) => {
-		const session = await context.queryClient
-			.ensureQueryData(sessionQueryOptions())
-			.catch(() => null);
 		const effectiveStatus: SubmissionStatusFilter =
-			deps.status ?? (session?.isAdmin ? "pending" : "all");
+			deps.status ?? (context.isAdmin ? "pending" : "all");
 		return context.queryClient
 			.infiniteQuery(
 				submissionsInfiniteQueryOptions({
@@ -276,7 +273,7 @@ function SubmissionsContent({
 	);
 
 	const submissions = data.pages.flatMap((p) => p.submissions);
-	const pendingCount = data.pages[0]?.summary.pending ?? 0;
+	const pendingCount = data.pages[0]?.summary?.pending ?? 0;
 	const atPendingLimit = !isAdmin && pendingCount >= MAX_PENDING_SUBMISSIONS_PER_USER;
 
 	return (

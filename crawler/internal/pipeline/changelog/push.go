@@ -2,6 +2,7 @@ package changelog
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -25,13 +26,46 @@ const (
 	deleteChunkSize = 1000
 )
 
-var upsertChangeLogSQL = fmt.Sprintf(`
+var bulkUpsertChangeLogSQL = fmt.Sprintf(`
 	INSERT INTO change_log (
 		message_id, message_index, collection_message_id, created_at,
 		action, circle_name, circle_id, releases, previous_format, notes, modified_at, search_vector
-	) VALUES (
-		$1, $2, $3, $4,
-		$5::change_log_action, $6, $7, $8, $9, $10, $11, %s
+	)
+	SELECT
+		v.message_id,
+		v.message_index,
+		v.collection_message_id,
+		v.created_at,
+		v.action::change_log_action,
+		v.circle_name,
+		v.circle_id,
+		ARRAY(SELECT jsonb_array_elements_text(v.releases::jsonb)),
+		v.previous_format,
+		v.notes,
+		v.modified_at,
+		%s
+	FROM unnest(
+		$1::text[],
+		$2::int4[],
+		$3::text[],
+		$4::timestamptz[],
+		$5::text[],
+		$6::text[],
+		$7::int4[],
+		$8::text[],
+		$9::text[],
+		$10::text[],
+		$11::timestamptz[],
+		$12::text[],
+		$13::text[],
+		$14::text[],
+		$15::text[],
+		$16::text[],
+		$17::text[]
+	) AS v(
+		message_id, message_index, collection_message_id, created_at,
+		action, circle_name, circle_id, releases, previous_format, notes, modified_at,
+		a_text, a_romaji, b_text, b_romaji, c_text, c_romaji
 	)
 	ON CONFLICT (message_id, message_index) DO UPDATE SET
 		collection_message_id = EXCLUDED.collection_message_id,
@@ -44,7 +78,18 @@ var upsertChangeLogSQL = fmt.Sprintf(`
 		notes = EXCLUDED.notes,
 		modified_at = COALESCE(EXCLUDED.modified_at, change_log.modified_at),
 		search_vector = EXCLUDED.search_vector
-`, db.SearchVectorSQLExpr("$12", "$13", "$14", "$15", "$16", "$17"))
+`, db.SearchVectorSQLExpr("v.a_text", "v.a_romaji", "v.b_text", "v.b_romaji", "v.c_text", "v.c_romaji"))
+
+func marshalStringSliceJSON(items []string) (string, error) {
+	if len(items) == 0 {
+		return "[]", nil
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
 
 type existingChangeLogRow struct {
 	id                  int32
@@ -174,37 +219,74 @@ func syncChangeLogBatch(ctx context.Context, pool *pgxpool.Pool, batch []model.C
 		return err
 	}
 
-	pgBatch := &pgx.Batch{}
-	for _, p := range prepared {
-		pgBatch.Queue(upsertChangeLogSQL,
-			p.entry.MessageID,
-			int32(p.entry.MessageIndex),
-			p.entry.CollectionMessageID,
-			p.createdAt,
-			string(p.entry.Action),
-			p.entry.CircleName,
-			p.circleID,
-			p.entry.Releases,
-			p.entry.PreviousFormat,
-			p.entry.Notes,
-			db.ParseModifiedAt(p.entry.ModifiedAt),
-			p.search.AText,
-			p.search.ARomaji,
-			p.search.BText,
-			p.search.BRomaji,
-			p.search.CText,
-			p.search.CRomaji,
-		)
-	}
+	n := len(prepared)
+	messageIDs := make([]string, n)
+	messageIndices := make([]int32, n)
+	collectionMessageIDs := make([]*string, n)
+	createdAts := make([]time.Time, n)
+	actions := make([]string, n)
+	circleNames := make([]*string, n)
+	circleIDs := make([]*int32, n)
+	releasesJSONs := make([]string, n)
+	previousFormats := make([]*string, n)
+	notes := make([]*string, n)
+	modifiedAts := make([]*time.Time, n)
+	aText := make([]string, n)
+	aRomaji := make([]string, n)
+	bText := make([]string, n)
+	bRomaji := make([]string, n)
+	cText := make([]string, n)
+	cRomaji := make([]string, n)
 
-	br := pool.SendBatch(ctx, pgBatch)
-	for range prepared {
-		if _, err := br.Exec(); err != nil {
-			_ = br.Close()
+	for i, p := range prepared {
+		relJSON, err := marshalStringSliceJSON(p.entry.Releases)
+		if err != nil {
 			return err
 		}
+		messageIDs[i] = p.entry.MessageID
+		messageIndices[i] = int32(p.entry.MessageIndex)
+		collectionMessageIDs[i] = p.entry.CollectionMessageID
+		createdAts[i] = p.createdAt
+		actions[i] = string(p.entry.Action)
+		circleNames[i] = p.entry.CircleName
+		circleIDs[i] = p.circleID
+		releasesJSONs[i] = relJSON
+		previousFormats[i] = p.entry.PreviousFormat
+		notes[i] = p.entry.Notes
+		modifiedAts[i] = db.ParseModifiedAt(p.entry.ModifiedAt)
+		aText[i] = p.search.AText
+		aRomaji[i] = p.search.ARomaji
+		bText[i] = p.search.BText
+		bRomaji[i] = p.search.BRomaji
+		cText[i] = p.search.CText
+		cRomaji[i] = p.search.CRomaji
 	}
-	return br.Close()
+
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = off"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, bulkUpsertChangeLogSQL,
+			messageIDs,
+			messageIndices,
+			collectionMessageIDs,
+			createdAts,
+			actions,
+			circleNames,
+			circleIDs,
+			releasesJSONs,
+			previousFormats,
+			notes,
+			modifiedAts,
+			aText,
+			aRomaji,
+			bText,
+			bRomaji,
+			cText,
+			cRomaji,
+		)
+		return err
+	})
 }
 
 func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool *pgxpool.Pool) error {

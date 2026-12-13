@@ -42,7 +42,7 @@ import {
 	positiveIdSchema,
 } from "./validation-helpers";
 
-import { db } from "@/db";
+import { db, dbNoCache } from "@/db";
 
 const PAGE_SIZE = 50;
 
@@ -348,7 +348,7 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 		});
 
 		try {
-			const [inserted] = await db
+			const [inserted] = await dbNoCache
 				.insert(sharedRelease)
 				.values({
 					channel: data.channel,
@@ -385,7 +385,7 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 	.validator(updateSharedReleaseInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
-		const [existing] = await db
+		const [existing] = await dbNoCache
 			.select({
 				id: sharedRelease.id,
 				messageId: sharedRelease.messageId,
@@ -426,7 +426,7 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 			: undefined;
 
 		try {
-			const [updated] = await db
+			const [updated] = await dbNoCache
 				.update(sharedRelease)
 				.set({
 					messageId: prepared.messageId,
@@ -473,7 +473,7 @@ export const deleteSharedRelease = createServerFn({ method: "POST" })
 	.validator(deleteSharedReleaseInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id, channel } }) => {
-		const [deleted] = await db
+		const [deleted] = await dbNoCache
 			.delete(sharedRelease)
 			.where(and(eq(sharedRelease.id, id), eq(sharedRelease.channel, channel)))
 			.returning({ id: sharedRelease.id, images: sharedRelease.images });

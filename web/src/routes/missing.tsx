@@ -404,10 +404,10 @@ function MissingDiscographyCard({
 			<div className="flex items-start justify-between gap-2 pb-2">
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
 					<h2 className="font-medium">
-						{item.circle ? (
+						{item.circleId !== null ? (
 							<Link
 								to="/"
-								search={{ circleId: item.circle.id }}
+								search={{ circleId: item.circleId }}
 								className="underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
 							>
 								{item.circleName}

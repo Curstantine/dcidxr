@@ -186,7 +186,7 @@ export const missingRelease = pgTable(
 	},
 	(table) => [
 		index("missing_releases_discography_position_idx").on(table.discographyId, table.position),
-		index("missing_releases_format_idx").on(table.format),
+		index("missing_releases_format_discography_idx").on(table.format, table.discographyId),
 		index("missing_releases_content_trgm_idx").using("gin", table.content.op("gin_trgm_ops")),
 	],
 );
@@ -257,6 +257,7 @@ export const sharedRelease = pgTable(
 		index("shared_releases_title_trgm_idx").using("gin", table.title.op("gin_trgm_ops")),
 		index("shared_releases_artist_trgm_idx").using("gin", table.artist.op("gin_trgm_ops")),
 		index("shared_releases_event_trgm_idx").using("gin", table.event.op("gin_trgm_ops")),
+		index("shared_releases_images_gin_idx").using("gin", table.images),
 		index("shared_releases_search_vector_idx").using("gin", table.searchVector),
 	],
 );
@@ -371,7 +372,16 @@ export const changeLog = pgTable(
 			table.createdAt.desc(),
 			table.id.desc(),
 		),
+		index("change_logs_action_lower_name_id_idx").on(
+			table.action,
+			sql`lower(${table.circleName})`,
+			table.id,
+		),
 		index("change_logs_lower_name_id_idx").on(sql`lower(${table.circleName})`, table.id),
+		index("change_logs_lower_name_desc_id_idx").on(
+			sql`lower(${table.circleName}) DESC NULLS LAST`,
+			table.id.desc(),
+		),
 		index("change_logs_updated_at_id_idx").on(
 			sql`COALESCE(${table.modifiedAt}, ${table.createdAt})`,
 			table.id,
@@ -379,6 +389,9 @@ export const changeLog = pgTable(
 		index("change_logs_circle_name_trgm_idx").using("gin", table.circleName.op("gin_trgm_ops")),
 		index("change_logs_unlinked_lower_name_idx")
 			.on(sql`lower(btrim(${table.circleName}))`)
+			.where(sql`${table.circleId} IS NULL`),
+		index("change_logs_unlinked_split_name_idx")
+			.on(sql`lower(btrim(split_part(${table.circleName}, ' (', 1)))`)
 			.where(sql`${table.circleId} IS NULL`),
 		index("change_logs_circle_id_idx").on(table.circleId),
 		index("change_logs_search_vector_idx").using("gin", table.searchVector),
