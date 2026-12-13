@@ -2,13 +2,16 @@ package imaging
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/deepteams/webp"
@@ -81,6 +84,12 @@ func OptimizeToWebPWithEncoder(raw []byte, enc WebPEncoder) ([]byte, error) {
 	}
 
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil && bytes.HasPrefix(raw, pngSignature) && strings.Contains(err.Error(), "invalid checksum") {
+		if sanitized, ok := stripBadCRCAncillaryPNGChunks(raw); ok {
+			raw = sanitized
+			cfg, format, err = image.DecodeConfig(bytes.NewReader(raw))
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("invalid image metadata: %w", err)
 	}
@@ -120,7 +129,7 @@ func OptimizeToWebPWithEncoder(raw []byte, enc WebPEncoder) ([]byte, error) {
 		return raw, nil
 	}
 
-	img, _, err := image.Decode(bytes.NewReader(raw))
+	img, err := decodeImageWithRecovery(raw, format)
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode %s image: %w", format, err)
 	}
@@ -273,4 +282,136 @@ func applyOrientation(img image.Image, orientation int) image.Image {
 	default:
 		return img
 	}
+}
+
+var (
+	pngSignature   = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
+	adobeAPP14CMYK = []byte{
+		0xFF, 0xEE, // APP14 marker
+		0x00, 0x0E, // length = 14 (2-byte length + 12-byte payload)
+		'A', 'd', 'o', 'b', 'e',
+		0x00, 0x64, // version 100
+		0x00, 0x00, // flags0
+		0x00, 0x00, // flags1
+		0x00, // transform = 0 (CMYK / Unknown)
+	}
+)
+
+func decodeImageWithRecovery(raw []byte, format string) (image.Image, error) {
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	if err == nil {
+		return img, nil
+	}
+	if format == "png" && strings.Contains(err.Error(), "invalid checksum") {
+		if sanitized, ok := stripBadCRCAncillaryPNGChunks(raw); ok {
+			if img2, _, err2 := image.Decode(bytes.NewReader(sanitized)); err2 == nil {
+				return img2, nil
+			}
+		}
+	}
+	if format == "jpeg" && strings.Contains(err.Error(), "4-component JPEG doesn't have Adobe APP14 metadata") {
+		if patched, ok := injectAdobeAPP14CMYK(raw); ok {
+			if img2, _, err2 := image.Decode(bytes.NewReader(patched)); err2 == nil {
+				return img2, nil
+			}
+		}
+	}
+	return nil, err
+}
+
+// stripBadCRCAncillaryPNGChunks drops ancillary PNG chunks (lowercase first byte) whose
+// CRC-32 does not match, so Go's image/png can decode otherwise intact files (e.g. GIMP iCCP).
+// Critical chunks with bad CRCs abort recovery and return ok=false.
+func stripBadCRCAncillaryPNGChunks(raw []byte) ([]byte, bool) {
+	if !bytes.HasPrefix(raw, pngSignature) {
+		return nil, false
+	}
+	out := make([]byte, 0, len(raw))
+	out = append(out, pngSignature...)
+
+	pos := len(pngSignature)
+	modified := false
+	for pos+12 <= len(raw) {
+		chunkLen := binary.BigEndian.Uint32(raw[pos : pos+4])
+		chunkEnd := uint64(pos) + 12 + uint64(chunkLen)
+		if chunkEnd > uint64(len(raw)) {
+			return nil, false
+		}
+		end := int(chunkEnd)
+		chunkType := raw[pos+4 : pos+8]
+		storedCRC := binary.BigEndian.Uint32(raw[end-4 : end])
+		calcCRC := crc32.ChecksumIEEE(raw[pos+4 : end-4])
+		if storedCRC != calcCRC {
+			if chunkType[0]&0x20 == 0 {
+				return nil, false
+			}
+			modified = true
+		} else {
+			out = append(out, raw[pos:end]...)
+		}
+		pos = end
+		if string(chunkType) == "IEND" {
+			break
+		}
+	}
+	if !modified {
+		return nil, false
+	}
+	return out, true
+}
+
+// injectAdobeAPP14CMYK prepends a synthetic Adobe APP14 marker (transform=0) after SOI
+// for 4-component JPEGs whose SOF components are explicitly labeled 'C','M','Y','K' and
+// that lack an Adobe APP14 marker.
+func injectAdobeAPP14CMYK(raw []byte) ([]byte, bool) {
+	if len(raw) < 2 || raw[0] != 0xFF || raw[1] != 0xD8 {
+		return nil, false
+	}
+	pos := 2
+	isCMYK := false
+	for pos < len(raw) {
+		if raw[pos] != 0xFF {
+			break
+		}
+		for pos < len(raw) && raw[pos] == 0xFF {
+			pos++
+		}
+		if pos >= len(raw) {
+			break
+		}
+		marker := raw[pos]
+		pos++
+		if marker == 0x00 || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8) {
+			continue
+		}
+		if marker == 0xDA || marker == 0xD9 {
+			break
+		}
+		if pos+2 > len(raw) {
+			break
+		}
+		segLen := int(binary.BigEndian.Uint16(raw[pos : pos+2]))
+		if segLen < 2 || pos+segLen > len(raw) {
+			break
+		}
+		payload := raw[pos+2 : pos+segLen]
+		if marker == 0xEE && len(payload) >= 12 && string(payload[:5]) == "Adobe" {
+			return nil, false
+		}
+		if marker == 0xC0 || marker == 0xC1 || marker == 0xC2 {
+			if len(payload) >= 6+4*3 && payload[5] == 4 &&
+				payload[6] == 'C' && payload[9] == 'M' && payload[12] == 'Y' && payload[15] == 'K' {
+				isCMYK = true
+			}
+		}
+		pos += segLen
+	}
+	if !isCMYK {
+		return nil, false
+	}
+	out := make([]byte, 0, len(raw)+len(adobeAPP14CMYK))
+	out = append(out, raw[:2]...)
+	out = append(out, adobeAPP14CMYK...)
+	out = append(out, raw[2:]...)
+	return out, true
 }
