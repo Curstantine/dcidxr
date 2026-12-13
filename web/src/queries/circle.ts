@@ -16,9 +16,14 @@ import {
 } from "./mutation-helpers";
 import {
 	buildFtsConfig,
-	getIdRankNextPageParam,
-	type IdRankPageParam,
+	buildFtsMatchSql,
+	buildSortConfig,
+	cursorInputFields,
+	getSortNextPageParam,
 	normalizeSearch,
+	resolveEffectiveSort,
+	type SortPageParam,
+	sortOptionSchema,
 } from "./search-helpers";
 import {
 	httpUrlSchema,
@@ -32,34 +37,51 @@ import { db } from "@/db";
 
 const PAGE_SIZE = 100;
 
-export const fetchCirclesInput = z.object({
+const circlesRouteSearchFields = {
 	search: z.optional(z.string().check(z.trim())),
-	cursor: z.optional(z.number()),
-	cursorRank: z.optional(z.number()),
 	searchType: z._default(z.optional(z.enum(["all", "circle", "release"])), "all"),
 	includeTracks: z._default(z.optional(z.boolean()), false),
 	circleId: z.optional(z.coerce.number().check(z.int(), z.positive())),
+	sort: sortOptionSchema,
+};
+
+export const circlesRouteSearchInput = z.object(circlesRouteSearchFields);
+
+export const fetchCirclesInput = z.object({
+	...circlesRouteSearchFields,
+	...cursorInputFields,
 });
 
 export const fetchCircles = createServerFn({ method: "GET" })
 	.validator(fetchCirclesInput)
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(
-		async ({ data: { search, cursor, cursorRank, searchType, includeTracks, circleId } }) => {
+		async ({
+			data: {
+				search,
+				cursor,
+				cursorValue,
+				cursorRank,
+				searchType,
+				includeTracks,
+				circleId,
+				sort,
+			},
+		}) => {
 			const { sv, svs } = normalizeSearch(search);
 
 			const isFts = searchType === "all" && sv !== undefined;
+			const effectiveSort = resolveEffectiveSort(sort, isFts);
 			let releaseWhere: { name: { ilike: string } } | undefined;
 
 			type CircleQueryArgs = NonNullable<
 				Parameters<typeof db.query.collectionCircle.findMany>["0"]
 			>;
+			type CircleTable = Parameters<
+				Extract<NonNullable<CircleQueryArgs["orderBy"]>, (...args: never[]) => unknown>
+			>[0];
 			const clause: CircleQueryArgs = {
-				orderBy: { id: "asc" },
-				where: {
-					...(cursor !== undefined && !isFts ? { id: { gt: cursor } } : {}),
-					...(circleId !== undefined ? { id: circleId } : {}),
-				},
+				where: circleId !== undefined ? { id: circleId } : {},
 			};
 
 			switch (searchType) {
@@ -74,15 +96,46 @@ export const fetchCircles = createServerFn({ method: "GET" })
 						releaseWhere = { name: { ilike: svs } };
 					}
 					break;
-				case "all": {
-					if (sv !== undefined) {
-						const fts = buildFtsConfig(sv, cursor, cursorRank);
-						clause.where = { ...clause.where, RAW: fts.rawWhere };
-						clause.extras = fts.extras;
-						clause.orderBy = fts.orderBy;
-					}
+				case "all":
 					break;
+			}
+
+			if (effectiveSort === "relevance") {
+				const fts = buildFtsConfig(sv!, cursor, cursorRank);
+				clause.where = { ...clause.where, RAW: fts.rawWhere };
+				clause.extras = fts.extras;
+				clause.orderBy = fts.orderBy;
+			} else {
+				const sortConfig = buildSortConfig<CircleTable>(
+					effectiveSort,
+					(t) => ({
+						id: t.id,
+						name: t.name,
+						createdAt: t.createdAt,
+						updatedAt: sql`COALESCE(${t.modifiedAt}, ${t.createdAt})`,
+					}),
+					{ cursor, cursorValue },
+				);
+
+				const rawFilters: Array<(t: CircleTable) => ReturnType<typeof sql>> = [];
+				if (isFts) {
+					rawFilters.push(buildFtsMatchSql<CircleTable>(sv!));
 				}
+				if (sortConfig.cursorWhere) {
+					rawFilters.push(sortConfig.cursorWhere);
+				}
+				if (rawFilters.length > 0) {
+					clause.where = {
+						...clause.where,
+						RAW: (t) =>
+							sql.join(
+								rawFilters.map((fn) => fn(t)),
+								sql` AND `,
+							),
+					};
+				}
+				clause.extras = sortConfig.extras;
+				clause.orderBy = sortConfig.orderBy;
 			}
 
 			const circles = await db.query.collectionCircle.findMany({
@@ -127,10 +180,14 @@ export const circlesInfiniteQueryOptions = ({
 	searchType,
 	includeTracks,
 	circleId,
-}: z.input<typeof fetchCirclesInput>) =>
-	infiniteQueryOptions({
-		queryKey: ["circles", search, searchType, includeTracks, circleId],
-		initialPageParam: undefined as IdRankPageParam,
+	sort,
+}: z.input<typeof circlesRouteSearchInput>) => {
+	const isFts = (searchType ?? "all") === "all" && Boolean(search?.trim());
+	const effectiveSort = resolveEffectiveSort(sort, isFts);
+
+	return infiniteQueryOptions({
+		queryKey: ["circles", search, searchType, includeTracks, circleId, sort],
+		initialPageParam: undefined as SortPageParam,
 		queryFn: ({ pageParam }) =>
 			fetchCircles({
 				data: {
@@ -138,16 +195,24 @@ export const circlesInfiniteQueryOptions = ({
 					searchType,
 					includeTracks,
 					circleId,
+					sort,
 					cursor: pageParam?.cursor,
+					cursorValue: pageParam?.cursorValue,
+					cursorIsNull: pageParam?.cursorIsNull,
 					cursorRank: pageParam?.cursorRank,
 				},
 			}),
 		getNextPageParam: (lastPage) =>
-			getIdRankNextPageParam(
-				lastPage.circles as Array<(typeof lastPage.circles)[number] & { rank?: number }>,
+			getSortNextPageParam(
+				lastPage.circles as Array<
+					(typeof lastPage.circles)[number] & { rank?: number; sortCursor?: string }
+				>,
 				PAGE_SIZE,
+				effectiveSort,
+				(circle) => circle.name,
 			),
 	});
+};
 
 export const fetchCircleForEditInput = z.object({
 	id: positiveIdSchema,
@@ -354,6 +419,8 @@ export const createCircle = createServerFn({ method: "POST" })
 			c: normalizedReleases.flatMap((r) => r.tracks),
 		});
 
+		const now = new Date();
+
 		return await db.transaction(async (tx) => {
 			const [insertedCircle] = await tx
 				.insert(collectionCircle)
@@ -364,7 +431,8 @@ export const createCircle = createServerFn({ method: "POST" })
 					megaLinks,
 					infoLinks,
 					messageId,
-					modifiedAt: new Date(),
+					createdAt: now,
+					modifiedAt: now,
 					searchVector,
 				})
 				.returning({ id: collectionCircle.id, name: collectionCircle.name });

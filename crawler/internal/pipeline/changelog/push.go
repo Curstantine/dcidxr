@@ -27,7 +27,7 @@ const (
 
 var upsertChangeLogSQL = fmt.Sprintf(`
 	INSERT INTO change_log (
-		message_id, message_index, collection_message_id, posted_at,
+		message_id, message_index, collection_message_id, created_at,
 		action, circle_name, circle_id, releases, previous_format, notes, modified_at, search_vector
 	) VALUES (
 		$1, $2, $3, $4,
@@ -35,7 +35,7 @@ var upsertChangeLogSQL = fmt.Sprintf(`
 	)
 	ON CONFLICT (message_id, message_index) DO UPDATE SET
 		collection_message_id = EXCLUDED.collection_message_id,
-		posted_at = EXCLUDED.posted_at,
+		created_at = EXCLUDED.created_at,
 		action = EXCLUDED.action,
 		circle_name = EXCLUDED.circle_name,
 		circle_id = EXCLUDED.circle_id,
@@ -51,7 +51,7 @@ type existingChangeLogRow struct {
 	messageID           string
 	messageIndex        int
 	collectionMessageID *string
-	postedAt            time.Time
+	createdAt           time.Time
 	action              model.ChangeLogAction
 	circleName          *string
 	circleID            *int32
@@ -63,7 +63,7 @@ type existingChangeLogRow struct {
 
 func loadExistingChangeLogRows(ctx context.Context, pool *pgxpool.Pool) ([]existingChangeLogRow, map[string]existingChangeLogRow, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT id, message_id, message_index, collection_message_id, posted_at,
+		SELECT id, message_id, message_index, collection_message_id, created_at,
 		       action::text, circle_name, circle_id, releases, previous_format, notes, modified_at
 		FROM change_log
 	`)
@@ -74,7 +74,7 @@ func loadExistingChangeLogRows(ctx context.Context, pool *pgxpool.Pool) ([]exist
 		var r existingChangeLogRow
 		var act string
 		err := row.Scan(
-			&r.id, &r.messageID, &r.messageIndex, &r.collectionMessageID, &r.postedAt,
+			&r.id, &r.messageID, &r.messageIndex, &r.collectionMessageID, &r.createdAt,
 			&act, &r.circleName, &r.circleID, &r.releases, &r.previousFormat, &r.notes, &r.modifiedAt,
 		)
 		r.action = model.ChangeLogAction(act)
@@ -117,10 +117,10 @@ func diffChangeLogEntries(
 			changed = append(changed, entry)
 			continue
 		}
-		postedAt, _ := time.Parse(time.RFC3339Nano, entry.PostedAt)
+		createdAt, _ := time.Parse(time.RFC3339Nano, entry.CreatedAt)
 		resolvedCircleID := lookup.ResolvePtr(entry.CircleName)
 		if !work.PtrEqual(existing.collectionMessageID, entry.CollectionMessageID) ||
-			!existing.postedAt.Equal(postedAt) ||
+			!existing.createdAt.Equal(createdAt) ||
 			existing.action != entry.Action ||
 			!work.PtrEqual(existing.circleName, entry.CircleName) ||
 			!work.PtrEqual(existing.circleID, resolvedCircleID) ||
@@ -137,14 +137,14 @@ func diffChangeLogEntries(
 
 func syncChangeLogBatch(ctx context.Context, pool *pgxpool.Pool, batch []model.ChangeLogEntryItem, lookup *db.CircleLookup) error {
 	type preparedRow struct {
-		entry    model.ChangeLogEntryItem
-		postedAt time.Time
-		circleID *int32
-		search   db.WeightedSearchFields
+		entry     model.ChangeLogEntryItem
+		createdAt time.Time
+		circleID  *int32
+		search    db.WeightedSearchFields
 	}
 
 	prepared, err := work.Map(ctx, batch, max(1, runtime.GOMAXPROCS(0)), func(_ context.Context, e model.ChangeLogEntryItem) (preparedRow, error) {
-		postedAt, err := time.Parse(time.RFC3339Nano, e.PostedAt)
+		createdAt, err := time.Parse(time.RFC3339Nano, e.CreatedAt)
 		if err != nil {
 			return preparedRow{}, err
 		}
@@ -164,10 +164,10 @@ func syncChangeLogBatch(ctx context.Context, pool *pgxpool.Pool, batch []model.C
 			return preparedRow{}, err
 		}
 		return preparedRow{
-			entry:    e,
-			postedAt: postedAt,
-			circleID: lookup.ResolvePtr(e.CircleName),
-			search:   search,
+			entry:     e,
+			createdAt: createdAt,
+			circleID:  lookup.ResolvePtr(e.CircleName),
+			search:    search,
 		}, nil
 	})
 	if err != nil {
@@ -180,7 +180,7 @@ func syncChangeLogBatch(ctx context.Context, pool *pgxpool.Pool, batch []model.C
 			p.entry.MessageID,
 			int32(p.entry.MessageIndex),
 			p.entry.CollectionMessageID,
-			p.postedAt,
+			p.createdAt,
 			string(p.entry.Action),
 			p.entry.CircleName,
 			p.circleID,

@@ -145,6 +145,7 @@ type GroupBase struct {
 	MissingMessageID *string  `json:"missingMessageId"`
 	Status           *string  `json:"status"`
 	StatusMeta       *string  `json:"statusMeta"`
+	CreatedAt        *string  `json:"createdAt,omitempty"`
 	ModifiedAt       *string  `json:"modifiedAt,omitempty"`
 }
 
@@ -191,6 +192,7 @@ type MissingDiscographyEntry struct {
 	MessageIDs   []string              `json:"messageIds"`
 	Releases     []MissingReleaseEntry `json:"releases"`
 	Notes        *string               `json:"notes"`
+	CreatedAt    *string               `json:"createdAt,omitempty"`
 	ModifiedAt   *string               `json:"modifiedAt,omitempty"`
 }
 
@@ -222,7 +224,7 @@ type SharedAttachmentSource struct {
 
 type SharedReleaseEntry struct {
 	MessageID     string                    `json:"messageId"`
-	PostedAt      string                    `json:"postedAt"`
+	CreatedAt     string                    `json:"createdAt"`
 	AuthorName    *string                   `json:"authorName"`
 	Title         string                    `json:"title"`
 	Event         *string                   `json:"event"`
@@ -281,7 +283,7 @@ type ChangeLogEntryItem struct {
 	MessageID           string          `json:"messageId"`
 	MessageIndex        int             `json:"messageIndex"`
 	CollectionMessageID *string         `json:"collectionMessageId"`
-	PostedAt            string          `json:"postedAt"`
+	CreatedAt           string          `json:"createdAt"`
 	Action              ChangeLogAction `json:"action"`
 	CircleName          *string         `json:"circleName"`
 	Releases            []string        `json:"releases"`

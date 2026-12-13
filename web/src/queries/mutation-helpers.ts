@@ -326,12 +326,12 @@ export function rethrowDbConstraintError(error: unknown, conflictMessage: string
 	throw error;
 }
 
-export function parsePostedAt(raw?: string): Date {
+export function parseCreatedAt(raw?: string): Date {
 	if (!raw || raw.trim().length === 0) return new Date();
 	const parsed = new Date(raw);
 	if (Number.isNaN(parsed.getTime())) {
 		setResponseStatus(400);
-		throw new Error("Invalid posted date.");
+		throw new Error("Invalid created date.");
 	}
 	return parsed;
 }

@@ -47,6 +47,9 @@ func TestCollectMissingDiscographies(t *testing.T) {
 	if d.Notes == nil || *d.Notes != "Some note here" {
 		t.Errorf("Notes = %v, want 'Some note here'", d.Notes)
 	}
+	if d.CreatedAt == nil || *d.CreatedAt != "2025-01-01T10:00:00Z" {
+		t.Errorf("CreatedAt = %v, want 2025-01-01T10:00:00Z", d.CreatedAt)
+	}
 	if d.ModifiedAt == nil || *d.ModifiedAt != edited {
 		t.Errorf("ModifiedAt = %v, want %q", d.ModifiedAt, edited)
 	}

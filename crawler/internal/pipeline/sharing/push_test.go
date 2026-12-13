@@ -9,7 +9,7 @@ import (
 )
 
 func TestDiffSharedEntriesModifiedAt(t *testing.T) {
-	postedAt := time.Date(2025, 3, 1, 12, 0, 0, 0, time.UTC)
+	createdAt := time.Date(2025, 3, 1, 12, 0, 0, 0, time.UTC)
 	dbOld := time.Date(2025, 3, 1, 12, 0, 0, 0, time.UTC)
 	dbNewer := time.Date(2025, 4, 1, 12, 0, 0, 0, time.UTC)
 
@@ -20,7 +20,7 @@ func TestDiffSharedEntriesModifiedAt(t *testing.T) {
 	baseEntry := func(msgID, title, modAt string) model.SharedReleaseEntry {
 		return model.SharedReleaseEntry{
 			MessageID:     msgID,
-			PostedAt:      postedAt.Format(time.RFC3339Nano),
+			CreatedAt:     createdAt.Format(time.RFC3339Nano),
 			Title:         title,
 			FormatKind:    model.FormatOther,
 			DownloadLinks: dl,
@@ -31,22 +31,22 @@ func TestDiffSharedEntriesModifiedAt(t *testing.T) {
 
 	existing := map[string]existingSharedRow{
 		"same": {
-			id: 1, messageID: "same", postedAt: postedAt, title: "Title",
+			id: 1, messageID: "same", createdAt: createdAt, title: "Title",
 			formatKind: model.FormatOther, downloadLinks: dlJSON, infoLinks: inJSON,
 			images: []string{}, modifiedAt: &dbOld,
 		},
 		"admin-newer": {
-			id: 2, messageID: "admin-newer", postedAt: postedAt, title: "Admin Edited Title",
+			id: 2, messageID: "admin-newer", createdAt: createdAt, title: "Admin Edited Title",
 			formatKind: model.FormatOther, downloadLinks: dlJSON, infoLinks: inJSON,
 			images: []string{}, modifiedAt: &dbNewer,
 		},
 		"discord-newer": {
-			id: 3, messageID: "discord-newer", postedAt: postedAt, title: "Old Title",
+			id: 3, messageID: "discord-newer", createdAt: createdAt, title: "Old Title",
 			formatKind: model.FormatOther, downloadLinks: dlJSON, infoLinks: inJSON,
 			images: []string{}, modifiedAt: &dbOld,
 		},
 		"backfill-nil": {
-			id: 4, messageID: "backfill-nil", postedAt: postedAt, title: "Unchanged Title",
+			id: 4, messageID: "backfill-nil", createdAt: createdAt, title: "Unchanged Title",
 			formatKind: model.FormatOther, downloadLinks: dlJSON, infoLinks: inJSON,
 			images: []string{}, modifiedAt: nil,
 		},

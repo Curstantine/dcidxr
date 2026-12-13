@@ -9,7 +9,7 @@ import (
 )
 
 func TestDiffChangeLogEntriesModifiedAt(t *testing.T) {
-	postedAt := time.Date(2025, 2, 1, 10, 0, 0, 0, time.UTC)
+	createdAt := time.Date(2025, 2, 1, 10, 0, 0, 0, time.UTC)
 	dbOld := time.Date(2025, 2, 1, 10, 0, 0, 0, time.UTC)
 	dbNewer := time.Date(2025, 3, 1, 10, 0, 0, 0, time.UTC)
 
@@ -19,17 +19,17 @@ func TestDiffChangeLogEntriesModifiedAt(t *testing.T) {
 
 	existing := map[string]existingChangeLogRow{
 		"1:0": {
-			id: 1, messageID: "1", messageIndex: 0, postedAt: postedAt,
+			id: 1, messageID: "1", messageIndex: 0, createdAt: createdAt,
 			action: model.ActionAdded, circleName: &circleName, circleID: nil,
 			releases: []string{}, modifiedAt: &dbNewer,
 		},
 		"2:0": {
-			id: 2, messageID: "2", messageIndex: 0, postedAt: postedAt,
+			id: 2, messageID: "2", messageIndex: 0, createdAt: createdAt,
 			action: model.ActionAdded, circleName: &circleName,
 			releases: []string{}, modifiedAt: &dbOld,
 		},
 		"3:0": {
-			id: 3, messageID: "3", messageIndex: 0, postedAt: postedAt,
+			id: 3, messageID: "3", messageIndex: 0, createdAt: createdAt,
 			action: model.ActionAdded, circleName: &circleName,
 			releases: []string{}, modifiedAt: nil,
 		},
@@ -37,15 +37,15 @@ func TestDiffChangeLogEntriesModifiedAt(t *testing.T) {
 
 	entries := []model.ChangeLogEntryItem{
 		{
-			MessageID: "1", MessageIndex: 0, PostedAt: postedAt.Format(time.RFC3339Nano),
+			MessageID: "1", MessageIndex: 0, CreatedAt: createdAt.Format(time.RFC3339Nano),
 			Action: model.ActionUpdated, CircleName: &circleName, Releases: []string{}, ModifiedAt: &oldMod,
 		},
 		{
-			MessageID: "2", MessageIndex: 0, PostedAt: postedAt.Format(time.RFC3339Nano),
+			MessageID: "2", MessageIndex: 0, CreatedAt: createdAt.Format(time.RFC3339Nano),
 			Action: model.ActionUpdated, CircleName: &circleName, Releases: []string{}, ModifiedAt: &newMod,
 		},
 		{
-			MessageID: "3", MessageIndex: 0, PostedAt: postedAt.Format(time.RFC3339Nano),
+			MessageID: "3", MessageIndex: 0, CreatedAt: createdAt.Format(time.RFC3339Nano),
 			Action: model.ActionAdded, CircleName: &circleName, Releases: []string{}, ModifiedAt: &oldMod,
 		},
 	}

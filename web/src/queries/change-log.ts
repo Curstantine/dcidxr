@@ -12,17 +12,21 @@ import { loggingMiddleware } from "@/integrations/logging";
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
-	parsePostedAt,
+	parseCreatedAt,
 	resolveCircleById,
 	resolveManualMessageId,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
 import {
 	buildFtsConfig,
-	buildPostedAtCursorSql,
-	getPostedAtRankNextPageParam,
+	buildFtsMatchSql,
+	buildSortConfig,
+	cursorInputFields,
+	getSortNextPageParam,
 	normalizeSearch,
-	type PostedAtRankPageParam,
+	resolveEffectiveSort,
+	type SortPageParam,
+	sortOptionSchema,
 } from "./search-helpers";
 import { nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
 
@@ -30,60 +34,98 @@ import { db } from "@/db";
 
 const PAGE_SIZE = 50;
 
-export const fetchChangeLogInput = z.object({
+const changeLogRouteSearchFields = {
 	search: z.optional(z.string().check(z.trim())),
-	cursor: z.optional(z.number()),
-	cursorPostedAt: z.optional(z.string()),
-	cursorRank: z.optional(z.number()),
 	searchType: z._default(z.optional(z.enum(["all", "circle", "release"])), "all"),
 	action: z._default(z.optional(z.enum(["all", ...changeLogActionEnum.enumValues])), "all"),
+	sort: sortOptionSchema,
+};
+
+export const changeLogRouteSearchInput = z.object(changeLogRouteSearchFields);
+
+export const fetchChangeLogInput = z.object({
+	...changeLogRouteSearchFields,
+	...cursorInputFields,
 });
 
 export const fetchChangeLog = createServerFn({ method: "GET" })
 	.validator(fetchChangeLogInput)
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(
-		async ({ data: { search, cursor, cursorPostedAt, cursorRank, searchType, action } }) => {
+		async ({
+			data: {
+				search,
+				cursor,
+				cursorValue,
+				cursorIsNull,
+				cursorRank,
+				searchType,
+				action,
+				sort,
+			},
+		}) => {
 			const { sv, svs } = normalizeSearch(search);
+			const isFts = searchType === "all" && sv !== undefined;
+			const effectiveSort = resolveEffectiveSort(sort, isFts);
 
 			type ChangeLogQueryArgs = NonNullable<
 				Parameters<typeof db.query.changeLog.findMany>["0"]
 			>;
+			type ChangeLogTable = Parameters<
+				Extract<NonNullable<ChangeLogQueryArgs["orderBy"]>, (...args: never[]) => unknown>
+			>[0];
 
 			const clause: ChangeLogQueryArgs = {
-				orderBy: (t) => sql`${t.postedAt} desc, ${t.id} desc`,
 				where: action !== "all" ? { action } : {},
 			};
 
-			if (searchType === "all" && sv !== undefined) {
-				const fts = buildFtsConfig(sv, cursor, cursorRank);
+			if (searchType === "circle" && svs !== undefined) {
+				clause.where = { ...clause.where, circleName: { ilike: svs } };
+			}
+
+			if (effectiveSort === "relevance") {
+				const fts = buildFtsConfig(sv!, cursor, cursorRank);
 				clause.where = { ...clause.where, RAW: fts.rawWhere };
 				clause.extras = fts.extras;
 				clause.orderBy = fts.orderBy;
 			} else {
-				const hasCursor = cursor !== undefined && cursorPostedAt !== undefined;
+				const sortConfig = buildSortConfig<ChangeLogTable>(
+					effectiveSort,
+					(t) => ({
+						id: t.id,
+						name: t.circleName,
+						nameNullable: true,
+						createdAt: t.createdAt,
+						updatedAt: sql`COALESCE(${t.modifiedAt}, ${t.createdAt})`,
+					}),
+					{ cursor, cursorValue, cursorIsNull },
+				);
 
-				if (searchType === "circle" && svs !== undefined) {
-					clause.where = { ...clause.where, circleName: { ilike: svs } };
+				const rawFilters: Array<(t: ChangeLogTable) => ReturnType<typeof sql>> = [];
+				if (searchType === "release" && svs !== undefined) {
+					rawFilters.push(
+						(t) =>
+							sql`EXISTS (SELECT 1 FROM unnest(${t.releases}) AS r WHERE r ILIKE ${svs})`,
+					);
 				}
-
-				if ((searchType === "release" && svs !== undefined) || hasCursor) {
+				if (isFts) {
+					rawFilters.push(buildFtsMatchSql<ChangeLogTable>(sv!));
+				}
+				if (sortConfig.cursorWhere) {
+					rawFilters.push(sortConfig.cursorWhere);
+				}
+				if (rawFilters.length > 0) {
 					clause.where = {
 						...clause.where,
-						RAW: (t) => {
-							const conditions = [];
-							if (searchType === "release" && svs !== undefined) {
-								conditions.push(
-									sql`EXISTS (SELECT 1 FROM unnest(${t.releases}) AS r WHERE r ILIKE ${svs})`,
-								);
-							}
-							if (hasCursor) {
-								conditions.push(buildPostedAtCursorSql(t, cursor, cursorPostedAt));
-							}
-							return sql.join(conditions, sql` AND `);
-						},
+						RAW: (t) =>
+							sql.join(
+								rawFilters.map((fn) => fn(t)),
+								sql` AND `,
+							),
 					};
 				}
+				clause.extras = sortConfig.extras;
+				clause.orderBy = sortConfig.orderBy;
 			}
 
 			const entries = await db.query.changeLog.findMany({
@@ -93,7 +135,7 @@ export const fetchChangeLog = createServerFn({ method: "GET" })
 					messageId: true,
 					messageIndex: true,
 					collectionMessageId: true,
-					postedAt: true,
+					createdAt: true,
 					action: true,
 					circleName: true,
 					circleId: true,
@@ -121,34 +163,45 @@ export const changeLogInfiniteQueryOptions = ({
 	search,
 	searchType,
 	action,
-}: z.input<typeof fetchChangeLogInput>) =>
-	infiniteQueryOptions({
-		queryKey: ["changeLogEntries", search, searchType, action],
-		initialPageParam: undefined as PostedAtRankPageParam,
+	sort,
+}: z.input<typeof changeLogRouteSearchInput>) => {
+	const isFts = (searchType ?? "all") === "all" && Boolean(search?.trim());
+	const effectiveSort = resolveEffectiveSort(sort, isFts);
+
+	return infiniteQueryOptions({
+		queryKey: ["changeLogEntries", search, searchType, action, sort],
+		initialPageParam: undefined as SortPageParam,
 		queryFn: ({ pageParam }) =>
 			fetchChangeLog({
 				data: {
 					search,
 					searchType,
 					action,
+					sort,
 					cursor: pageParam?.cursor,
-					cursorPostedAt: pageParam?.cursorPostedAt,
+					cursorValue: pageParam?.cursorValue,
+					cursorIsNull: pageParam?.cursorIsNull,
 					cursorRank: pageParam?.cursorRank,
 				},
 			}),
 		getNextPageParam: (lastPage) =>
-			getPostedAtRankNextPageParam(
-				lastPage.entries as Array<(typeof lastPage.entries)[number] & { rank?: number }>,
+			getSortNextPageParam(
+				lastPage.entries as Array<
+					(typeof lastPage.entries)[number] & { rank?: number; sortCursor?: string }
+				>,
 				PAGE_SIZE,
+				effectiveSort,
+				(entry) => entry.circleName,
 			),
 	});
+};
 
 const changeLogIdSchema = positiveIdSchema;
 
 const changeLogMutationFields = {
 	action: z.enum(changeLogActionEnum.enumValues),
 	circleId: z.optional(z.nullable(positiveIdSchema)),
-	postedAt: z.optional(z.string().check(z.trim())),
+	createdAt: z.optional(z.string().check(z.trim())),
 	releases: z.array(z.string().check(z.trim())),
 	previousFormat: nullableTrimmedStringSchema,
 	notes: nullableTrimmedStringSchema,
@@ -172,7 +225,7 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 	.validator(createChangeLogInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
-		const postedAt = parsePostedAt(data.postedAt);
+		const createdAt = parseCreatedAt(data.createdAt);
 		const circle = data.circleId != null ? await resolveCircleById(data.circleId) : null;
 		const circleId = circle?.id ?? null;
 		const circleName = circle?.name ?? null;
@@ -196,7 +249,7 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 					messageId,
 					messageIndex: data.messageIndex,
 					collectionMessageId,
-					postedAt,
+					createdAt,
 					action: data.action,
 					circleName,
 					circleId,
@@ -239,7 +292,7 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 			throw new Error("Changelog entry not found.");
 		}
 
-		const postedAt = parsePostedAt(data.postedAt);
+		const createdAt = parseCreatedAt(data.createdAt);
 		const circle = data.circleId != null ? await resolveCircleById(data.circleId) : null;
 		const circleId = circle?.id ?? null;
 		const circleName = circle?.name ?? null;
@@ -272,7 +325,7 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 					messageId,
 					messageIndex: data.messageIndex,
 					collectionMessageId,
-					postedAt,
+					createdAt,
 					action: data.action,
 					circleName,
 					circleId,

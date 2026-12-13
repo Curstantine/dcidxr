@@ -113,7 +113,7 @@ func extractCircleName(releases []string, boldCircleName, firstLine string) *str
 	return nil
 }
 
-func parseChangeLogBlock(block, messageID string, messageIndex int, postedAt string, modifiedAt *string) *model.ChangeLogEntryItem {
+func parseChangeLogBlock(block, messageID string, messageIndex int, createdAt string, modifiedAt *string) *model.ChangeLogEntryItem {
 	var collectionLink string
 	var collectionMessageID *string
 	if m := collectionsChannelLinkRe.FindStringSubmatch(block); len(m) > 1 {
@@ -215,7 +215,7 @@ func parseChangeLogBlock(block, messageID string, messageIndex int, postedAt str
 		MessageID:           messageID,
 		MessageIndex:        messageIndex,
 		CollectionMessageID: collectionMessageID,
-		PostedAt:            postedAt,
+		CreatedAt:           createdAt,
 		Action:              action,
 		CircleName:          circleName,
 		Releases:            releases,
@@ -235,11 +235,11 @@ func CollectEntries(ctx context.Context, messages []model.DiscordMessage) ([]mod
 		}
 
 		messageID := strings.TrimSpace(msg.ID)
-		postedAt := strings.TrimSpace(msg.Timestamp)
+		createdAt := strings.TrimSpace(msg.Timestamp)
 		if messageID == "" {
 			return nil, nil
 		}
-		if _, ok := discord.ParseTimestamp(postedAt); !ok {
+		if _, ok := discord.ParseTimestamp(createdAt); !ok {
 			return nil, nil
 		}
 
@@ -255,7 +255,7 @@ func CollectEntries(ctx context.Context, messages []model.DiscordMessage) ([]mod
 		var out []model.ChangeLogEntryItem
 		msgIdx := 0
 		for _, blk := range blocks {
-			if entry := parseChangeLogBlock(blk, messageID, msgIdx, postedAt, modAt); entry != nil {
+			if entry := parseChangeLogBlock(blk, messageID, msgIdx, createdAt, modAt); entry != nil {
 				out = append(out, *entry)
 				msgIdx++
 			}

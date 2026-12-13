@@ -141,11 +141,6 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 		}
 	};
 
-	const popoverAttrs = {
-		popovertarget: menuId,
-		popovertargetaction: "toggle",
-	} as Record<string, string>;
-
 	return (
 		<header
 			ref={headerRef}
@@ -199,9 +194,10 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 					size="sm"
 					variant="ghost"
 					aria-controls={menuId}
+					popoverTarget={menuId}
+					popoverTargetAction="toggle"
 					onClick={handleMenuToggleClick}
 					className="-ml-1.5 gap-1 px-1.5 text-xs text-muted-foreground [anchor-name:--menu-button] group-[.is-wide]/header:hidden hover:text-foreground"
-					{...popoverAttrs}
 				>
 					<span className="iconify size-3.5 lucide--menu" aria-hidden="true" />
 					<span>Menu</span>

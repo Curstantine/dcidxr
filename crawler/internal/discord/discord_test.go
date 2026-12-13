@@ -217,6 +217,28 @@ func TestEffectiveTimestampAndMax(t *testing.T) {
 	if got := MaxTimestampPtr(nil, nil); got != nil {
 		t.Errorf("MaxTimestampPtr(nil, nil) = %v, want nil", got)
 	}
+
+	if got := CreatedTimestamp(model.DiscordMessage{Timestamp: created, TimestampEdited: &edited}); got == nil || *got != created {
+		t.Errorf("CreatedTimestamp(edited) = %v, want %q", got, created)
+	}
+	if got := CreatedTimestamp(model.DiscordMessage{Timestamp: invalid}); got != nil {
+		t.Errorf("CreatedTimestamp(invalid) = %v, want nil", got)
+	}
+	if got := MinTimestampPtr(&created, &later); got == nil || *got != created {
+		t.Errorf("MinTimestampPtr(created, later) = %v, want %q", got, created)
+	}
+	if got := MinTimestampPtr(&later, &created); got == nil || *got != created {
+		t.Errorf("MinTimestampPtr(later, created) = %v, want %q", got, created)
+	}
+	if got := MinTimestampPtr(nil, &created); got == nil || *got != created {
+		t.Errorf("MinTimestampPtr(nil, created) = %v, want %q", got, created)
+	}
+	if got := MinTimestampPtr(&invalid, &created); got == nil || *got != created {
+		t.Errorf("MinTimestampPtr(invalid, created) = %v, want %q", got, created)
+	}
+	if got := MinTimestampPtr(nil, nil); got != nil {
+		t.Errorf("MinTimestampPtr(nil, nil) = %v, want nil", got)
+	}
 }
 
 func TestMapMessageAndJSONSerialization(t *testing.T) {

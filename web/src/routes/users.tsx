@@ -9,12 +9,14 @@ import { FilterSelect } from "@/components/filter-select";
 import { PageShell } from "@/components/page-shell";
 import { SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
+import { SortSelect } from "@/components/sort-select";
 import { UserCard } from "@/components/users/user-card";
 
 import { usersQueryOptions, usersSearchInput } from "@/queries/users";
 
 import { USER_PROVIDER_ITEMS } from "@/utils/grammar";
 
+import { DEFAULT_SORT } from "@/types/sort";
 import type { UserItem, UserProviderFilter } from "@/types/users";
 
 import { useSearchNavigation } from "@/hooks/use-search-navigation";
@@ -50,8 +52,11 @@ export const Route = createFileRoute("/users")({
 		meta: [{ title: "Users | Doujin Cafe Indexer" }],
 	}),
 	validateSearch: usersSearchInput,
-	loader: async ({ context }) => {
-		return context.queryClient.query(usersQueryOptions()).catch(noop);
+	loaderDeps: ({ search }) => ({
+		sort: search.sort,
+	}),
+	loader: async ({ context, deps }) => {
+		return context.queryClient.query(usersQueryOptions(deps.sort)).catch(noop);
 	},
 	beforeLoad: requireAdmin,
 	component: RouteComponent,
@@ -131,7 +136,8 @@ function RouteComponent() {
 }
 
 function FooterSummary() {
-	const { data } = useSuspenseQuery(usersQueryOptions());
+	const sort = Route.useSearch({ select: (s) => s.sort });
+	const { data } = useSuspenseQuery(usersQueryOptions(sort));
 
 	return (
 		<section className="flex flex-col">
@@ -151,8 +157,8 @@ function FooterSummary() {
 }
 
 function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
-	const { search, provider } = Route.useSearch({
-		select: ({ search, provider }) => ({ search, provider }),
+	const { search, provider, sort } = Route.useSearch({
+		select: ({ search, provider, sort }) => ({ search, provider, sort }),
 	});
 
 	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
@@ -161,26 +167,31 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 		buildPreloadSearch: (searchValue) => ({
 			search: searchValue || undefined,
 			provider,
+			sort,
 		}),
 		buildNavigateSearch: (searchValue) => ({
 			search: searchValue || undefined,
 			provider,
+			sort,
 		}),
 	});
 
 	return (
-		<SearchBar onSubmit={handleSubmit} className="grid-cols-[7rem_1fr_auto] items-center gap-1">
+		<SearchBar
+			onSubmit={handleSubmit}
+			className="grid-cols-[7rem_1fr_auto] items-center gap-1 md:grid-cols-[7rem_1fr_9.5rem_auto]"
+		>
 			<FilterSelect<UserProviderFilter>
 				name="provider"
 				items={USER_PROVIDER_ITEMS}
 				value={provider}
 				ariaLabel="Account provider"
 				placeholder="Provider"
-				triggerClassName="order-1"
 				onValueChange={(value) => {
 					navigateWithSearch(inputRef.current?.value, {
 						search: inputRef.current?.value || undefined,
 						provider: value,
+						sort,
 					});
 				}}
 			/>
@@ -191,15 +202,28 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 				inputRef={inputRef}
 				placeholder="Search by name or email..."
 				defaultValue={search}
-				className="order-last col-span-full sm:order-2 sm:col-span-1"
+				className="col-span-2 md:col-span-1"
 				onChange={(value) => queueSearchPreload.maybeExecute(value)}
+			/>
+
+			<SortSelect
+				value={sort ?? DEFAULT_SORT}
+				showRelevance={false}
+				triggerClassName="col-span-2 md:col-span-1"
+				onValueChange={(value) => {
+					navigateWithSearch(inputRef.current?.value, {
+						search: inputRef.current?.value || undefined,
+						provider,
+						sort: value,
+					});
+				}}
 			/>
 
 			<Button
 				type="button"
 				size="default"
 				onClick={onOpenCreate}
-				className="order-2 justify-self-end sm:order-3"
+				className="justify-self-end"
 			>
 				<span className="iconify size-3.5 lucide--user-plus" aria-hidden="true" />
 				Create user
@@ -219,10 +243,10 @@ function UsersList({
 	onRevokeSessions: (user: UserItem) => void;
 	onDelete: (user: UserItem) => void;
 }) {
-	const { search, provider } = Route.useSearch({
-		select: ({ search, provider }) => ({ search, provider }),
+	const { search, provider, sort } = Route.useSearch({
+		select: ({ search, provider, sort }) => ({ search, provider, sort }),
 	});
-	const { data } = useSuspenseQuery(usersQueryOptions());
+	const { data } = useSuspenseQuery(usersQueryOptions(sort));
 	const normalizedSearch = search?.toLowerCase() ?? "";
 	const filteredUsers = data.users.filter((user) => {
 		const matchesProvider = provider === "all" || user.providers.includes(provider);

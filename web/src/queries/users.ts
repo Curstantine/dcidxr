@@ -2,7 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
 import { APIError } from "better-auth/api";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
 import { isAdminRole } from "@/auth/roles";
@@ -12,7 +12,10 @@ import { session } from "db/schema";
 import { adminAuthMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
+import { DEFAULT_SORT, type SortOption } from "@/types/sort";
 import type { UserItem } from "@/types/users";
+
+import { sortOptionSchema } from "./search-helpers";
 
 import { auth } from "@/auth";
 import { dbNoCache as db } from "@/db";
@@ -62,12 +65,19 @@ async function revokeSessionsForTarget(
 export const usersSearchInput = z.object({
 	search: z.optional(z.string().check(z.trim())),
 	provider: z._default(z.optional(z.enum(["all", "credential", "discord"])), "all"),
+	sort: sortOptionSchema,
+});
+
+export const fetchUsersInput = z.object({
+	sort: sortOptionSchema,
 });
 
 export const fetchUsers = createServerFn({ method: "GET" })
+	.validator(fetchUsersInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
-	.handler(async ({ context }) => {
+	.handler(async ({ context, data: { sort } }) => {
 		const now = new Date();
+		const effectiveSort = sort ?? DEFAULT_SORT;
 
 		const rows = await db.query.user.findMany({
 			columns: {
@@ -87,7 +97,22 @@ export const fetchUsers = createServerFn({ method: "GET" })
 					where: { expiresAt: { gt: now } },
 				},
 			},
-			orderBy: { createdAt: "desc" },
+			orderBy: (t) => {
+				switch (effectiveSort) {
+					case "name_asc":
+						return sql`lower(${t.name}) asc, ${t.id} asc`;
+					case "name_desc":
+						return sql`lower(${t.name}) desc, ${t.id} desc`;
+					case "created_desc":
+						return sql`${t.createdAt} desc, ${t.id} desc`;
+					case "created_asc":
+						return sql`${t.createdAt} asc, ${t.id} asc`;
+					case "updated_desc":
+						return sql`${t.updatedAt} desc, ${t.id} desc`;
+					case "updated_asc":
+						return sql`${t.updatedAt} asc, ${t.id} asc`;
+				}
+			},
 		});
 
 		let emailCount = 0;
@@ -130,10 +155,10 @@ export const fetchUsers = createServerFn({ method: "GET" })
 
 export type FetchUsersShape = Awaited<ReturnType<typeof fetchUsers>>;
 
-export const usersQueryOptions = () =>
+export const usersQueryOptions = (sort?: SortOption) =>
 	queryOptions({
-		queryKey: ["users"],
-		queryFn: () => fetchUsers(),
+		queryKey: ["users", sort ?? DEFAULT_SORT],
+		queryFn: () => fetchUsers({ data: { sort } }),
 	});
 
 export const createEmailUserInput = z.object({

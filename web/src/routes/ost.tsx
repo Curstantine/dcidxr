@@ -15,6 +15,7 @@ export const Route = createFileRoute("/ost")({
 		search: search.search,
 		searchType: search.searchType,
 		format: search.format,
+		sort: search.sort,
 	}),
 	loader: ({ context, deps }) => loadSharingRoute("ost", context, deps),
 	beforeLoad: requireSession,
@@ -23,8 +24,8 @@ export const Route = createFileRoute("/ost")({
 
 function RouteComponent() {
 	const { isAdmin, user } = Route.useRouteContext();
-	const { search, searchType, format } = Route.useSearch({
-		select: ({ search, searchType, format }) => ({ search, searchType, format }),
+	const { search, searchType, format, sort } = Route.useSearch({
+		select: ({ search, searchType, format, sort }) => ({ search, searchType, format, sort }),
 	});
 
 	return (
@@ -35,6 +36,7 @@ function RouteComponent() {
 			search={search}
 			searchType={searchType}
 			format={format}
+			sort={sort}
 		/>
 	);
 }

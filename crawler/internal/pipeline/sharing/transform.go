@@ -513,7 +513,7 @@ func extractImageAttachments(attachments []model.DiscordAttachment) []model.Shar
 
 type parsedMessageCandidate struct {
 	messageID     string
-	postedAt      string
+	createdAt     string
 	modifiedAt    *string
 	authorName    *string
 	title         string
@@ -768,11 +768,11 @@ func parseSingleSharingMessage(msg model.DiscordMessage) *parsedMessageCandidate
 		return nil
 	}
 	messageID := strings.TrimSpace(msg.ID)
-	postedAt := strings.TrimSpace(msg.Timestamp)
+	createdAt := strings.TrimSpace(msg.Timestamp)
 	if messageID == "" {
 		return nil
 	}
-	if _, ok := discord.ParseTimestamp(postedAt); !ok {
+	if _, ok := discord.ParseTimestamp(createdAt); !ok {
 		return nil
 	}
 
@@ -830,7 +830,7 @@ func parseSingleSharingMessage(msg model.DiscordMessage) *parsedMessageCandidate
 
 	return &parsedMessageCandidate{
 		messageID:     messageID,
-		postedAt:      postedAt,
+		createdAt:     createdAt,
 		modifiedAt:    discord.EffectiveTimestamp(msg),
 		authorName:    resolveAuthorName(msg.Author),
 		title:         title,
@@ -884,7 +884,7 @@ func ParseSharingMessages(ctx context.Context, messages []model.DiscordMessage) 
 
 		releases = append(releases, model.SharedReleaseEntry{
 			MessageID:     c.messageID,
-			PostedAt:      c.postedAt,
+			CreatedAt:     c.createdAt,
 			AuthorName:    c.authorName,
 			Title:         title,
 			Event:         event,

@@ -78,6 +78,7 @@ export const collectionCircle = pgTable(
 		status: circleStatusEnum("status").notNull().default("incomplete"),
 		statusText: text("status_text").notNull().default("Missing releases"),
 		messageId: text("message_id"),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		modifiedAt: timestamp("modified_at", { withTimezone: true }),
 		searchVector: tsvector("search_vector")
 			.notNull()
@@ -85,7 +86,12 @@ export const collectionCircle = pgTable(
 	},
 	(table) => [
 		index("collection_circles_name_trgm_idx").using("gin", table.name.op("gin_trgm_ops")),
-		index("collection_circles_lower_name_idx").on(sql`lower(${table.name})`),
+		index("collection_circles_lower_name_id_idx").on(sql`lower(${table.name})`, table.id),
+		index("collection_circles_created_at_id_idx").on(table.createdAt, table.id),
+		index("collection_circles_updated_at_id_idx").on(
+			sql`COALESCE(${table.modifiedAt}, ${table.createdAt})`,
+			table.id,
+		),
 		index("collection_circles_message_id_idx").on(table.messageId),
 		index("collection_circles_search_vector_idx").using("gin", table.searchVector),
 	],
@@ -137,6 +143,7 @@ export const missingDiscography = pgTable(
 		messageId: text("message_id").notNull(),
 		messageIndex: integer("message_index").notNull().default(0),
 		notes: text("notes"),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		modifiedAt: timestamp("modified_at", { withTimezone: true }),
 		searchVector: tsvector("search_vector")
 			.notNull()
@@ -147,6 +154,15 @@ export const missingDiscography = pgTable(
 		index("missing_discographies_circle_name_trgm_idx").using(
 			"gin",
 			table.circleName.op("gin_trgm_ops"),
+		),
+		index("missing_discographies_lower_name_id_idx").on(
+			sql`lower(${table.circleName})`,
+			table.id,
+		),
+		index("missing_discographies_created_at_id_idx").on(table.createdAt, table.id),
+		index("missing_discographies_updated_at_id_idx").on(
+			sql`COALESCE(${table.modifiedAt}, ${table.createdAt})`,
+			table.id,
 		),
 		index("missing_discographies_unlinked_lower_name_idx")
 			.on(sql`lower(btrim(${table.circleName}))`)
@@ -181,7 +197,7 @@ export const sharedRelease = pgTable(
 		id: serial("id").primaryKey(),
 		channel: shareChannelEnum("channel").notNull(),
 		messageId: text("message_id").notNull(),
-		postedAt: timestamp("posted_at", { withTimezone: true }).notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		authorName: text("author_name"),
 		title: text("title").notNull(),
 		event: text("event"),
@@ -211,12 +227,32 @@ export const sharedRelease = pgTable(
 	},
 	(table) => [
 		uniqueIndex("shared_releases_channel_message_idx").on(table.channel, table.messageId),
-		index("shared_releases_channel_posted_at_idx").on(table.channel, table.postedAt, table.id),
-		index("shared_releases_channel_format_posted_at_idx").on(
+		index("shared_releases_channel_created_at_idx").on(
+			table.channel,
+			table.createdAt,
+			table.id,
+		),
+		index("shared_releases_channel_format_created_at_idx").on(
 			table.channel,
 			table.formatKind,
-			table.postedAt.desc(),
+			table.createdAt.desc(),
 			table.id.desc(),
+		),
+		index("shared_releases_channel_lower_title_id_idx").on(
+			table.channel,
+			sql`lower(${table.title})`,
+			table.id,
+		),
+		index("shared_releases_channel_format_lower_title_id_idx").on(
+			table.channel,
+			table.formatKind,
+			sql`lower(${table.title})`,
+			table.id,
+		),
+		index("shared_releases_channel_updated_at_id_idx").on(
+			table.channel,
+			sql`COALESCE(${table.modifiedAt}, ${table.createdAt})`,
+			table.id,
 		),
 		index("shared_releases_title_trgm_idx").using("gin", table.title.op("gin_trgm_ops")),
 		index("shared_releases_artist_trgm_idx").using("gin", table.artist.op("gin_trgm_ops")),
@@ -288,6 +324,17 @@ export const sharedReleaseSubmission = pgTable(
 			table.createdAt.desc(),
 			table.id.desc(),
 		),
+		index("shared_release_submissions_status_lower_title_idx").on(
+			table.status,
+			sql`lower(${table.title})`,
+			table.id,
+		),
+		index("shared_release_submissions_lower_title_id_idx").on(
+			sql`lower(${table.title})`,
+			table.id,
+		),
+		index("shared_release_submissions_created_at_id_idx").on(table.createdAt, table.id),
+		index("shared_release_submissions_updated_at_id_idx").on(table.updatedAt, table.id),
 		index("shared_release_submissions_approved_release_idx").on(table.approvedReleaseId),
 	],
 );
@@ -299,7 +346,7 @@ export const changeLog = pgTable(
 		messageId: text("message_id").notNull(),
 		messageIndex: integer("message_index").notNull().default(0),
 		collectionMessageId: text("collection_message_id"),
-		postedAt: timestamp("posted_at", { withTimezone: true }).notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		action: changeLogActionEnum("action").notNull().default("other"),
 		circleName: text("circle_name"),
 		circleId: integer("circle_id").references(() => collectionCircle.id, {
@@ -318,11 +365,16 @@ export const changeLog = pgTable(
 	},
 	(table) => [
 		uniqueIndex("change_logs_message_idx").on(table.messageId, table.messageIndex),
-		index("change_logs_posted_at_idx").on(table.postedAt, table.id),
-		index("change_logs_action_posted_at_idx").on(
+		index("change_logs_created_at_idx").on(table.createdAt, table.id),
+		index("change_logs_action_created_at_idx").on(
 			table.action,
-			table.postedAt.desc(),
+			table.createdAt.desc(),
 			table.id.desc(),
+		),
+		index("change_logs_lower_name_id_idx").on(sql`lower(${table.circleName})`, table.id),
+		index("change_logs_updated_at_id_idx").on(
+			sql`COALESCE(${table.modifiedAt}, ${table.createdAt})`,
+			table.id,
 		),
 		index("change_logs_circle_name_trgm_idx").using("gin", table.circleName.op("gin_trgm_ops")),
 		index("change_logs_unlinked_lower_name_idx")

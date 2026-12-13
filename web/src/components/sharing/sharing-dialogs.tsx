@@ -152,7 +152,7 @@ function SharedReleaseFormInner({
 			formatKind: (item?.formatKind ?? "lossless") as string,
 			format: item?.format ?? "",
 			authorName: item?.authorName ?? "",
-			postedAt: item ? toDateTimeLocalValue(item.postedAt) : toDateTimeLocalValue(),
+			createdAt: item ? toDateTimeLocalValue(item.createdAt) : toDateTimeLocalValue(),
 			messageId: item ? (isManualMessageId(item.messageId) ? "" : item.messageId) : "",
 			downloadLinks: item
 				? item.downloadLinks.map((l) => ({
@@ -172,7 +172,7 @@ function SharedReleaseFormInner({
 		},
 		onSubmit: async ({ value }) => {
 			setServerError(null);
-			const isoPostedAt = fromDateTimeLocalValue(value.postedAt);
+			const isoCreatedAt = fromDateTimeLocalValue(value.createdAt);
 
 			const normalizedDownloads = normalizeDownloadLinkDrafts(value.downloadLinks);
 			const normalizedInfos = normalizeInfoLinkDrafts(value.infoLinks);
@@ -209,7 +209,7 @@ function SharedReleaseFormInner({
 				formatKind: value.formatKind as ShareFormatKind,
 				genre: value.genre || null,
 				authorName: value.authorName || null,
-				postedAt: isoPostedAt,
+				createdAt: isoCreatedAt,
 				messageId: value.messageId || null,
 				downloadLinks: normalizedDownloads,
 				infoLinks: normalizedInfos,
@@ -345,16 +345,16 @@ function SharedReleaseFormInner({
 					</form.AppField>
 
 					<form.AppField
-						name="postedAt"
+						name="createdAt"
 						validators={{
 							onChange: ({ value }) =>
 								!fromDateTimeLocalValue(value)
-									? "Enter a valid posted date and time"
+									? "Enter a valid date and time"
 									: undefined,
 						}}
 					>
 						{(field) => (
-							<field.TextField label="Posted at" type="datetime-local" required />
+							<field.TextField label="Created at" type="datetime-local" required />
 						)}
 					</form.AppField>
 

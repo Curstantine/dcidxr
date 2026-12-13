@@ -9,13 +9,15 @@ import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
 import { AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
+import { SortSelect } from "@/components/sort-select";
 import { Toggle } from "@/components/toggle";
 
 import { META_KEY_BY_CHANNEL, serverMetaQueryOptions } from "@/queries/meta";
+import { resolveEffectiveSort } from "@/queries/search-helpers";
 import { type FetchSharingShape, sharingInfiniteQueryOptions } from "@/queries/sharing";
 
 import { copyToClipboard } from "@/utils/clipboard";
-import { formatPostedDate } from "@/utils/date";
+import { formatDateDisplay } from "@/utils/date";
 import {
 	getShareChannelHeading,
 	getShareChannelTag,
@@ -26,6 +28,7 @@ import {
 import { renderTextWithLinks } from "@/utils/links";
 
 import type { ShareChannel, ShareFormatFilter, ShareSearchType } from "@/types/sharing";
+import type { SortOption } from "@/types/sort";
 
 import { useCachedImageLoad } from "@/hooks/use-cached-image";
 import { useSearchNavigation } from "@/hooks/use-search-navigation";
@@ -59,6 +62,7 @@ export function loadSharingRoute(
 		search?: string;
 		searchType: ShareSearchType;
 		format: ShareFormatFilter;
+		sort?: SortOption;
 	},
 ) {
 	context.queryClient.query(serverMetaQueryOptions(META_KEY_BY_CHANNEL[channel])).catch(noop);
@@ -69,6 +73,7 @@ export function loadSharingRoute(
 				search: deps.search,
 				searchType: deps.searchType,
 				format: deps.format,
+				sort: deps.sort,
 			}),
 		)
 		.catch(noop);
@@ -130,6 +135,7 @@ type SharingPageProps = {
 	search?: string;
 	searchType: ShareSearchType;
 	format: ShareFormatFilter;
+	sort?: SortOption;
 };
 
 export function SharingPage({
@@ -139,6 +145,7 @@ export function SharingPage({
 	search,
 	searchType,
 	format,
+	sort,
 }: SharingPageProps) {
 	const channelTag = getShareChannelTag(channel);
 	const [showCovers, setShowCovers] = useShowCovers();
@@ -177,6 +184,7 @@ export function SharingPage({
 				search={search}
 				searchType={searchType}
 				format={format}
+				sort={sort}
 				showCovers={showCovers}
 				onShowCoversChange={setShowCovers}
 				onOpenCreate={handleOpenCreate}
@@ -199,6 +207,7 @@ export function SharingPage({
 					search={search}
 					searchType={searchType}
 					format={format}
+					sort={sort}
 					showCovers={showCovers}
 					onEdit={setEditTarget}
 					onDelete={setDeleteTarget}
@@ -265,6 +274,7 @@ function SharingForm({
 	search,
 	searchType,
 	format,
+	sort,
 	showCovers,
 	onShowCoversChange,
 	onOpenCreate,
@@ -274,11 +284,14 @@ function SharingForm({
 	search?: string;
 	searchType: ShareSearchType;
 	format: ShareFormatFilter;
+	sort?: SortOption;
 	showCovers: boolean;
 	onShowCoversChange: (next: boolean) => void;
 	onOpenCreate: () => void;
 }) {
 	const routePath = `/${channel}` as const;
+	const isFts = searchType === "all" && Boolean(search?.trim());
+	const effectiveSort = resolveEffectiveSort(sort, isFts);
 
 	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
 		to: routePath,
@@ -287,19 +300,20 @@ function SharingForm({
 			search: searchValue || undefined,
 			searchType,
 			format,
+			sort,
 		}),
 		buildNavigateSearch: (searchValue) => ({
 			search: searchValue || undefined,
 			searchType,
 			format,
-			cursor: undefined,
+			sort,
 		}),
 	});
 
 	return (
 		<SearchBar
 			onSubmit={handleSubmit}
-			className="grid-cols-[1fr_1fr_1fr_auto] items-center gap-1 xs:grid-cols-[1fr_1fr_1fr_auto] md:grid-cols-[7rem_1fr_7rem_auto_auto]"
+			className="grid-cols-[7rem_1fr_auto] items-center gap-1 sm:grid-cols-[7rem_1fr_auto_auto] md:grid-cols-[7rem_1fr_7rem_9.5rem_auto_auto]"
 		>
 			<FilterSelect<ShareSearchType>
 				name="searchType"
@@ -307,13 +321,12 @@ function SharingForm({
 				value={searchType}
 				ariaLabel="Search type"
 				placeholder="Query"
-				triggerClassName="order-1"
 				onValueChange={(value) => {
 					navigateWithSearch(inputRef.current?.value, {
 						search: inputRef.current?.value || undefined,
 						searchType: value,
 						format,
-						cursor: undefined,
+						sort,
 					});
 				}}
 			/>
@@ -324,7 +337,7 @@ function SharingForm({
 				inputRef={inputRef}
 				placeholder={`Search ${getShareChannelTag(channel)}...`}
 				defaultValue={search}
-				className="order-4 col-span-3 xs:order-last xs:col-span-full md:order-2 md:col-span-1"
+				className="col-span-2 sm:col-span-3 md:col-span-1"
 				onChange={(value) => queueSearchPreload.maybeExecute(value)}
 			/>
 
@@ -334,13 +347,26 @@ function SharingForm({
 				value={format}
 				ariaLabel="Audio format"
 				placeholder="Format"
-				triggerClassName="order-2 md:order-3"
 				onValueChange={(value) => {
 					navigateWithSearch(inputRef.current?.value, {
 						search: inputRef.current?.value || undefined,
 						searchType,
 						format: value,
-						cursor: undefined,
+						sort,
+					});
+				}}
+			/>
+
+			<SortSelect
+				value={effectiveSort}
+				showRelevance={isFts}
+				triggerClassName="col-span-2 sm:col-span-1"
+				onValueChange={(value) => {
+					navigateWithSearch(inputRef.current?.value, {
+						search: inputRef.current?.value || undefined,
+						searchType,
+						format,
+						sort: value,
 					});
 				}}
 			/>
@@ -349,7 +375,7 @@ function SharingForm({
 				variant="outline"
 				title="Show covers"
 				pressed={showCovers}
-				className="order-3 col-span-2 xs:col-span-1 md:order-4"
+				className="col-span-2 sm:col-span-1"
 				onPressedChange={onShowCoversChange}
 			>
 				<span className="iconify lucide--images" aria-hidden="true" />
@@ -365,7 +391,6 @@ function SharingForm({
 						: `Submit release to ${getShareChannelTag(channel)}`
 				}
 				title={isAdmin ? "Add release" : "Submit release for approval"}
-				className="order-last xs:order-4 md:order-last"
 				onClick={onOpenCreate}
 			>
 				<span className="iconify lucide--plus" aria-hidden="true" />
@@ -380,6 +405,7 @@ function SharingResults({
 	search,
 	searchType,
 	format,
+	sort,
 	showCovers,
 	onEdit,
 	onDelete,
@@ -390,13 +416,14 @@ function SharingResults({
 	search?: string;
 	searchType: ShareSearchType;
 	format: ShareFormatFilter;
+	sort?: SortOption;
 	showCovers: boolean;
 	onEdit: (item: FetchSharingShape["releases"][number]) => void;
 	onDelete: (item: FetchSharingShape["releases"][number]) => void;
 	onOpenLightbox: (images: string[], title: string) => void;
 }) {
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
-		sharingInfiniteQueryOptions({ channel, search, searchType, format }),
+		sharingInfiniteQueryOptions({ channel, search, searchType, format, sort }),
 	);
 
 	const releases = data.pages.flatMap((p) => p.releases);
@@ -445,7 +472,7 @@ function SharedReleaseCard({
 	onDelete: (item: FetchSharingShape["releases"][number]) => void;
 	onOpenLightbox: (images: string[], title: string) => void;
 }) {
-	const posted = formatPostedDate(item.postedAt);
+	const created = formatDateDisplay(item.createdAt);
 	const displayTitle = formatDisplayTitle(item);
 	const coverSrc = item.images[0];
 	const hasCover = showCovers && Boolean(coverSrc);
@@ -513,7 +540,7 @@ function SharedReleaseCard({
 			</div>
 
 			<div className="flex flex-wrap items-center gap-1 pb-2 text-xs text-muted-foreground">
-				{posted.label && <time dateTime={posted.iso}>{posted.label}</time>}
+				{created.label && <time dateTime={created.iso}>{created.label}</time>}
 				{item.authorName && (
 					<>
 						<span>•</span>

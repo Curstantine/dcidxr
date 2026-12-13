@@ -81,3 +81,19 @@ func TestNeedsModifiedAtUpdate(t *testing.T) {
 		t.Error("expected different timestamps to need update")
 	}
 }
+
+func TestNeedsCreatedAtUpdate(t *testing.T) {
+	t1 := time.Date(2025, 6, 8, 18, 56, 14, 123456000, time.UTC)
+	t1SubNs := time.Date(2025, 6, 8, 18, 56, 14, 123456789, time.UTC)
+	t2 := time.Date(2025, 6, 8, 18, 56, 15, 0, time.UTC)
+
+	if NeedsCreatedAtUpdate(t1, nil) {
+		t.Error("expected nil src not to need update")
+	}
+	if NeedsCreatedAtUpdate(t1, &t1SubNs) {
+		t.Error("expected equal at microsecond precision not to need update")
+	}
+	if !NeedsCreatedAtUpdate(t1, &t2) {
+		t.Error("expected different timestamps to need update")
+	}
+}

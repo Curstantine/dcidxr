@@ -12,15 +12,17 @@ import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
 import { AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
+import { SortSelect } from "@/components/sort-select";
 
 import {
 	changeLogInfiniteQueryOptions,
-	fetchChangeLogInput,
+	changeLogRouteSearchInput,
 	type FetchChangeLogShape,
 } from "@/queries/change-log";
 import { CHANGELOG_META_KEYS, serverMetaQueryOptions } from "@/queries/meta";
+import { resolveEffectiveSort } from "@/queries/search-helpers";
 
-import { formatPostedDate } from "@/utils/date";
+import { formatDateDisplay } from "@/utils/date";
 import {
 	CHANGE_LOG_ACTION_ITEMS,
 	CHANGE_LOG_SEARCH_TYPE_ITEMS,
@@ -51,11 +53,12 @@ export const Route = createFileRoute("/changelog")({
 	head: () => ({
 		meta: [{ title: "#change-log | Doujin Cafe Indexer" }],
 	}),
-	validateSearch: fetchChangeLogInput,
+	validateSearch: changeLogRouteSearchInput,
 	loaderDeps: ({ search }) => ({
 		search: search.search,
 		searchType: search.searchType,
 		action: search.action,
+		sort: search.sort,
 	}),
 	loader: async ({ context, deps }) => {
 		context.queryClient.query(serverMetaQueryOptions(CHANGELOG_META_KEYS)).catch(noop);
@@ -65,6 +68,7 @@ export const Route = createFileRoute("/changelog")({
 					search: deps.search,
 					searchType: deps.searchType,
 					action: deps.action,
+					sort: deps.sort,
 				}),
 			)
 			.catch(noop);
@@ -140,13 +144,17 @@ function RouteComponent() {
 }
 
 function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
-	const { search, searchType, action } = Route.useSearch({
-		select: ({ search, searchType, action }) => ({
+	const { search, searchType, action, sort } = Route.useSearch({
+		select: ({ search, searchType, action, sort }) => ({
 			search,
 			searchType,
 			action,
+			sort,
 		}),
 	});
+
+	const isFts = searchType === "all" && Boolean(search?.trim());
+	const effectiveSort = resolveEffectiveSort(sort, isFts);
 
 	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
 		to: "/changelog",
@@ -155,12 +163,13 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 			search: searchValue || undefined,
 			searchType,
 			action,
+			sort,
 		}),
 		buildNavigateSearch: (searchValue) => ({
 			search: searchValue || undefined,
 			searchType,
 			action,
-			cursor: undefined,
+			sort,
 		}),
 	});
 
@@ -170,8 +179,8 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 			className={cn(
 				"items-center gap-1",
 				isAdmin
-					? "grid-cols-[1fr_1fr_auto] sm:grid-cols-[7rem_1fr_7rem_auto]"
-					: "grid-cols-2 sm:grid-cols-[7rem_1fr_7rem]",
+					? "grid-cols-[7rem_1fr_auto] md:grid-cols-[7rem_1fr_7rem_9.5rem_auto]"
+					: "grid-cols-[7rem_1fr] md:grid-cols-[7rem_1fr_7rem_9.5rem]",
 			)}
 		>
 			<FilterSelect<ChangeLogSearchType>
@@ -180,13 +189,12 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				value={searchType}
 				ariaLabel="Search type"
 				placeholder="Query"
-				triggerClassName="order-1"
 				onValueChange={(value) => {
 					navigateWithSearch(inputRef.current?.value, {
 						search: inputRef.current?.value || undefined,
 						searchType: value,
 						action,
-						cursor: undefined,
+						sort,
 					});
 				}}
 			/>
@@ -197,7 +205,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				inputRef={inputRef}
 				placeholder="Search changelog..."
 				defaultValue={search}
-				className="order-last col-span-full sm:order-2 sm:col-span-1"
+				className={cn("md:col-span-1", isAdmin ? "col-span-2" : "col-span-1")}
 				onChange={(value) => queueSearchPreload.maybeExecute(value)}
 			/>
 
@@ -207,13 +215,25 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				value={action}
 				ariaLabel="Action filter"
 				placeholder="Action"
-				triggerClassName="order-2 sm:order-3"
 				onValueChange={(value) => {
 					navigateWithSearch(inputRef.current?.value, {
 						search: inputRef.current?.value || undefined,
 						searchType,
 						action: value,
-						cursor: undefined,
+						sort,
+					});
+				}}
+			/>
+
+			<SortSelect
+				value={effectiveSort}
+				showRelevance={isFts}
+				onValueChange={(value) => {
+					navigateWithSearch(inputRef.current?.value, {
+						search: inputRef.current?.value || undefined,
+						searchType,
+						action,
+						sort: value,
 					});
 				}}
 			/>
@@ -224,7 +244,6 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					size="icon"
 					aria-label="Add changelog entry"
 					title="Add changelog entry"
-					className="order-3 sm:order-4"
 					onClick={onOpenCreate}
 				>
 					<span className="iconify lucide--plus" aria-hidden="true" />
@@ -243,16 +262,17 @@ function Results({
 	onEdit: (item: FetchChangeLogShape["entries"][number]) => void;
 	onDelete: (item: FetchChangeLogShape["entries"][number]) => void;
 }) {
-	const { search, searchType, action } = Route.useSearch({
-		select: ({ search, searchType, action }) => ({
+	const { search, searchType, action, sort } = Route.useSearch({
+		select: ({ search, searchType, action, sort }) => ({
 			search,
 			searchType,
 			action,
+			sort,
 		}),
 	});
 
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
-		changeLogInfiniteQueryOptions({ search, searchType, action }),
+		changeLogInfiniteQueryOptions({ search, searchType, action, sort }),
 	);
 
 	const entries = data.pages.flatMap((p) => p.entries);
@@ -303,7 +323,7 @@ function ChangeLogCard({
 	onEdit: () => void;
 	onDelete: () => void;
 }) {
-	const posted = formatPostedDate(item.postedAt);
+	const created = formatDateDisplay(item.createdAt);
 
 	return (
 		<ResultListItem deferred={deferred}>
@@ -329,9 +349,9 @@ function ChangeLogCard({
 						</h2>
 					)}
 
-					{posted.label && (
-						<time dateTime={posted.iso} className="text-xs text-muted-foreground">
-							{posted.label}
+					{created.label && (
+						<time dateTime={created.iso} className="text-xs text-muted-foreground">
+							{created.label}
 						</time>
 					)}
 				</div>

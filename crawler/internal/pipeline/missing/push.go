@@ -28,20 +28,21 @@ const (
 
 var (
 	insertMissingDiscographySQL = fmt.Sprintf(`
-		INSERT INTO missing_discography (circle_name, circle_id, message_id, message_index, notes, modified_at, search_vector)
-		VALUES ($1, $2, $3, $4, $5, $6, %s)
+		INSERT INTO missing_discography (circle_name, circle_id, message_id, message_index, notes, created_at, modified_at, search_vector)
+		VALUES ($1, $2, $3, $4, $5, COALESCE($6, now()), $7, %s)
 		RETURNING id
-	`, db.SearchVectorSQLExpr("$7", "$8", "$9", "$10", "$11", "$12"))
+	`, db.SearchVectorSQLExpr("$8", "$9", "$10", "$11", "$12", "$13"))
 
 	updateMissingDiscographySQL = fmt.Sprintf(`
 		UPDATE missing_discography
 		SET circle_name = $1,
 			circle_id = $2,
 			notes = $3,
-			modified_at = COALESCE($4, modified_at),
+			created_at = COALESCE($4, created_at),
+			modified_at = COALESCE($5, modified_at),
 			search_vector = %s
-		WHERE id = $5
-	`, db.SearchVectorSQLExpr("$6", "$7", "$8", "$9", "$10", "$11"))
+		WHERE id = $6
+	`, db.SearchVectorSQLExpr("$7", "$8", "$9", "$10", "$11", "$12"))
 )
 
 type existingDiscographyRow struct {
@@ -51,6 +52,7 @@ type existingDiscographyRow struct {
 	CircleName   string
 	CircleID     *int32
 	Notes        *string
+	CreatedAt    time.Time
 	ModifiedAt   *time.Time
 }
 
@@ -66,8 +68,10 @@ type preparedEntry struct {
 	resolvedCircle  *int32
 	existingID      *int32
 	releasesChanged bool
+	createdAt       *time.Time
 	modifiedAt      *time.Time
 	modifiedAtOnly  bool
+	createdAtOnly   bool
 	search          db.WeightedSearchFields
 }
 
@@ -102,7 +106,7 @@ func entryReleasesSignature(releases []model.MissingReleaseEntry) string {
 
 func loadExistingDiscographies(ctx context.Context, pool *pgxpool.Pool) ([]existingDiscographyRow, map[string]existingDiscographyRow, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT id, message_id, message_index, circle_name, circle_id, notes, modified_at
+		SELECT id, message_id, message_index, circle_name, circle_id, notes, created_at, modified_at
 		FROM missing_discography
 	`)
 	if err != nil {
@@ -165,6 +169,7 @@ func applyDiscographyPlans(ctx context.Context, pool *pgxpool.Pool, plans []*pre
 					plan.entry.MessageID,
 					plan.entry.MessageIndex,
 					plan.entry.Notes,
+					plan.createdAt,
 					plan.modifiedAt,
 					plan.search.AText,
 					plan.search.ARomaji,
@@ -184,6 +189,7 @@ func applyDiscographyPlans(ctx context.Context, pool *pgxpool.Pool, plans []*pre
 					plan.entry.CircleName,
 					plan.resolvedCircle,
 					plan.entry.Notes,
+					plan.createdAt,
 					plan.modifiedAt,
 					discID,
 					plan.search.AText,
@@ -304,6 +310,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 
 		toSync := make([]model.MissingDiscographyEntry, 0, len(entries))
 		var skippedLinks []db.CircleLinkUpdate
+		var skippedCreatedAt []db.CreatedAtUpdate
 		skippedCount := 0
 		for _, e := range entries {
 			if existing, ok := existingByKey[db.EntryKey(e.MessageID, e.MessageIndex)]; ok && db.ShouldSkipByModifiedAt(existing.ModifiedAt, e.ModifiedAt, cfg.ForceFull) {
@@ -313,11 +320,17 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 						skippedLinks = append(skippedLinks, db.CircleLinkUpdate{ID: existing.ID, CircleID: *cid})
 					}
 				}
+				if srcCreatedAt := db.ParseModifiedAt(e.CreatedAt); db.NeedsCreatedAtUpdate(existing.CreatedAt, srcCreatedAt) {
+					skippedCreatedAt = append(skippedCreatedAt, db.CreatedAtUpdate{ID: existing.ID, CreatedAt: *srcCreatedAt})
+				}
 				continue
 			}
 			toSync = append(toSync, e)
 		}
 		if err := db.BatchLinkCircleIDs(ctx, pool, "missing_discography", "id", skippedLinks, chunkSize); err != nil {
+			return err
+		}
+		if err := db.BatchUpdateCreatedAt(ctx, pool, "missing_discography", "id", skippedCreatedAt, chunkSize); err != nil {
 			return err
 		}
 
@@ -345,6 +358,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 				maybePlans, err := work.Map(ctx, chunk, max(1, runtime.GOMAXPROCS(0)), func(_ context.Context, entry model.MissingDiscographyEntry) (*preparedEntry, error) {
 					resolvedCircle := resolveCircleID(entry)
 					existing, ok := existingByKey[db.EntryKey(entry.MessageID, entry.MessageIndex)]
+					nextCreatedAt := db.ParseModifiedAt(entry.CreatedAt)
 					nextModAt := db.ParseModifiedAt(entry.ModifiedAt)
 
 					relContents := make([]string, len(entry.Releases))
@@ -365,6 +379,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 							entry:           entry,
 							resolvedCircle:  resolvedCircle,
 							releasesChanged: len(entry.Releases) > 0,
+							createdAt:       nextCreatedAt,
 							modifiedAt:      nextModAt,
 							search:          search,
 						}, nil
@@ -376,12 +391,16 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 						!work.PtrEqual(existing.Notes, entry.Notes)
 
 					if !releasesChanged && !metaChanged {
-						if db.NeedsModifiedAtUpdate(existing.ModifiedAt, nextModAt) {
+						needsMod := db.NeedsModifiedAtUpdate(existing.ModifiedAt, nextModAt)
+						needsCreated := db.NeedsCreatedAtUpdate(existing.CreatedAt, nextCreatedAt)
+						if needsMod || needsCreated {
 							return &preparedEntry{
 								entry:          entry,
 								existingID:     new(existing.ID),
+								createdAt:      nextCreatedAt,
 								modifiedAt:     nextModAt,
-								modifiedAtOnly: true,
+								modifiedAtOnly: needsMod,
+								createdAtOnly:  needsCreated,
 							}, nil
 						}
 						return nil, nil
@@ -396,6 +415,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 						resolvedCircle:  resolvedCircle,
 						existingID:      new(existing.ID),
 						releasesChanged: releasesChanged,
+						createdAt:       nextCreatedAt,
 						modifiedAt:      nextModAt,
 						search:          search,
 					}, nil
@@ -405,21 +425,30 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 				}
 
 				var modAtOnly []db.ModifiedAtUpdate
+				var createdAtOnly []db.CreatedAtUpdate
 				var plans []*preparedEntry
 				for _, p := range maybePlans {
 					if p == nil {
 						continue
 					}
-					if p.modifiedAtOnly {
-						modAtOnly = append(modAtOnly, db.ModifiedAtUpdate{ID: *p.existingID, ModifiedAt: *p.modifiedAt})
+					if p.modifiedAtOnly || p.createdAtOnly {
+						if p.modifiedAtOnly && p.modifiedAt != nil {
+							modAtOnly = append(modAtOnly, db.ModifiedAtUpdate{ID: *p.existingID, ModifiedAt: *p.modifiedAt})
+						}
+						if p.createdAtOnly && p.createdAt != nil {
+							createdAtOnly = append(createdAtOnly, db.CreatedAtUpdate{ID: *p.existingID, CreatedAt: *p.createdAt})
+						}
 						continue
 					}
 					plans = append(plans, p)
 				}
+				if err := db.BatchUpdateModifiedAt(ctx, pool, "missing_discography", "id", modAtOnly, chunkSize); err != nil {
+					return chunkStat{}, err
+				}
+				if err := db.BatchUpdateCreatedAt(ctx, pool, "missing_discography", "id", createdAtOnly, chunkSize); err != nil {
+					return chunkStat{}, err
+				}
 				if len(modAtOnly) > 0 {
-					if err := db.BatchUpdateModifiedAt(ctx, pool, "missing_discography", "id", modAtOnly, chunkSize); err != nil {
-						return chunkStat{}, err
-					}
 					modAtUpdated.Add(int64(len(modAtOnly)))
 				}
 				if len(plans) == 0 {

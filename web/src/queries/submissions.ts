@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import * as z from "zod/mini";
 
 import { isAdminRole } from "@/auth/roles";
@@ -18,13 +18,21 @@ import {
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
+import { DEFAULT_SORT, type SortOption } from "@/types/sort";
+
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
-	parsePostedAt,
+	parseCreatedAt,
 	resolveManualMessageId,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
+import {
+	buildSortConfig,
+	getSortNextPageParam,
+	sortOptionSchema,
+	type SortPageParam,
+} from "./search-helpers";
 import { downloadLinkMutationInput, infoLinkMutationInput } from "./sharing";
 import {
 	deleteUnreferencedR2Keys,
@@ -46,40 +54,49 @@ const PAGE_SIZE = 30;
 export const submissionSearchInput = z.object({
 	status: z.optional(z.enum(["all", ...submissionStatusEnum.enumValues])),
 	channel: z._default(z.optional(z.enum(["all", ...shareChannelEnum.enumValues])), "all"),
+	sort: sortOptionSchema,
 });
 
 export const fetchSubmissionsInput = z.object({
 	status: z._default(z.optional(z.enum(["all", ...submissionStatusEnum.enumValues])), "all"),
 	channel: z._default(z.optional(z.enum(["all", ...shareChannelEnum.enumValues])), "all"),
+	sort: sortOptionSchema,
 	cursor: z.optional(z.number()),
-	cursorCreatedAt: z.optional(z.string()),
+	cursorValue: z.optional(z.string()),
 });
 
 export const fetchSubmissions = createServerFn({ method: "GET" })
 	.validator(fetchSubmissionsInput)
 	.middleware([authMiddleware, loggingMiddleware])
-	.handler(async ({ context, data: { status, channel, cursor, cursorCreatedAt } }) => {
+	.handler(async ({ context, data: { status, channel, sort, cursor, cursorValue } }) => {
 		const sessionUser = context.auth.session.user;
 		const isAdmin = isAdminRole(sessionUser.role);
+		const effectiveSort = sort ?? DEFAULT_SORT;
 
 		type SubmissionQueryArgs = NonNullable<
 			Parameters<typeof db.query.sharedReleaseSubmission.findMany>["0"]
 		>;
+		type SubmissionTable = Parameters<
+			Extract<NonNullable<SubmissionQueryArgs["orderBy"]>, (...args: never[]) => unknown>
+		>[0];
+
+		const sortConfig = buildSortConfig<SubmissionTable>(
+			effectiveSort,
+			(t) => ({
+				id: t.id,
+				name: t.title,
+				createdAt: t.createdAt,
+				updatedAt: t.updatedAt,
+			}),
+			{ cursor, cursorValue },
+		);
 
 		const whereClause: NonNullable<SubmissionQueryArgs["where"]> = {
 			...(isAdmin ? {} : { submittedByUserId: sessionUser.id }),
 			...(status !== "all" ? { status } : {}),
 			...(channel !== "all" ? { channel } : {}),
+			...(sortConfig.cursorWhere ? { RAW: sortConfig.cursorWhere } : {}),
 		};
-
-		if (cursor !== undefined && cursorCreatedAt !== undefined) {
-			const cursorDate = new Date(cursorCreatedAt);
-			if (Number.isNaN(cursorDate.getTime())) {
-				setResponseStatus(400);
-				throw new Error("Invalid pagination cursor timestamp.");
-			}
-			whereClause.RAW = (t) => sql`(${t.createdAt}, ${t.id}) < (${cursorDate}, ${cursor})`;
-		}
 
 		const [rows, statusCountRows] = await Promise.all([
 			db.query.sharedReleaseSubmission.findMany({
@@ -124,7 +141,8 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 					},
 				},
 				where: whereClause,
-				orderBy: (t) => sql`${t.createdAt} desc, ${t.id} desc`,
+				extras: sortConfig.extras,
+				orderBy: sortConfig.orderBy,
 			}),
 			db
 				.select({
@@ -174,6 +192,7 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 				approvedReleaseId: row.approvedReleaseId,
 				createdAt: row.createdAt,
 				updatedAt: row.updatedAt,
+				sortCursor: (row as typeof row & { sortCursor?: string }).sortCursor,
 				submittedBy: row.submittedBy
 					? {
 							id: row.submittedBy.id,
@@ -198,38 +217,34 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 export type FetchSubmissionsShape = Awaited<ReturnType<typeof fetchSubmissions>>;
 export type SubmissionItem = FetchSubmissionsShape["submissions"][number];
 
-type SubmissionsPageParam = { cursor?: number; cursorCreatedAt?: string } | undefined;
-
 export const submissionsInfiniteQueryOptions = ({
 	status,
 	channel,
+	sort,
 }: {
 	status: z.infer<typeof fetchSubmissionsInput>["status"];
 	channel: z.infer<typeof fetchSubmissionsInput>["channel"];
-}) =>
-	infiniteQueryOptions({
-		queryKey: ["submissions", "list", status, channel],
-		initialPageParam: undefined as SubmissionsPageParam,
+	sort?: SortOption;
+}) => {
+	const effectiveSort = sort ?? DEFAULT_SORT;
+
+	return infiniteQueryOptions({
+		queryKey: ["submissions", "list", status, channel, sort],
+		initialPageParam: undefined as SortPageParam,
 		queryFn: ({ pageParam }) =>
 			fetchSubmissions({
 				data: {
 					status,
 					channel,
+					sort,
 					cursor: pageParam?.cursor,
-					cursorCreatedAt: pageParam?.cursorCreatedAt,
+					cursorValue: pageParam?.cursorValue,
 				},
 			}),
-		getNextPageParam: (lastPage) => {
-			if (lastPage.submissions.length < PAGE_SIZE) return undefined;
-			const last = lastPage.submissions.at(-1);
-			if (!last) return undefined;
-			const createdAt =
-				last.createdAt instanceof Date
-					? last.createdAt.toISOString()
-					: String(last.createdAt);
-			return { cursor: last.id, cursorCreatedAt: createdAt };
-		},
+		getNextPageParam: (lastPage) =>
+			getSortNextPageParam(lastPage.submissions, PAGE_SIZE, effectiveSort, (s) => s.title),
 	});
+};
 
 export const fetchPendingSubmissionsCount = createServerFn({ method: "GET" })
 	.middleware([adminAuthMiddleware, loggingMiddleware])
@@ -575,7 +590,7 @@ export const approveSharedReleaseSubmissionInput = z.object({
 	formatKind: z.enum(shareFormatKindEnum.enumValues),
 	genre: nullableTrimmedStringSchema,
 	authorName: nullableTrimmedStringSchema,
-	postedAt: z.optional(z.string().check(z.trim())),
+	createdAt: z.optional(z.string().check(z.trim())),
 	downloadLinks: z
 		.array(downloadLinkMutationInput)
 		.check(z.minLength(1, "At least one download link is required")),
@@ -596,7 +611,7 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 		const adminId = context.auth.session.user.id;
 		const images = validateImageKeys(data.channel, data.imageKeys);
 		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
-		const postedAt = parsePostedAt(data.postedAt);
+		const createdAt = parseCreatedAt(data.createdAt);
 		const messageId = resolveManualMessageId();
 
 		const artist = normalizeNullableText(data.artist);
@@ -661,7 +676,7 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 					.values({
 						channel: data.channel,
 						messageId,
-						postedAt,
+						createdAt,
 						authorName: resolvedAuthorName,
 						title: data.title,
 						event,

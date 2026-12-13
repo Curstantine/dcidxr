@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { pgTable, text, timestamp, boolean, index } from "drizzle-orm/pg-core";
 
 export const user = pgTable(
@@ -18,7 +19,11 @@ export const user = pgTable(
 			.$onUpdate(() => /* @__PURE__ */ new Date())
 			.notNull(),
 	},
-	(table) => [index("user_created_at_idx").on(table.createdAt.desc())],
+	(table) => [
+		index("user_created_at_id_idx").on(table.createdAt, table.id),
+		index("user_lower_name_id_idx").on(sql`lower(${table.name})`, table.id),
+		index("user_updated_at_id_idx").on(table.updatedAt, table.id),
+	],
 );
 
 export const session = pgTable(

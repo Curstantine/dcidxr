@@ -41,7 +41,7 @@ func buildUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 	}
 	return fmt.Sprintf(`
 		INSERT INTO shared_release (
-			channel, message_id, posted_at, author_name, title,
+			channel, message_id, created_at, author_name, title,
 			event, artist, album, catalog, format, format_kind, genre,
 			download_links, info_links, images, notes, modified_at, search_vector
 		) VALUES (
@@ -50,7 +50,7 @@ func buildUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 			$13::jsonb, $14::jsonb, $15, $16, $17, %s
 		)
 		ON CONFLICT (channel, message_id) DO UPDATE SET
-			posted_at = EXCLUDED.posted_at,
+			created_at = EXCLUDED.created_at,
 			author_name = EXCLUDED.author_name,
 			title = EXCLUDED.title,
 			event = EXCLUDED.event,
@@ -77,7 +77,7 @@ var (
 type existingSharedRow struct {
 	id            int32
 	messageID     string
-	postedAt      time.Time
+	createdAt     time.Time
 	authorName    *string
 	title         string
 	event         *string
@@ -104,7 +104,7 @@ type changedEntry struct {
 
 func loadExistingSharedRows(ctx context.Context, pool *pgxpool.Pool, channel model.ShareChannel) ([]existingSharedRow, map[string]existingSharedRow, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT id, message_id, posted_at, author_name, title, event, artist, album,
+		SELECT id, message_id, created_at, author_name, title, event, artist, album,
 		       catalog, format, format_kind::text, genre, download_links, info_links, images, notes, modified_at
 		FROM shared_release
 		WHERE channel = $1::share_channel
@@ -117,7 +117,7 @@ func loadExistingSharedRows(ctx context.Context, pool *pgxpool.Pool, channel mod
 		var r existingSharedRow
 		var fk string
 		err := row.Scan(
-			&r.id, &r.messageID, &r.postedAt, &r.authorName, &r.title, &r.event, &r.artist, &r.album,
+			&r.id, &r.messageID, &r.createdAt, &r.authorName, &r.title, &r.event, &r.artist, &r.album,
 			&r.catalog, &r.format, &fk, &r.genre, &r.downloadLinks, &r.infoLinks, &r.images, &r.notes, &r.modifiedAt,
 		)
 		r.formatKind = model.ShareFormatKind(fk)
@@ -185,8 +185,8 @@ func diffSharedEntries(
 			}
 		}
 
-		postedAt, _ := time.Parse(time.RFC3339Nano, entry.PostedAt)
-		if !existing.postedAt.Equal(postedAt) ||
+		createdAt, _ := time.Parse(time.RFC3339Nano, entry.CreatedAt)
+		if !existing.createdAt.Equal(createdAt) ||
 			!work.PtrEqual(existing.authorName, entry.AuthorName) ||
 			existing.title != entry.Title ||
 			!work.PtrEqual(existing.event, entry.Event) ||
@@ -210,13 +210,13 @@ func diffSharedEntries(
 
 func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.ShareChannel, batch []changedEntry, upsertSQL string) error {
 	type preparedRow struct {
-		item     changedEntry
-		postedAt time.Time
-		search   db.WeightedSearchFields
+		item      changedEntry
+		createdAt time.Time
+		search    db.WeightedSearchFields
 	}
 
 	prepared, err := work.Map(ctx, batch, max(1, runtime.GOMAXPROCS(0)), func(_ context.Context, item changedEntry) (preparedRow, error) {
-		postedAt, err := time.Parse(time.RFC3339Nano, item.entry.PostedAt)
+		createdAt, err := time.Parse(time.RFC3339Nano, item.entry.CreatedAt)
 		if err != nil {
 			return preparedRow{}, err
 		}
@@ -234,7 +234,7 @@ func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.Shar
 		if err != nil {
 			return preparedRow{}, err
 		}
-		return preparedRow{item: item, postedAt: postedAt, search: search}, nil
+		return preparedRow{item: item, createdAt: createdAt, search: search}, nil
 	})
 	if err != nil {
 		return err
@@ -245,7 +245,7 @@ func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.Shar
 		pgBatch.Queue(upsertSQL,
 			string(channel),
 			p.item.entry.MessageID,
-			p.postedAt,
+			p.createdAt,
 			p.item.entry.AuthorName,
 			p.item.entry.Title,
 			p.item.entry.Event,

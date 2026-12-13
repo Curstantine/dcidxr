@@ -2,7 +2,7 @@ import { takeIf } from "@jabascript/core";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
 import { missingDiscography, missingFormatEnum, missingRelease } from "db/schema";
@@ -21,9 +21,14 @@ import {
 } from "./mutation-helpers";
 import {
 	buildFtsConfig,
-	getIdRankNextPageParam,
-	type IdRankPageParam,
+	buildFtsMatchSql,
+	buildSortConfig,
+	cursorInputFields,
+	getSortNextPageParam,
 	normalizeSearch,
+	resolveEffectiveSort,
+	type SortPageParam,
+	sortOptionSchema,
 } from "./search-helpers";
 import { nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
 
@@ -31,14 +36,20 @@ import { db } from "@/db";
 
 const PAGE_SIZE = 100;
 
-export const fetchMissingInput = z.object({
+const missingRouteSearchFields = {
 	search: z.optional(z.string().check(z.trim())),
-	cursor: z.optional(z.number()),
-	cursorRank: z.optional(z.number()),
 	searchType: z._default(z.optional(z.enum(["all", "circle", "release"])), "all"),
 	format: z._default(z.optional(z.enum(["all", ...missingFormatEnum.enumValues])), "all"),
 	messageId: z.optional(z.string().check(z.trim())),
 	circleId: z.optional(z.coerce.number().check(z.int(), z.positive())),
+	sort: sortOptionSchema,
+};
+
+export const missingRouteSearchInput = z.object(missingRouteSearchFields);
+
+export const fetchMissingInput = z.object({
+	...missingRouteSearchFields,
+	...cursorInputFields,
 });
 
 export const fetchMissing = createServerFn({ method: "GET" })
@@ -46,21 +57,33 @@ export const fetchMissing = createServerFn({ method: "GET" })
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(
 		async ({
-			data: { search, cursor, cursorRank, searchType, format, messageId, circleId },
+			data: {
+				search,
+				cursor,
+				cursorValue,
+				cursorRank,
+				searchType,
+				format,
+				messageId,
+				circleId,
+				sort,
+			},
 		}) => {
 			const { sv, svs } = normalizeSearch(search);
 			const msgId = takeIf(messageId, (x) => x !== undefined && x !== "") ?? undefined;
 
 			const isFts = searchType === "all" && sv !== undefined;
+			const effectiveSort = resolveEffectiveSort(sort, isFts);
 
 			type MissingQueryArgs = NonNullable<
 				Parameters<typeof db.query.missingDiscography.findMany>["0"]
 			>;
+			type MissingTable = Parameters<
+				Extract<NonNullable<MissingQueryArgs["orderBy"]>, (...args: never[]) => unknown>
+			>[0];
 
 			const clause: MissingQueryArgs = {
-				orderBy: { id: "asc" },
 				where: {
-					...(cursor !== undefined && !isFts ? { id: { gt: cursor } } : {}),
 					...(msgId !== undefined ? { messageId: msgId } : {}),
 					...(circleId !== undefined ? { circleId } : {}),
 				},
@@ -84,23 +107,46 @@ export const fetchMissing = createServerFn({ method: "GET" })
 				clause.where = { ...clause.where, releases: releaseFilter };
 			}
 
-			switch (searchType) {
-				case "circle":
-					if (svs !== undefined) {
-						clause.where = { ...clause.where, circleName: { ilike: svs } };
-					}
-					break;
-				case "release":
-					break;
-				case "all": {
-					if (sv !== undefined) {
-						const fts = buildFtsConfig(sv, cursor, cursorRank);
-						clause.where = { ...clause.where, RAW: fts.rawWhere };
-						clause.extras = fts.extras;
-						clause.orderBy = fts.orderBy;
-					}
-					break;
+			if (searchType === "circle" && svs !== undefined) {
+				clause.where = { ...clause.where, circleName: { ilike: svs } };
+			}
+
+			if (effectiveSort === "relevance") {
+				const fts = buildFtsConfig(sv!, cursor, cursorRank);
+				clause.where = { ...clause.where, RAW: fts.rawWhere };
+				clause.extras = fts.extras;
+				clause.orderBy = fts.orderBy;
+			} else {
+				const sortConfig = buildSortConfig<MissingTable>(
+					effectiveSort,
+					(t) => ({
+						id: t.id,
+						name: t.circleName,
+						createdAt: t.createdAt,
+						updatedAt: sql`COALESCE(${t.modifiedAt}, ${t.createdAt})`,
+					}),
+					{ cursor, cursorValue },
+				);
+
+				const rawFilters: Array<(t: MissingTable) => ReturnType<typeof sql>> = [];
+				if (isFts) {
+					rawFilters.push(buildFtsMatchSql<MissingTable>(sv!));
 				}
+				if (sortConfig.cursorWhere) {
+					rawFilters.push(sortConfig.cursorWhere);
+				}
+				if (rawFilters.length > 0) {
+					clause.where = {
+						...clause.where,
+						RAW: (t) =>
+							sql.join(
+								rawFilters.map((fn) => fn(t)),
+								sql` AND `,
+							),
+					};
+				}
+				clause.extras = sortConfig.extras;
+				clause.orderBy = sortConfig.orderBy;
 			}
 
 			const discographies = await db.query.missingDiscography.findMany({
@@ -145,10 +191,14 @@ export const missingInfiniteQueryOptions = ({
 	format,
 	messageId,
 	circleId,
-}: z.input<typeof fetchMissingInput>) =>
-	infiniteQueryOptions({
-		queryKey: ["missingDiscographies", search, searchType, format, messageId, circleId],
-		initialPageParam: undefined as IdRankPageParam,
+	sort,
+}: z.input<typeof missingRouteSearchInput>) => {
+	const isFts = (searchType ?? "all") === "all" && Boolean(search?.trim());
+	const effectiveSort = resolveEffectiveSort(sort, isFts);
+
+	return infiniteQueryOptions({
+		queryKey: ["missingDiscographies", search, searchType, format, messageId, circleId, sort],
+		initialPageParam: undefined as SortPageParam,
 		queryFn: ({ pageParam }) =>
 			fetchMissing({
 				data: {
@@ -157,18 +207,24 @@ export const missingInfiniteQueryOptions = ({
 					format,
 					messageId,
 					circleId,
+					sort,
 					cursor: pageParam?.cursor,
+					cursorValue: pageParam?.cursorValue,
+					cursorIsNull: pageParam?.cursorIsNull,
 					cursorRank: pageParam?.cursorRank,
 				},
 			}),
 		getNextPageParam: (lastPage) =>
-			getIdRankNextPageParam(
+			getSortNextPageParam(
 				lastPage.discographies as Array<
-					(typeof lastPage.discographies)[number] & { rank?: number }
+					(typeof lastPage.discographies)[number] & { rank?: number; sortCursor?: string }
 				>,
 				PAGE_SIZE,
+				effectiveSort,
+				(item) => item.circleName,
 			),
 	});
+};
 
 const missingIdSchema = positiveIdSchema;
 
@@ -264,6 +320,8 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 			c: notes ?? "",
 		});
 
+		const now = new Date();
+
 		try {
 			return await db.transaction(async (tx) => {
 				const [inserted] = await tx
@@ -274,7 +332,8 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 						messageId,
 						messageIndex: data.messageIndex,
 						notes,
-						modifiedAt: new Date(),
+						createdAt: now,
+						modifiedAt: now,
 						searchVector,
 					})
 					.returning({

@@ -9,7 +9,7 @@ export function formatMediumDate(value: Date | string): string {
 	return DATE_FORMATTER.format(date);
 }
 
-export function formatPostedDate(value: Date | string): { iso: string; label: string } {
+export function formatDateDisplay(value: Date | string): { iso: string; label: string } {
 	const date = value instanceof Date ? value : new Date(value);
 	if (Number.isNaN(date.getTime())) {
 		return { iso: "", label: "" };

@@ -11,15 +11,17 @@ import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
 import { ActiveFilterBanner, AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
+import { SortSelect } from "@/components/sort-select";
 import { StatusIndicator } from "@/components/status-indicator";
 import { Toggle } from "@/components/toggle";
 
 import {
 	circlesInfiniteQueryOptions,
+	circlesRouteSearchInput,
 	type FetchCirclesShape,
-	fetchCirclesInput,
 } from "@/queries/circle";
 import { COLLECTIONS_META_KEYS, serverMetaQueryOptions } from "@/queries/meta";
+import { resolveEffectiveSort } from "@/queries/search-helpers";
 
 import { copyToClipboard } from "@/utils/clipboard";
 import { SEARCH_TYPE_ITEMS } from "@/utils/grammar";
@@ -40,7 +42,7 @@ const DeleteCircleDialog = lazy(() =>
 );
 
 export const Route = createFileRoute("/")({
-	validateSearch: fetchCirclesInput,
+	validateSearch: circlesRouteSearchInput,
 	head: () => ({
 		meta: [{ title: "#collections | Doujin Cafe Indexer" }],
 	}),
@@ -49,6 +51,7 @@ export const Route = createFileRoute("/")({
 		searchType: search.searchType,
 		includeTracks: search.includeTracks,
 		circleId: search.circleId,
+		sort: search.sort,
 	}),
 	loader: async ({ context, deps }) => {
 		context.queryClient.query(serverMetaQueryOptions(COLLECTIONS_META_KEYS)).catch(noop);
@@ -59,6 +62,7 @@ export const Route = createFileRoute("/")({
 					searchType: deps.searchType,
 					includeTracks: deps.includeTracks,
 					circleId: deps.circleId,
+					sort: deps.sort,
 				}),
 			)
 			.catch(noop);
@@ -130,14 +134,18 @@ function RouteComponent() {
 }
 
 function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
-	const { search, searchType, includeTracks, circleId } = Route.useSearch({
-		select: ({ search, searchType, includeTracks, circleId }) => ({
+	const { search, searchType, includeTracks, circleId, sort } = Route.useSearch({
+		select: ({ search, searchType, includeTracks, circleId, sort }) => ({
 			search,
 			searchType,
 			includeTracks,
 			circleId,
+			sort,
 		}),
 	});
+
+	const isFts = searchType === "all" && Boolean(search?.trim());
+	const effectiveSort = resolveEffectiveSort(sort, isFts);
 
 	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
 		to: "/",
@@ -146,12 +154,15 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 			search: searchValue || undefined,
 			searchType,
 			includeTracks,
+			circleId,
+			sort,
 		}),
 		buildNavigateSearch: (searchValue) => ({
 			search: searchValue || undefined,
 			searchType,
 			includeTracks,
-			cursor: undefined,
+			circleId,
+			sort,
 		}),
 	});
 
@@ -162,8 +173,8 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				className={cn(
 					"items-center gap-1",
 					isAdmin
-						? "grid-cols-[1fr_auto_auto] sm:grid-cols-[7rem_1fr_auto_auto]"
-						: "grid-cols-[1fr_auto] sm:grid-cols-[7rem_1fr_auto]",
+						? "grid-cols-[7rem_1fr_auto_auto] md:grid-cols-[7rem_1fr_9.5rem_auto_auto]"
+						: "grid-cols-[7rem_1fr_auto] md:grid-cols-[7rem_1fr_9.5rem_auto]",
 				)}
 			>
 				<FilterSelect<SearchType>
@@ -172,13 +183,13 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					value={searchType}
 					ariaLabel="Search type"
 					placeholder="Query"
-					triggerClassName="order-1"
 					onValueChange={(value) => {
 						navigateWithSearch(inputRef.current?.value, {
 							search: inputRef.current?.value || undefined,
 							searchType: value,
 							includeTracks,
-							cursor: undefined,
+							circleId,
+							sort,
 						});
 					}}
 				/>
@@ -189,21 +200,36 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					inputRef={inputRef}
 					placeholder="Search..."
 					defaultValue={search}
-					className="order-last col-span-full sm:order-2 sm:col-span-1"
+					className={cn("md:col-span-1", isAdmin ? "col-span-3" : "col-span-2")}
 					onChange={(value) => queueSearchPreload.maybeExecute(value)}
+				/>
+
+				<SortSelect
+					value={effectiveSort}
+					showRelevance={isFts}
+					triggerClassName="col-span-2 md:col-span-1"
+					onValueChange={(value) => {
+						navigateWithSearch(inputRef.current?.value, {
+							search: inputRef.current?.value || undefined,
+							searchType,
+							includeTracks,
+							circleId,
+							sort: value,
+						});
+					}}
 				/>
 
 				<Toggle
 					variant="outline"
 					title="Include tracks"
 					pressed={includeTracks}
-					className="order-2 sm:order-3"
 					onPressedChange={(p) => {
 						navigateWithSearch(inputRef.current?.value, {
 							search: inputRef.current?.value || undefined,
 							searchType,
 							includeTracks: p,
-							cursor: undefined,
+							circleId,
+							sort,
 						});
 					}}
 				>
@@ -217,7 +243,6 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 						size="icon"
 						aria-label="Add circle"
 						title="Add circle"
-						className="order-3 sm:order-4"
 						onClick={onOpenCreate}
 					>
 						<span className="iconify lucide--plus" aria-hidden="true" />
@@ -234,7 +259,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 						searchType,
 						includeTracks,
 						circleId: undefined,
-						cursor: undefined,
+						sort,
 					}}
 					clearLabel="Clear filter"
 				/>
@@ -252,16 +277,17 @@ function Results({
 	onEdit: (id: number) => void;
 	onDelete: (circle: { id: number; name: string }) => void;
 }) {
-	const { search, searchType, includeTracks, circleId } = Route.useSearch({
-		select: ({ search, searchType, includeTracks, circleId }) => ({
+	const { search, searchType, includeTracks, circleId, sort } = Route.useSearch({
+		select: ({ search, searchType, includeTracks, circleId, sort }) => ({
 			search,
 			searchType,
 			includeTracks,
 			circleId,
+			sort,
 		}),
 	});
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
-		circlesInfiniteQueryOptions({ search, searchType, includeTracks, circleId }),
+		circlesInfiniteQueryOptions({ search, searchType, includeTracks, circleId, sort }),
 	);
 
 	const circles = data.pages.flatMap((p) => p.circles);

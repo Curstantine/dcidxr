@@ -106,7 +106,7 @@ function ChangeLogFormInner({
 	const form = useAppForm({
 		defaultValues: {
 			action: (entry?.action ?? "added") as string,
-			postedAt: entry ? toDateTimeLocalValue(entry.postedAt) : toDateTimeLocalValue(),
+			createdAt: entry ? toDateTimeLocalValue(entry.createdAt) : toDateTimeLocalValue(),
 			circle: (entry?.circle
 				? { id: entry.circle.id, name: entry.circle.name }
 				: null) as CircleOption | null,
@@ -119,12 +119,12 @@ function ChangeLogFormInner({
 		},
 		onSubmit: async ({ value }) => {
 			setServerError(null);
-			const isoPostedAt = fromDateTimeLocalValue(value.postedAt);
+			const isoCreatedAt = fromDateTimeLocalValue(value.createdAt);
 			const parsedIdx = Number.parseInt(value.messageIndex.trim() || "0", 10);
 
 			const payload = {
 				action: value.action as ChangeLogAction,
-				postedAt: isoPostedAt,
+				createdAt: isoCreatedAt,
 				circleId: value.circle?.id ?? null,
 				releases: splitLines(value.releasesText),
 				previousFormat: value.previousFormat || null,
@@ -192,16 +192,16 @@ function ChangeLogFormInner({
 					</form.AppField>
 
 					<form.AppField
-						name="postedAt"
+						name="createdAt"
 						validators={{
 							onChange: ({ value }) =>
 								!fromDateTimeLocalValue(value)
-									? "Enter a valid posted date and time"
+									? "Enter a valid date and time"
 									: undefined,
 						}}
 					>
 						{(field) => (
-							<field.TextField label="Posted at" type="datetime-local" required />
+							<field.TextField label="Created at" type="datetime-local" required />
 						)}
 					</form.AppField>
 				</div>

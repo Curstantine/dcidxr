@@ -44,6 +44,7 @@ type mutableGroup struct {
 	missingMessageID *string
 	status           *string
 	statusMeta       *string
+	createdAt        *string
 	modifiedAt       *string
 }
 
@@ -53,6 +54,7 @@ type blockUpdate struct {
 	missingMessageID *string
 	status           *string
 	statusMeta       *string
+	createdAt        *string
 	modifiedAt       *string
 	links            []string
 }
@@ -241,6 +243,7 @@ func CollectGroups(ctx context.Context, messages []model.DiscordMessage) ([]mode
 		if s := strings.TrimSpace(msg.ID); s != "" {
 			msgID = new(s)
 		}
+		msgCreatedAt := discord.CreatedTimestamp(msg)
 		msgModAt := discord.EffectiveTimestamp(msg)
 
 		blocks := splitMessageIntoBlocks(msg.Content)
@@ -261,6 +264,7 @@ func CollectGroups(ctx context.Context, messages []model.DiscordMessage) ([]mode
 			upd := blockUpdate{
 				circle:     circle,
 				messageID:  msgID,
+				createdAt:  msgCreatedAt,
 				modifiedAt: msgModAt,
 				links:      extractBlockLinks(blockLines),
 			}
@@ -308,6 +312,7 @@ func CollectGroups(ctx context.Context, messages []model.DiscordMessage) ([]mode
 			if g.missingMessageID == nil && upd.missingMessageID != nil {
 				g.missingMessageID = upd.missingMessageID
 			}
+			g.createdAt = discord.MinTimestampPtr(g.createdAt, upd.createdAt)
 			g.modifiedAt = discord.MaxTimestampPtr(g.modifiedAt, upd.modifiedAt)
 			for _, l := range upd.links {
 				if _, seen := g.linkSet[l]; !seen {
@@ -332,6 +337,7 @@ func CollectGroups(ctx context.Context, messages []model.DiscordMessage) ([]mode
 			MissingMessageID: g.missingMessageID,
 			Status:           g.status,
 			StatusMeta:       g.statusMeta,
+			CreatedAt:        g.createdAt,
 			ModifiedAt:       g.modifiedAt,
 		})
 	}

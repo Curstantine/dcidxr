@@ -12,16 +12,20 @@ import { loggingMiddleware } from "@/integrations/logging";
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
-	parsePostedAt,
+	parseCreatedAt,
 	resolveManualMessageId,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
 import {
 	buildFtsConfig,
-	buildPostedAtCursorSql,
-	getPostedAtRankNextPageParam,
+	buildFtsMatchSql,
+	buildSortConfig,
+	cursorInputFields,
+	getSortNextPageParam,
 	normalizeSearch,
-	type PostedAtRankPageParam,
+	resolveEffectiveSort,
+	type SortPageParam,
+	sortOptionSchema,
 } from "./search-helpers";
 import {
 	deleteUnreferencedR2Keys,
@@ -42,20 +46,19 @@ import { db } from "@/db";
 
 const PAGE_SIZE = 50;
 
-const sharingSearchFields = {
+const sharingRouteSearchFields = {
 	search: z.optional(z.string().check(z.trim())),
-	cursor: z.optional(z.number()),
-	cursorPostedAt: z.optional(z.string()),
-	cursorRank: z.optional(z.number()),
 	searchType: z._default(z.optional(z.enum(["all", "artist", "title", "event"])), "all"),
 	format: z._default(z.optional(z.enum(["all", ...shareFormatKindEnum.enumValues])), "all"),
+	sort: sortOptionSchema,
 };
 
-export const sharingRouteSearchInput = z.object(sharingSearchFields);
+export const sharingRouteSearchInput = z.object(sharingRouteSearchFields);
 
 export const fetchSharingInput = z.object({
 	channel: z.enum(shareChannelEnum.enumValues),
-	...sharingSearchFields,
+	...sharingRouteSearchFields,
+	...cursorInputFields,
 });
 
 export const fetchSharing = createServerFn({ method: "GET" })
@@ -63,44 +66,72 @@ export const fetchSharing = createServerFn({ method: "GET" })
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(
 		async ({
-			data: { channel, search, cursor, cursorPostedAt, cursorRank, searchType, format },
+			data: { channel, search, cursor, cursorValue, cursorRank, searchType, format, sort },
 		}) => {
 			const { sv, svs } = normalizeSearch(search);
+			const isFts = searchType === "all" && sv !== undefined;
+			const effectiveSort = resolveEffectiveSort(sort, isFts);
 
 			type SharingQueryArgs = NonNullable<
 				Parameters<typeof db.query.sharedRelease.findMany>["0"]
 			>;
+			type SharingTable = Parameters<
+				Extract<NonNullable<SharingQueryArgs["orderBy"]>, (...args: never[]) => unknown>
+			>[0];
 
 			const clause: SharingQueryArgs = {
-				orderBy: (t) => sql`${t.postedAt} desc, ${t.id} desc`,
 				where: {
 					channel,
 					...(format !== "all" ? { formatKind: format } : {}),
 				},
 			};
 
-			if (searchType === "all" && sv !== undefined) {
-				const fts = buildFtsConfig(sv, cursor, cursorRank);
+			if (svs !== undefined) {
+				if (searchType === "artist") {
+					clause.where = { ...clause.where, artist: { ilike: svs } };
+				} else if (searchType === "title") {
+					clause.where = { ...clause.where, title: { ilike: svs } };
+				} else if (searchType === "event") {
+					clause.where = { ...clause.where, event: { ilike: svs } };
+				}
+			}
+
+			if (effectiveSort === "relevance") {
+				const fts = buildFtsConfig(sv!, cursor, cursorRank);
 				clause.where = { ...clause.where, RAW: fts.rawWhere };
 				clause.extras = fts.extras;
 				clause.orderBy = fts.orderBy;
 			} else {
-				if (cursor !== undefined && cursorPostedAt !== undefined) {
+				const sortConfig = buildSortConfig<SharingTable>(
+					effectiveSort,
+					(t) => ({
+						id: t.id,
+						name: t.title,
+						createdAt: t.createdAt,
+						updatedAt: sql`COALESCE(${t.modifiedAt}, ${t.createdAt})`,
+					}),
+					{ cursor, cursorValue },
+				);
+
+				const rawFilters: Array<(t: SharingTable) => ReturnType<typeof sql>> = [];
+				if (isFts) {
+					rawFilters.push(buildFtsMatchSql<SharingTable>(sv!));
+				}
+				if (sortConfig.cursorWhere) {
+					rawFilters.push(sortConfig.cursorWhere);
+				}
+				if (rawFilters.length > 0) {
 					clause.where = {
 						...clause.where,
-						RAW: (t) => buildPostedAtCursorSql(t, cursor, cursorPostedAt),
+						RAW: (t) =>
+							sql.join(
+								rawFilters.map((fn) => fn(t)),
+								sql` AND `,
+							),
 					};
 				}
-
-				if (svs !== undefined) {
-					if (searchType === "artist") {
-						clause.where = { ...clause.where, artist: { ilike: svs } };
-					} else if (searchType === "title") {
-						clause.where = { ...clause.where, title: { ilike: svs } };
-					} else if (searchType === "event") {
-						clause.where = { ...clause.where, event: { ilike: svs } };
-					}
-				}
+				clause.extras = sortConfig.extras;
+				clause.orderBy = sortConfig.orderBy;
 			}
 
 			const releases = await db.query.sharedRelease.findMany({
@@ -109,7 +140,7 @@ export const fetchSharing = createServerFn({ method: "GET" })
 					id: true,
 					channel: true,
 					messageId: true,
-					postedAt: true,
+					createdAt: true,
 					authorName: true,
 					title: true,
 					event: true,
@@ -146,10 +177,16 @@ export const sharingInfiniteQueryOptions = ({
 	search,
 	searchType,
 	format,
-}: z.input<typeof fetchSharingInput>) =>
-	infiniteQueryOptions({
-		queryKey: ["sharedReleases", channel, search, searchType, format],
-		initialPageParam: undefined as PostedAtRankPageParam,
+	sort,
+}: {
+	channel: z.input<typeof fetchSharingInput>["channel"];
+} & z.input<typeof sharingRouteSearchInput>) => {
+	const isFts = (searchType ?? "all") === "all" && Boolean(search?.trim());
+	const effectiveSort = resolveEffectiveSort(sort, isFts);
+
+	return infiniteQueryOptions({
+		queryKey: ["sharedReleases", channel, search, searchType, format, sort],
+		initialPageParam: undefined as SortPageParam,
 		queryFn: ({ pageParam }) =>
 			fetchSharing({
 				data: {
@@ -157,17 +194,24 @@ export const sharingInfiniteQueryOptions = ({
 					search,
 					searchType,
 					format,
+					sort,
 					cursor: pageParam?.cursor,
-					cursorPostedAt: pageParam?.cursorPostedAt,
+					cursorValue: pageParam?.cursorValue,
+					cursorIsNull: pageParam?.cursorIsNull,
 					cursorRank: pageParam?.cursorRank,
 				},
 			}),
 		getNextPageParam: (lastPage) =>
-			getPostedAtRankNextPageParam(
-				lastPage.releases as Array<(typeof lastPage.releases)[number] & { rank?: number }>,
+			getSortNextPageParam(
+				lastPage.releases as Array<
+					(typeof lastPage.releases)[number] & { rank?: number; sortCursor?: string }
+				>,
 				PAGE_SIZE,
+				effectiveSort,
+				(release) => release.title,
 			),
 	});
+};
 
 export const uploadSharingImages = createServerFn({ method: "POST" })
 	.validator((data: unknown) => {
@@ -234,7 +278,7 @@ const sharingMutationFields = {
 	formatKind: z.enum(shareFormatKindEnum.enumValues),
 	genre: nullableTrimmedStringSchema,
 	authorName: nullableTrimmedStringSchema,
-	postedAt: z.optional(z.string().check(z.trim())),
+	createdAt: z.optional(z.string().check(z.trim())),
 	messageId: nullableTrimmedStringSchema,
 	downloadLinks: z.array(downloadLinkMutationInput),
 	infoLinks: z.array(infoLinkMutationInput),
@@ -258,7 +302,7 @@ function prepareSharingPayload(
 	data: z.infer<typeof createSharedReleaseInput>,
 	existingMessageId?: string | null,
 ) {
-	const postedAt = parsePostedAt(data.postedAt);
+	const createdAt = parseCreatedAt(data.createdAt);
 	const messageId = resolveManualMessageId(data.messageId, existingMessageId);
 	const images = validateImageKeys(data.channel, data.imageKeys);
 	const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
@@ -275,7 +319,7 @@ function prepareSharingPayload(
 	const metaText = [artist, album, event, catalog, genre].filter(Boolean).join(" ");
 
 	return {
-		postedAt,
+		createdAt,
 		messageId,
 		images,
 		downloadLinks,
@@ -309,7 +353,7 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 				.values({
 					channel: data.channel,
 					messageId: prepared.messageId,
-					postedAt: prepared.postedAt,
+					createdAt: prepared.createdAt,
 					authorName: prepared.authorName,
 					title: data.title,
 					event: prepared.event,
@@ -386,7 +430,7 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 				.update(sharedRelease)
 				.set({
 					messageId: prepared.messageId,
-					postedAt: prepared.postedAt,
+					createdAt: prepared.createdAt,
 					authorName: prepared.authorName,
 					title: data.title,
 					event: prepared.event,

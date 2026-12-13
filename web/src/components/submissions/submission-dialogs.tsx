@@ -782,7 +782,7 @@ export function QuickApproveSubmissionDialog({
 					authorName: target.isAnonymous
 						? "Anonymous"
 						: (target.submittedBy?.name ?? null),
-					postedAt: new Date().toISOString(),
+					createdAt: new Date().toISOString(),
 					downloadLinks: target.downloadLinks.map((l) => ({
 						label: l.label,
 						url: l.url,

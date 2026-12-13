@@ -12,6 +12,7 @@ import type {
 	ShareFormatKind,
 	ShareSearchType,
 } from "@/types/sharing";
+import type { EffectiveSortOption, SortOption } from "@/types/sort";
 import type {
 	SubmissionChannelFilter,
 	SubmissionStatus,
@@ -188,4 +189,18 @@ export const USER_PROVIDER_ITEMS: readonly SelectOption<UserProviderFilter>[] = 
 	{ value: "all", label: "All users" },
 	{ value: "credential", label: "Email" },
 	{ value: "discord", label: "Discord" },
+];
+
+export const SORT_ITEMS: readonly SelectOption<SortOption>[] = [
+	{ value: "name_asc", label: "Name (A–Z)" },
+	{ value: "name_desc", label: "Name (Z–A)" },
+	{ value: "created_desc", label: "Added (Newest)" },
+	{ value: "created_asc", label: "Added (Oldest)" },
+	{ value: "updated_desc", label: "Updated (Newest)" },
+	{ value: "updated_asc", label: "Updated (Oldest)" },
+];
+
+export const SORT_ITEMS_WITH_RELEVANCE: readonly SelectOption<EffectiveSortOption>[] = [
+	{ value: "relevance", label: "Relevance" },
+	...SORT_ITEMS,
 ];

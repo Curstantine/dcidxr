@@ -50,8 +50,14 @@ func TestCollectGroups(t *testing.T) {
 	if a.MissingMessageID == nil || *a.MissingMessageID != "999" {
 		t.Errorf("unexpected Circle A missingMessageId: %v", a.MissingMessageID)
 	}
+	if a.CreatedAt == nil || *a.CreatedAt != "2025-01-01T00:00:00Z" {
+		t.Errorf("Circle A CreatedAt = %v, want 2025-01-01T00:00:00Z", a.CreatedAt)
+	}
 	if a.ModifiedAt == nil || *a.ModifiedAt != "2025-03-01T00:00:00Z" {
 		t.Errorf("Circle A ModifiedAt = %v, want 2025-03-01T00:00:00Z", a.ModifiedAt)
+	}
+	if groups[1].CreatedAt == nil || *groups[1].CreatedAt != "2025-01-01T00:00:00Z" {
+		t.Errorf("Circle B CreatedAt = %v, want 2025-01-01T00:00:00Z", groups[1].CreatedAt)
 	}
 	if groups[1].ModifiedAt == nil || *groups[1].ModifiedAt != edited {
 		t.Errorf("Circle B ModifiedAt = %v, want %q", groups[1].ModifiedAt, edited)
@@ -263,6 +269,7 @@ func TestPushHelpersAndRetryableMegaErrors(t *testing.T) {
 
 	parsedModAt := time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)
 	existing.modifiedAt = &parsedModAt
+	existing.createdAt = parsedModAt
 	plan, err = planCircleSync(group, existing, nil, nil, false)
 	if err != nil {
 		t.Fatalf("planCircleSync unchanged error: %v", err)

@@ -53,9 +53,56 @@ func NeedsModifiedAtUpdate(dbModifiedAt *time.Time, src *time.Time) bool {
 	return !src.UTC().Truncate(time.Microsecond).Equal(dbModifiedAt.UTC().Truncate(time.Microsecond))
 }
 
+// NeedsCreatedAtUpdate reports whether an existing row's created_at column should be
+// backfilled or updated to match src.
+func NeedsCreatedAtUpdate(dbCreatedAt time.Time, src *time.Time) bool {
+	if src == nil {
+		return false
+	}
+	return !src.UTC().Truncate(time.Microsecond).Equal(dbCreatedAt.UTC().Truncate(time.Microsecond))
+}
+
 type ModifiedAtUpdate struct {
 	ID         int32
 	ModifiedAt time.Time
+}
+
+type CreatedAtUpdate struct {
+	ID        int32
+	CreatedAt time.Time
+}
+
+type timestampUpdate struct {
+	id int32
+	ts time.Time
+}
+
+func batchUpdateTimestampColumn(ctx context.Context, q Querier, table, idCol, tsCol string, updates []timestampUpdate, chunkSize int) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	if chunkSize <= 0 {
+		chunkSize = len(updates)
+	}
+	tsSanitized := pgx.Identifier{tsCol}.Sanitize()
+	query := fmt.Sprintf(
+		`UPDATE %s AS t SET %s = v.ts FROM unnest($1::int4[], $2::timestamptz[]) AS v(id, ts) WHERE t.%s = v.id`,
+		pgx.Identifier{table}.Sanitize(),
+		tsSanitized,
+		pgx.Identifier{idCol}.Sanitize(),
+	)
+	for chunk := range slices.Chunk(updates, chunkSize) {
+		ids := make([]int32, len(chunk))
+		times := make([]time.Time, len(chunk))
+		for i, u := range chunk {
+			ids[i] = u.id
+			times[i] = u.ts
+		}
+		if _, err := q.Exec(ctx, query, ids, times); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // BatchUpdateModifiedAt updates modified_at in chunks using unnest.
@@ -63,26 +110,23 @@ func BatchUpdateModifiedAt(ctx context.Context, q Querier, table, idCol string, 
 	if len(updates) == 0 {
 		return nil
 	}
-	if chunkSize <= 0 {
-		chunkSize = len(updates)
+	rows := make([]timestampUpdate, len(updates))
+	for i, u := range updates {
+		rows[i] = timestampUpdate{id: u.ID, ts: u.ModifiedAt}
 	}
-	query := fmt.Sprintf(
-		`UPDATE %s AS t SET modified_at = v.modified_at FROM unnest($1::int4[], $2::timestamptz[]) AS v(id, modified_at) WHERE t.%s = v.id`,
-		pgx.Identifier{table}.Sanitize(),
-		pgx.Identifier{idCol}.Sanitize(),
-	)
-	for chunk := range slices.Chunk(updates, chunkSize) {
-		ids := make([]int32, len(chunk))
-		times := make([]time.Time, len(chunk))
-		for i, u := range chunk {
-			ids[i] = u.ID
-			times[i] = u.ModifiedAt
-		}
-		if _, err := q.Exec(ctx, query, ids, times); err != nil {
-			return err
-		}
+	return batchUpdateTimestampColumn(ctx, q, table, idCol, "modified_at", rows, chunkSize)
+}
+
+// BatchUpdateCreatedAt updates created_at in chunks using unnest.
+func BatchUpdateCreatedAt(ctx context.Context, q Querier, table, idCol string, updates []CreatedAtUpdate, chunkSize int) error {
+	if len(updates) == 0 {
+		return nil
 	}
-	return nil
+	rows := make([]timestampUpdate, len(updates))
+	for i, u := range updates {
+		rows[i] = timestampUpdate{id: u.ID, ts: u.CreatedAt}
+	}
+	return batchUpdateTimestampColumn(ctx, q, table, idCol, "created_at", rows, chunkSize)
 }
 
 type CircleLinkUpdate struct {

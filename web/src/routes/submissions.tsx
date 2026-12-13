@@ -10,6 +10,7 @@ import { FilterSelect } from "@/components/filter-select";
 import { PageShell } from "@/components/page-shell";
 import { InfiniteResultsSection } from "@/components/results-list";
 import { SearchBar } from "@/components/search-bar";
+import { SortSelect } from "@/components/sort-select";
 import { SubmissionCard } from "@/components/submissions/submission-card";
 import { Toggle } from "@/components/toggle";
 
@@ -22,6 +23,7 @@ import {
 
 import { SHARE_CHANNEL_FILTER_ITEMS, SUBMISSION_STATUS_ITEMS } from "@/utils/grammar";
 
+import { DEFAULT_SORT, type SortOption } from "@/types/sort";
 import type { SubmissionChannelFilter, SubmissionStatusFilter } from "@/types/submissions";
 
 import { useShowCovers } from "@/hooks/use-show-covers";
@@ -60,6 +62,7 @@ export const Route = createFileRoute("/submissions")({
 	loaderDeps: ({ search }) => ({
 		status: search.status,
 		channel: search.channel,
+		sort: search.sort,
 	}),
 	loader: async ({ context, deps }) => {
 		const session = await context.queryClient
@@ -72,6 +75,7 @@ export const Route = createFileRoute("/submissions")({
 				submissionsInfiniteQueryOptions({
 					status: effectiveStatus,
 					channel: deps.channel,
+					sort: deps.sort,
 				}),
 			)
 			.catch(noop);
@@ -82,8 +86,8 @@ export const Route = createFileRoute("/submissions")({
 
 function RouteComponent() {
 	const { isAdmin, user } = Route.useRouteContext();
-	const { status, channel } = Route.useSearch({
-		select: ({ status, channel }) => ({ status, channel }),
+	const { status, channel, sort } = Route.useSearch({
+		select: ({ status, channel, sort }) => ({ status, channel, sort }),
 	});
 	const effectiveStatus: SubmissionStatusFilter = status ?? (isAdmin ? "pending" : "all");
 
@@ -116,6 +120,7 @@ function RouteComponent() {
 						isAdmin={isAdmin}
 						status={effectiveStatus}
 						channel={channel}
+						sort={sort}
 					/>
 				</Suspense>
 			}
@@ -135,6 +140,7 @@ function RouteComponent() {
 					isAdmin={isAdmin}
 					status={effectiveStatus}
 					channel={channel}
+					sort={sort}
 					showCovers={showCovers}
 					onShowCoversChange={setShowCovers}
 					onOpenCreate={() => setCreateOpen(true)}
@@ -210,12 +216,16 @@ function SubmissionsFooterSummary({
 	isAdmin,
 	status,
 	channel,
+	sort,
 }: {
 	isAdmin: boolean;
 	status: SubmissionStatusFilter;
 	channel: SubmissionChannelFilter;
+	sort?: SortOption;
 }) {
-	const { data } = useSuspenseInfiniteQuery(submissionsInfiniteQueryOptions({ status, channel }));
+	const { data } = useSuspenseInfiniteQuery(
+		submissionsInfiniteQueryOptions({ status, channel, sort }),
+	);
 	const summary = data.pages[0]?.summary ?? { pending: 0, approved: 0, rejected: 0 };
 
 	return (
@@ -237,6 +247,7 @@ function SubmissionsContent({
 	isAdmin,
 	status,
 	channel,
+	sort,
 	showCovers,
 	onShowCoversChange,
 	onOpenCreate,
@@ -249,6 +260,7 @@ function SubmissionsContent({
 	isAdmin: boolean;
 	status: SubmissionStatusFilter;
 	channel: SubmissionChannelFilter;
+	sort?: SortOption;
 	showCovers: boolean;
 	onShowCoversChange: (next: boolean) => void;
 	onOpenCreate: () => void;
@@ -260,7 +272,7 @@ function SubmissionsContent({
 }) {
 	const navigate = useNavigate({ from: "/submissions" });
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
-		submissionsInfiniteQueryOptions({ status, channel }),
+		submissionsInfiniteQueryOptions({ status, channel, sort }),
 	);
 
 	const submissions = data.pages.flatMap((p) => p.submissions);
@@ -274,8 +286,8 @@ function SubmissionsContent({
 				className={cn(
 					"items-center gap-1",
 					isAdmin
-						? "grid-cols-2 sm:grid-cols-[10rem_9rem_auto_1fr]"
-						: "grid-cols-2 sm:grid-cols-[10rem_9rem_auto_1fr_auto]",
+						? "grid-cols-2 md:grid-cols-[9.5rem_8.5rem_9.5rem_auto_1fr]"
+						: "grid-cols-2 md:grid-cols-[9.5rem_8.5rem_9.5rem_auto_1fr_auto]",
 				)}
 			>
 				<FilterSelect<SubmissionChannelFilter>
@@ -289,6 +301,7 @@ function SubmissionsContent({
 							search: {
 								status,
 								channel: value,
+								sort,
 							},
 						});
 					}}
@@ -305,6 +318,21 @@ function SubmissionsContent({
 							search: {
 								status: value,
 								channel,
+								sort,
+							},
+						});
+					}}
+				/>
+
+				<SortSelect
+					value={sort ?? DEFAULT_SORT}
+					showRelevance={false}
+					onValueChange={(value) => {
+						void navigate({
+							search: {
+								status,
+								channel,
+								sort: value,
 							},
 						});
 					}}
@@ -314,14 +342,13 @@ function SubmissionsContent({
 					variant="outline"
 					title="Show covers"
 					pressed={showCovers}
-					className="col-span-full sm:col-span-1"
 					onPressedChange={onShowCoversChange}
 				>
 					<span className="iconify lucide--images" aria-hidden="true" />
 					Show covers
 				</Toggle>
 
-				<div className="hidden sm:block" />
+				<div className="hidden md:block" />
 
 				{!isAdmin && (
 					<Button
@@ -333,7 +360,7 @@ function SubmissionsContent({
 								? `Pending limit reached (${MAX_PENDING_SUBMISSIONS_PER_USER}/${MAX_PENDING_SUBMISSIONS_PER_USER})`
 								: "Submit release for approval"
 						}
-						className="col-span-full sm:col-span-1"
+						className="col-span-full md:col-span-1"
 						onClick={onOpenCreate}
 					>
 						<span className="iconify size-3.5 lucide--plus" aria-hidden="true" />

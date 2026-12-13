@@ -60,6 +60,16 @@ func ParseTimestamp(s string) (time.Time, bool) {
 	return t, true
 }
 
+// CreatedTimestamp returns msg.Timestamp if present and valid RFC3339, else nil.
+func CreatedTimestamp(msg model.DiscordMessage) *string {
+	if ts := strings.TrimSpace(msg.Timestamp); ts != "" {
+		if _, ok := ParseTimestamp(ts); ok {
+			return new(ts)
+		}
+	}
+	return nil
+}
+
 // EffectiveTimestamp returns TimestampEdited if present and valid RFC3339, else Timestamp if valid, else nil.
 func EffectiveTimestamp(msg model.DiscordMessage) *string {
 	if msg.TimestampEdited != nil {
@@ -69,16 +79,10 @@ func EffectiveTimestamp(msg model.DiscordMessage) *string {
 			}
 		}
 	}
-	if ts := strings.TrimSpace(msg.Timestamp); ts != "" {
-		if _, ok := ParseTimestamp(ts); ok {
-			return new(ts)
-		}
-	}
-	return nil
+	return CreatedTimestamp(msg)
 }
 
-// MaxTimestampPtr returns the later timestamp string pointer, handling nil or invalid strings gracefully.
-func MaxTimestampPtr(a, b *string) *string {
+func compareTimestampPtr(a, b *string, pickLater bool) *string {
 	var ta, tb time.Time
 	var okA, okB bool
 	if a != nil {
@@ -89,7 +93,7 @@ func MaxTimestampPtr(a, b *string) *string {
 	}
 	switch {
 	case okA && okB:
-		if tb.After(ta) {
+		if (pickLater && tb.After(ta)) || (!pickLater && tb.Before(ta)) {
 			return new(strings.TrimSpace(*b))
 		}
 		return new(strings.TrimSpace(*a))
@@ -100,6 +104,16 @@ func MaxTimestampPtr(a, b *string) *string {
 	default:
 		return nil
 	}
+}
+
+// MinTimestampPtr returns the earlier timestamp string pointer, handling nil or invalid strings gracefully.
+func MinTimestampPtr(a, b *string) *string {
+	return compareTimestampPtr(a, b, false)
+}
+
+// MaxTimestampPtr returns the later timestamp string pointer, handling nil or invalid strings gracefully.
+func MaxTimestampPtr(a, b *string) *string {
+	return compareTimestampPtr(a, b, true)
 }
 
 var (

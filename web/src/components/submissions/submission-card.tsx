@@ -6,7 +6,7 @@ import { ResultListItem } from "@/components/results-list";
 import type { SubmissionItem } from "@/queries/submissions";
 
 import { copyToClipboard } from "@/utils/clipboard";
-import { formatPostedDate } from "@/utils/date";
+import { formatDateDisplay } from "@/utils/date";
 import { getShareChannelTag, getShareFormatLabel, getSubmissionStatusLabel } from "@/utils/grammar";
 import { renderTextWithLinks } from "@/utils/links";
 
@@ -46,8 +46,8 @@ export function SubmissionCard({
 	onReject,
 	onOpenLightbox,
 }: SubmissionCardProps) {
-	const created = formatPostedDate(item.createdAt);
-	const reviewed = item.reviewedAt ? formatPostedDate(item.reviewedAt) : null;
+	const created = formatDateDisplay(item.createdAt);
+	const reviewed = item.reviewedAt ? formatDateDisplay(item.reviewedAt) : null;
 	const coverSrc = item.images[0];
 	const hasCover = showCovers && Boolean(coverSrc);
 	const { imgRef, isLoaded, handleLoadOrError } = useCachedImageLoad(hasCover ? coverSrc : null);

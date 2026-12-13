@@ -314,6 +314,8 @@ func Crawl(ctx context.Context, cfg config.Config, inputArg, outputArg string, e
 	for i, g := range input.Groups {
 		if skipped[i] {
 			if prev, ok := prevByCircle[g.Circle]; ok {
+				prev.CreatedAt = g.CreatedAt
+				prev.ModifiedAt = g.ModifiedAt
 				outputGroups = append(outputGroups, prev)
 				totalReleases += len(prev.Releases)
 			}
