@@ -42,7 +42,7 @@ export function FilterSelect<T extends string>({
 			<SelectTrigger className={cn("w-full", triggerClassName)} aria-label={ariaLabel}>
 				<SelectValue placeholder={placeholder} />
 			</SelectTrigger>
-			<SelectContent alignItemWithTrigger={false}>
+			<SelectContent alignItemWithTrigger={false} className="min-w-0">
 				<SelectGroup>
 					{items.map((item) => (
 						<SelectItem key={item.value} value={item.value}>
