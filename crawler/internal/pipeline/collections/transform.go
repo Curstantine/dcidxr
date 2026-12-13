@@ -1,6 +1,7 @@
 package collections
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -33,6 +34,7 @@ var (
 	allBracketsRe   = regexp.MustCompile(`\[[^\]]+\]`)
 	nonAlphaRe      = regexp.MustCompile(`[^a-z]`)
 	multiSpaceRe    = regexp.MustCompile(`[\s\p{Zs}]+`)
+	templateFieldRe = regexp.MustCompile("(?i)^(?:Links?|Missing)(?:\\s*\\([^)]*\\))?\\s*:\\s*`[^`]+`\\s*$")
 )
 
 type mutableGroup struct {
@@ -65,7 +67,7 @@ func normalizeCircleStatus(raw string) *string {
 	switch {
 	case strings.HasPrefix(compact, "incomplete") || strings.HasPrefix(compact, "incompleted"):
 		return new("incomplete")
-	case strings.HasPrefix(compact, "missing"):
+	case strings.HasPrefix(compact, "missing") || strings.HasPrefix(compact, "misisng"):
 		return new("missing")
 	case strings.HasPrefix(compact, "completed") ||
 		strings.HasPrefix(compact, "complete") ||
@@ -104,6 +106,10 @@ func parseStatusLine(line string) (status *string, statusMeta *string, ok bool) 
 	withoutMeta = strings.ReplaceAll(withoutMeta, "_", " ")
 	status = normalizeCircleStatus(withoutMeta)
 	return status, statusMeta, true
+}
+
+func isTemplateFieldLine(line string) bool {
+	return templateFieldRe.MatchString(line)
 }
 
 func isFieldLine(line string) bool {
@@ -218,6 +224,9 @@ func extractBlockLinks(lines []string) []string {
 func CollectGroups(ctx context.Context, messages []model.DiscordMessage) ([]model.GroupBase, error) {
 	// Parse each message's blocks in parallel, then merge in chronological order.
 	perMsg, err := work.Map(ctx, messages, max(1, runtime.GOMAXPROCS(0)), func(_ context.Context, msg model.DiscordMessage) ([]blockUpdate, error) {
+		if msg.IsPinned || cmp.Or(msg.Type, "Default") == "ChannelPinnedMessage" {
+			return nil, nil
+		}
 		if msg.Content == "" {
 			return nil, nil
 		}
@@ -231,6 +240,9 @@ func CollectGroups(ctx context.Context, messages []model.DiscordMessage) ([]mode
 		var updates []blockUpdate
 		for _, blockLines := range blocks {
 			if !slices.ContainsFunc(blockLines, hasCollectionSignal) {
+				continue
+			}
+			if slices.ContainsFunc(blockLines, isTemplateFieldLine) {
 				continue
 			}
 
@@ -302,12 +314,13 @@ func CollectGroups(ctx context.Context, messages []model.DiscordMessage) ([]mode
 	out := make([]model.GroupBase, 0, len(order))
 	for _, circle := range order {
 		g := groups[circle]
-		if len(g.links) == 0 {
-			continue
+		links := g.links
+		if links == nil {
+			links = []string{}
 		}
 		out = append(out, model.GroupBase{
 			Circle:           circle,
-			Links:            g.links,
+			Links:            links,
 			MessageID:        g.messageID,
 			MissingMessageID: g.missingMessageID,
 			Status:           g.status,
