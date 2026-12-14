@@ -1,8 +1,4 @@
-import type {
-	ChangeLogAction,
-	ChangeLogActionFilter,
-	ChangeLogSearchType,
-} from "@/types/change-log";
+import type { ChangeLogAction, ChangeLogActionFilter } from "@/types/change-log";
 import type { CircleStatus, SearchType } from "@/types/circle";
 import type { ServerMetaKey, StatusAnnouncementSeverity } from "@/types/meta";
 import type { MissingFormat, MissingFormatFilter } from "@/types/missing";
@@ -99,12 +95,6 @@ export const SHARE_FORMAT_ITEMS: readonly SelectOption<ShareFormatFilter>[] = bu
 export function getShareFormatLabel(format: ShareFormatKind): string {
 	return SHARE_FORMAT_LABELS[format] ?? "";
 }
-
-export const CHANGE_LOG_SEARCH_TYPE_ITEMS: readonly SelectOption<ChangeLogSearchType>[] = [
-	{ value: "all", label: "All" },
-	{ value: "circle", label: "Circles" },
-	{ value: "release", label: "Releases" },
-];
 
 const CHANGE_LOG_ACTION_LABELS: Record<ChangeLogAction, string> = {
 	added: "Added",

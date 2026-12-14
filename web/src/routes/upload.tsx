@@ -11,12 +11,7 @@ export const Route = createFileRoute("/upload")({
 		meta: [{ title: "#upload-sharing | Doujin Cafe Indexer" }],
 	}),
 	validateSearch: sharingRouteSearchInput,
-	loaderDeps: ({ search }) => ({
-		search: search.search,
-		searchType: search.searchType,
-		format: search.format,
-		sort: search.sort,
-	}),
+	loaderDeps: ({ search }) => search,
 	loader: ({ context, deps }) => loadSharingRoute("upload", context, deps),
 	beforeLoad: requireSession,
 	component: RouteComponent,
@@ -24,19 +19,9 @@ export const Route = createFileRoute("/upload")({
 
 function RouteComponent() {
 	const { isAdmin, user } = Route.useRouteContext();
-	const { search, searchType, format, sort } = Route.useSearch({
-		select: ({ search, searchType, format, sort }) => ({ search, searchType, format, sort }),
-	});
+	const searchParams = Route.useSearch();
 
 	return (
-		<SharingPage
-			channel="upload"
-			isAdmin={isAdmin}
-			userName={user.name}
-			search={search}
-			searchType={searchType}
-			format={format}
-			sort={sort}
-		/>
+		<SharingPage channel="upload" isAdmin={isAdmin} userName={user.name} {...searchParams} />
 	);
 }

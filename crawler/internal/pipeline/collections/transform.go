@@ -3,7 +3,6 @@ package collections
 import (
 	"cmp"
 	"context"
-	"errors"
 	"log/slog"
 	"regexp"
 	"runtime"
@@ -16,8 +15,6 @@ import (
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
 	"github.com/Curstantine/dcidxr/crawler/internal/work"
 )
-
-const missingChannelID = "790914061066829824"
 
 var (
 	megaLinkRe      = regexp.MustCompile(`(?i)https?://(?:www\.)?mega\.(?:nz|co\.nz)/[^\s)>]+`)
@@ -33,7 +30,6 @@ var (
 	bracketMetaRe   = regexp.MustCompile(`\[([^\]]+)\]`)
 	allBracketsRe   = regexp.MustCompile(`\[[^\]]+\]`)
 	nonAlphaRe      = regexp.MustCompile(`[^a-z]`)
-	multiSpaceRe    = regexp.MustCompile(`[\s\p{Zs}]+`)
 	templateFieldRe = regexp.MustCompile("(?i)^(?:Links?|Missing)(?:\\s*\\([^)]*\\))?\\s*:\\s*`[^`]+`\\s*$")
 )
 
@@ -60,8 +56,7 @@ type blockUpdate struct {
 }
 
 func normalizeCircleStatus(raw string) *string {
-	cleaned := strings.TrimLeft(raw, ":- \t\r\n")
-	cleaned = strings.TrimSpace(multiSpaceRe.ReplaceAllString(cleaned, " "))
+	cleaned := discord.CollapseSpaces(strings.TrimLeft(raw, ":- \t\r\n"))
 	if cleaned == "" {
 		return nil
 	}
@@ -192,6 +187,7 @@ func extractMissingMessageID(line string) *string {
 	if len(matches) == 0 {
 		return nil
 	}
+	missingChannelID := discord.DefaultChannelID(model.GroupMissing)
 	for _, m := range matches {
 		if m[1] == missingChannelID {
 			return new(m[2])
@@ -348,12 +344,9 @@ func Transform(ctx context.Context, cfg config.Config, inputArg, outputArg strin
 	inputPath := cfg.ResolvePath(inputArg, "dist/collections/input.json")
 	outputPath := cfg.ResolvePath(outputArg, "dist/collections/transformed.json")
 
-	input, err := jsonfile.Read[model.DiscordExportPayload](inputPath)
+	input, err := discord.ReadExportPayload(inputPath, "collections")
 	if err != nil {
 		return err
-	}
-	if input.Messages == nil {
-		return errors.New("collections: invalid input JSON: expected top-level 'messages' array")
 	}
 
 	groups, err := CollectGroups(ctx, input.Messages)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
 	"github.com/Curstantine/dcidxr/crawler/internal/work"
 	"github.com/dlclark/regexp2"
@@ -33,6 +34,23 @@ func DefaultChannelID(group model.ChannelGroup) string {
 // ResolveChannelID returns explicitChannelID if non-empty, otherwise the group's default channel ID.
 func ResolveChannelID(group model.ChannelGroup, explicitChannelID string) string {
 	return cmp.Or(strings.TrimSpace(explicitChannelID), defaultChannelIDs[group])
+}
+
+// ReadExportPayload loads a Discord JSON export file and validates its messages slice.
+func ReadExportPayload(path, pkgLabel string) (model.DiscordExportPayload, error) {
+	input, err := jsonfile.Read[model.DiscordExportPayload](path)
+	if err != nil {
+		return model.DiscordExportPayload{}, err
+	}
+	if input.Messages == nil {
+		return model.DiscordExportPayload{}, fmt.Errorf("%s: invalid input JSON: expected top-level 'messages' array", pkgLabel)
+	}
+	return input, nil
+}
+
+// CollapseSpaces normalizes all Unicode whitespace runs to single ASCII spaces and trims.
+func CollapseSpaces(s string) string {
+	return strings.TrimSpace(singleSpaceRegex.ReplaceAllString(s, " "))
 }
 
 // ResolveDiscordIDs resolves guild and channel IDs from an export payload with fallbacks.

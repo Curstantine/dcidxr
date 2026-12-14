@@ -2,11 +2,9 @@ package changelog
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"runtime"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -20,11 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const (
-	syncConcurrency = 8
-	batchSize       = 500
-	deleteChunkSize = 1000
-)
+const batchSize = 500
 
 var bulkUpsertChangeLogSQL = fmt.Sprintf(`
 	INSERT INTO change_log (
@@ -78,18 +72,7 @@ var bulkUpsertChangeLogSQL = fmt.Sprintf(`
 		notes = EXCLUDED.notes,
 		modified_at = COALESCE(EXCLUDED.modified_at, change_log.modified_at),
 		search_vector = EXCLUDED.search_vector
-`, db.SearchVectorSQLExpr("v.a_text", "v.a_romaji", "v.b_text", "v.b_romaji", "v.c_text", "v.c_romaji"))
-
-func marshalStringSliceJSON(items []string) (string, error) {
-	if len(items) == 0 {
-		return "[]", nil
-	}
-	b, err := json.Marshal(items)
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
-}
+`, db.SearchVectorSQLExprPrefix("v"))
 
 type existingChangeLogRow struct {
 	id                  int32
@@ -141,9 +124,9 @@ func diffChangeLogEntries(
 	existingByKey map[string]existingChangeLogRow,
 	lookup *db.CircleLookup,
 	forceFull bool,
-) ([]model.ChangeLogEntryItem, []db.ModifiedAtUpdate, []db.CircleLinkUpdate, int) {
+) ([]model.ChangeLogEntryItem, []db.TimestampUpdate, []db.CircleLinkUpdate, int) {
 	var changed []model.ChangeLogEntryItem
-	var modAtOnly []db.ModifiedAtUpdate
+	var modAtOnly []db.TimestampUpdate
 	var skippedLinks []db.CircleLinkUpdate
 	skipped := 0
 
@@ -173,14 +156,14 @@ func diffChangeLogEntries(
 			!work.PtrEqual(existing.notes, entry.Notes) ||
 			!slices.Equal(existing.releases, entry.Releases) {
 			changed = append(changed, entry)
-		} else if nextModAt := db.ParseModifiedAt(entry.ModifiedAt); db.NeedsModifiedAtUpdate(existing.modifiedAt, nextModAt) {
-			modAtOnly = append(modAtOnly, db.ModifiedAtUpdate{ID: existing.id, ModifiedAt: *nextModAt})
+		} else if nextModAt := db.ParseTimestamp(entry.ModifiedAt); db.NeedsModifiedAtUpdate(existing.modifiedAt, nextModAt) {
+			modAtOnly = append(modAtOnly, db.TimestampUpdate{ID: existing.id, Time: *nextModAt})
 		}
 	}
 	return changed, modAtOnly, skippedLinks, skipped
 }
 
-func syncChangeLogBatch(ctx context.Context, pool *pgxpool.Pool, batch []model.ChangeLogEntryItem, lookup *db.CircleLookup) error {
+func syncChangeLogBatch(ctx context.Context, pool *pgxpool.Pool, batch []model.ChangeLogEntryItem, lookup *db.CircleLookup, prepConcurrency int) error {
 	type preparedRow struct {
 		entry     model.ChangeLogEntryItem
 		createdAt time.Time
@@ -188,7 +171,7 @@ func syncChangeLogBatch(ctx context.Context, pool *pgxpool.Pool, batch []model.C
 		search    db.WeightedSearchFields
 	}
 
-	prepared, err := work.Map(ctx, batch, max(1, runtime.GOMAXPROCS(0)), func(_ context.Context, e model.ChangeLogEntryItem) (preparedRow, error) {
+	prepared, err := work.Map(ctx, batch, prepConcurrency, func(_ context.Context, e model.ChangeLogEntryItem) (preparedRow, error) {
 		createdAt, err := time.Parse(time.RFC3339Nano, e.CreatedAt)
 		if err != nil {
 			return preparedRow{}, err
@@ -231,15 +214,10 @@ func syncChangeLogBatch(ctx context.Context, pool *pgxpool.Pool, batch []model.C
 	previousFormats := make([]*string, n)
 	notes := make([]*string, n)
 	modifiedAts := make([]*time.Time, n)
-	aText := make([]string, n)
-	aRomaji := make([]string, n)
-	bText := make([]string, n)
-	bRomaji := make([]string, n)
-	cText := make([]string, n)
-	cRomaji := make([]string, n)
+	searchCols := db.NewWeightedSearchColumns(n)
 
 	for i, p := range prepared {
-		relJSON, err := marshalStringSliceJSON(p.entry.Releases)
+		relJSON, err := db.MarshalStringArrayJSON(p.entry.Releases)
 		if err != nil {
 			return err
 		}
@@ -253,19 +231,11 @@ func syncChangeLogBatch(ctx context.Context, pool *pgxpool.Pool, batch []model.C
 		releasesJSONs[i] = relJSON
 		previousFormats[i] = p.entry.PreviousFormat
 		notes[i] = p.entry.Notes
-		modifiedAts[i] = db.ParseModifiedAt(p.entry.ModifiedAt)
-		aText[i] = p.search.AText
-		aRomaji[i] = p.search.ARomaji
-		bText[i] = p.search.BText
-		bRomaji[i] = p.search.BRomaji
-		cText[i] = p.search.CText
-		cRomaji[i] = p.search.CRomaji
+		modifiedAts[i] = db.ParseTimestamp(p.entry.ModifiedAt)
+		searchCols.Set(i, p.search)
 	}
 
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = off"); err != nil {
-			return err
-		}
+	return db.WithFastTx(ctx, pool, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, bulkUpsertChangeLogSQL,
 			messageIDs,
 			messageIndices,
@@ -278,12 +248,12 @@ func syncChangeLogBatch(ctx context.Context, pool *pgxpool.Pool, batch []model.C
 			previousFormats,
 			notes,
 			modifiedAts,
-			aText,
-			aRomaji,
-			bText,
-			bRomaji,
-			cText,
-			cRomaji,
+			searchCols.AText,
+			searchCols.ARomaji,
+			searchCols.BText,
+			searchCols.BRomaji,
+			searchCols.CText,
+			searchCols.CRomaji,
 		)
 		return err
 	})
@@ -323,33 +293,28 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 			incomingKeys[db.EntryKey(e.MessageID, e.MessageIndex)] = struct{}{}
 		}
 
-		staleRows := make([]db.StaleRow, len(existingRows))
-		for i, r := range existingRows {
-			_, keep := incomingKeys[db.EntryKey(r.messageID, r.messageIndex)]
-			staleRows[i] = db.StaleRow{ID: r.id, MessageID: r.messageID, Keep: keep}
-		}
-		deletedCount, err := db.DeleteStaleNonManualRows(ctx, pool, "change_log", "id", staleRows, deleteChunkSize)
+		deletedCount, err := db.DeleteStaleNonManual(ctx, pool, "change_log", "id", existingRows, incomingKeys, func(r existingChangeLogRow) (int32, string, string) {
+			return r.id, r.messageID, db.EntryKey(r.messageID, r.messageIndex)
+		}, db.DefaultChunkSize)
 		if err != nil {
 			return err
 		}
 
 		changedEntries, modAtOnly, skippedLinks, skippedCount := diffChangeLogEntries(entries, existingByKey, lookup, cfg.ForceFull)
-		if err := db.BatchLinkCircleIDs(ctx, pool, "change_log", "id", skippedLinks, deleteChunkSize); err != nil {
+		if err := db.BatchLinkCircleIDs(ctx, pool, "change_log", "id", skippedLinks, db.DefaultChunkSize); err != nil {
 			return err
 		}
-		if err := db.BatchUpdateModifiedAt(ctx, pool, "change_log", "id", modAtOnly, deleteChunkSize); err != nil {
+		if err := db.BatchUpdateModifiedAt(ctx, pool, "change_log", "id", modAtOnly, db.DefaultChunkSize); err != nil {
 			return err
 		}
 
 		batches := slices.Collect(slices.Chunk(changedEntries, batchSize))
+		prepConcurrency := work.SubConcurrency(min(db.SyncConcurrency, max(1, len(batches))))
 		var processed atomic.Int64
 
-		err = work.ForEach(ctx, batches, syncConcurrency, func(ctx context.Context, batch []model.ChangeLogEntryItem) error {
-			return work.Do(ctx, work.RetryOptions{
-				MaxAttempts: 3,
-				BaseDelay:   time.Second,
-			}, func(ctx context.Context) error {
-				if err := syncChangeLogBatch(ctx, pool, batch, lookup); err != nil {
+		err = work.ForEach(ctx, batches, db.SyncConcurrency, func(ctx context.Context, batch []model.ChangeLogEntryItem) error {
+			return work.Do(ctx, db.BatchRetryOptions, func(ctx context.Context) error {
+				if err := syncChangeLogBatch(ctx, pool, batch, lookup, prepConcurrency); err != nil {
 					return err
 				}
 				n := processed.Add(int64(len(batch)))

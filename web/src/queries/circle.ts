@@ -21,22 +21,24 @@ import {
 	normalizeNullableText,
 } from "./mutation-helpers";
 import {
-	buildFtsConfig,
-	buildFtsMatchSql,
-	buildSortConfig,
+	applySearchAndSort,
+	circleReleaseSearchFields,
 	cursorInputFields,
 	escapeLikePattern,
 	getSortNextPageParam,
 	normalizeSearch,
+	type QueryTable,
 	resolveEffectiveSort,
 	type SortPageParam,
 	sortOptionSchema,
 } from "./search-helpers";
 import {
 	httpUrlSchema,
+	idInputSchema,
 	infoLinkMutationInput,
 	normalizeInfoLinks,
 	nullableTrimmedStringSchema,
+	positiveCoercedIdSchema,
 	positiveIdSchema,
 } from "./validation-helpers";
 
@@ -45,16 +47,15 @@ import { db, dbNoCache } from "@/db";
 const PAGE_SIZE = 100;
 
 const circlesRouteSearchFields = {
-	search: z.optional(z.string().check(z.trim())),
-	searchType: z._default(z.optional(z.enum(["all", "circle", "release"])), "all"),
+	...circleReleaseSearchFields,
 	includeTracks: z._default(z.optional(z.boolean()), false),
-	circleId: z.optional(z.coerce.number().check(z.int(), z.positive())),
+	circleId: positiveCoercedIdSchema,
 	sort: sortOptionSchema,
 };
 
 export const circlesRouteSearchInput = z.object(circlesRouteSearchFields);
 
-export const fetchCirclesInput = z.object({
+const fetchCirclesInput = z.object({
 	...circlesRouteSearchFields,
 	...cursorInputFields,
 });
@@ -79,71 +80,34 @@ export const fetchCircles = createServerFn({ method: "GET" })
 
 			const isFts = searchType === "all" && sv !== undefined;
 			const effectiveSort = resolveEffectiveSort(sort, isFts);
-			let releaseWhere: { name: { ilike: string } } | undefined;
+			const releaseWhere =
+				searchType === "release" && svs !== undefined
+					? { name: { ilike: svs } }
+					: undefined;
 
-			type CircleQueryArgs = NonNullable<
-				Parameters<typeof db.query.collectionCircle.findMany>["0"]
-			>;
-			type CircleTable = Parameters<
-				Extract<NonNullable<CircleQueryArgs["orderBy"]>, (...args: never[]) => unknown>
-			>[0];
-			const clause: CircleQueryArgs = {
-				where: circleId !== undefined ? { id: circleId } : {},
+			type CircleTable = QueryTable<typeof db.query.collectionCircle.findMany>;
+
+			const sortResult = applySearchAndSort<CircleTable>({
+				effectiveSort,
+				isFts,
+				sv,
+				cursor,
+				cursorValue,
+				cursorRank,
+				getColumns: (t) => ({
+					id: t.id,
+					name: t.name,
+					createdAt: t.createdAt,
+					updatedAt: sql`COALESCE(${t.modifiedAt}, ${t.createdAt})`,
+				}),
+			});
+
+			const where = {
+				...(circleId !== undefined ? { id: circleId } : {}),
+				...(searchType === "circle" && svs !== undefined ? { name: { ilike: svs } } : {}),
+				...(releaseWhere ? { releases: releaseWhere } : {}),
+				...(sortResult.rawWhere ? { RAW: sortResult.rawWhere } : {}),
 			};
-
-			switch (searchType) {
-				case "circle":
-					if (svs !== undefined) {
-						clause.where = { ...clause.where, name: { ilike: svs } };
-					}
-					break;
-				case "release":
-					if (svs !== undefined) {
-						clause.where = { ...clause.where, releases: { name: { ilike: svs } } };
-						releaseWhere = { name: { ilike: svs } };
-					}
-					break;
-				case "all":
-					break;
-			}
-
-			if (effectiveSort === "relevance") {
-				const fts = buildFtsConfig(sv!, cursor, cursorRank);
-				clause.where = { ...clause.where, RAW: fts.rawWhere };
-				clause.extras = fts.extras;
-				clause.orderBy = fts.orderBy;
-			} else {
-				const sortConfig = buildSortConfig<CircleTable>(
-					effectiveSort,
-					(t) => ({
-						id: t.id,
-						name: t.name,
-						createdAt: t.createdAt,
-						updatedAt: sql`COALESCE(${t.modifiedAt}, ${t.createdAt})`,
-					}),
-					{ cursor, cursorValue },
-				);
-
-				const rawFilters: Array<(t: CircleTable) => ReturnType<typeof sql>> = [];
-				if (isFts) {
-					rawFilters.push(buildFtsMatchSql<CircleTable>(sv!));
-				}
-				if (sortConfig.cursorWhere) {
-					rawFilters.push(sortConfig.cursorWhere);
-				}
-				if (rawFilters.length > 0) {
-					clause.where = {
-						...clause.where,
-						RAW: (t) =>
-							sql.join(
-								rawFilters.map((fn) => fn(t)),
-								sql` AND `,
-							),
-					};
-				}
-				clause.extras = sortConfig.extras;
-				clause.orderBy = sortConfig.orderBy;
-			}
 
 			const circles = await db.query.collectionCircle.findMany({
 				limit: PAGE_SIZE,
@@ -155,7 +119,7 @@ export const fetchCircles = createServerFn({ method: "GET" })
 					megaLinks: true,
 					infoLinks: true,
 				},
-				where: Object.keys(clause.where ?? {}).length > 0 ? clause.where : undefined,
+				where: Object.keys(where).length > 0 ? where : undefined,
 				with: {
 					releases: {
 						columns: { id: true, name: true, megaLink: true },
@@ -168,11 +132,11 @@ export const fetchCircles = createServerFn({ method: "GET" })
 					},
 				},
 				extras: {
-					...clause.extras,
+					...sortResult.extras,
 					hasMissing: (t) =>
 						sql<boolean>`EXISTS (SELECT 1 FROM ${missingDiscography} WHERE ${missingDiscography.circleId} = ${t.id})`,
 				},
-				orderBy: clause.orderBy,
+				orderBy: sortResult.orderBy,
 			});
 
 			return { circles };
@@ -202,17 +166,12 @@ export const circlesInfiniteQueryOptions = ({
 					includeTracks,
 					circleId,
 					sort,
-					cursor: pageParam?.cursor,
-					cursorValue: pageParam?.cursorValue,
-					cursorIsNull: pageParam?.cursorIsNull,
-					cursorRank: pageParam?.cursorRank,
+					...pageParam,
 				},
 			}),
 		getNextPageParam: (lastPage) =>
 			getSortNextPageParam(
-				lastPage.circles as Array<
-					(typeof lastPage.circles)[number] & { rank?: number; sortCursor?: string }
-				>,
+				lastPage.circles,
 				PAGE_SIZE,
 				effectiveSort,
 				(circle) => circle.name,
@@ -220,12 +179,8 @@ export const circlesInfiniteQueryOptions = ({
 	});
 };
 
-export const fetchCircleForEditInput = z.object({
-	id: positiveIdSchema,
-});
-
 export const fetchCircleForEdit = createServerFn({ method: "GET" })
-	.validator(fetchCircleForEditInput)
+	.validator(idInputSchema)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
 		const circle = await dbNoCache.query.collectionCircle.findFirst({
@@ -276,7 +231,7 @@ export type CircleOption = {
 	name: string;
 };
 
-export const searchCircleOptionsInput = z.object({
+const searchCircleOptionsInput = z.object({
 	search: z.optional(z.string().check(z.trim())),
 });
 
@@ -336,7 +291,7 @@ export const circleOptionsQueryOptions = (search: string) =>
 		placeholderData: keepPreviousData,
 	});
 
-export const circleReleaseMutationInput = z.object({
+const circleReleaseMutationInput = z.object({
 	id: z.optional(positiveIdSchema),
 	name: z.string().check(z.trim(), z.minLength(1, "Release name is required")),
 	sizeMb: z.number().check(z.int(), z.gte(0)),
@@ -359,10 +314,6 @@ export const createCircleInput = z.object(circleMutationFields);
 export const updateCircleInput = z.object({
 	id: positiveIdSchema,
 	...circleMutationFields,
-});
-
-export const deleteCircleInput = z.object({
-	id: positiveIdSchema,
 });
 
 const TRACK_INSERT_CHUNK_SIZE = 500;
@@ -675,7 +626,7 @@ export const updateCircle = createServerFn({ method: "POST" })
 	});
 
 export const deleteCircle = createServerFn({ method: "POST" })
-	.validator(deleteCircleInput)
+	.validator(idInputSchema)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
 		const deleted = await dbNoCache

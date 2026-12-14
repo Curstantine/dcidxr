@@ -5,27 +5,27 @@ import (
 	"time"
 )
 
-func TestParseModifiedAt(t *testing.T) {
-	if got := ParseModifiedAt(nil); got != nil {
-		t.Fatalf("ParseModifiedAt(nil) = %v, want nil", got)
+func TestParseTimestamp(t *testing.T) {
+	if got := ParseTimestamp(nil); got != nil {
+		t.Fatalf("ParseTimestamp(nil) = %v, want nil", got)
 	}
 	empty := "   "
-	if got := ParseModifiedAt(&empty); got != nil {
-		t.Fatalf("ParseModifiedAt(empty) = %v, want nil", got)
+	if got := ParseTimestamp(&empty); got != nil {
+		t.Fatalf("ParseTimestamp(empty) = %v, want nil", got)
 	}
 	invalid := "not-a-date"
-	if got := ParseModifiedAt(&invalid); got != nil {
-		t.Fatalf("ParseModifiedAt(invalid) = %v, want nil", got)
+	if got := ParseTimestamp(&invalid); got != nil {
+		t.Fatalf("ParseTimestamp(invalid) = %v, want nil", got)
 	}
 
 	raw := "2025-06-08T18:56:14.123456789+05:30"
-	got := ParseModifiedAt(&raw)
+	got := ParseTimestamp(&raw)
 	if got == nil {
-		t.Fatal("ParseModifiedAt(valid) = nil, want timestamp")
+		t.Fatal("ParseTimestamp(valid) = nil, want timestamp")
 	}
 	want := time.Date(2025, 6, 8, 13, 26, 14, 123456000, time.UTC)
 	if !got.Equal(want) {
-		t.Errorf("ParseModifiedAt = %v, want %v", got, want)
+		t.Errorf("ParseTimestamp = %v, want %v", got, want)
 	}
 }
 
@@ -63,7 +63,7 @@ func TestShouldSkipByModifiedAt(t *testing.T) {
 	}
 }
 
-func TestNeedsModifiedAtUpdate(t *testing.T) {
+func TestNeedsTimestampUpdate(t *testing.T) {
 	t1 := time.Date(2025, 6, 8, 18, 56, 14, 123456000, time.UTC)
 	t1SubNs := time.Date(2025, 6, 8, 18, 56, 14, 123456789, time.UTC)
 	t2 := time.Date(2025, 6, 8, 18, 56, 15, 0, time.UTC)
@@ -80,20 +80,14 @@ func TestNeedsModifiedAtUpdate(t *testing.T) {
 	if !NeedsModifiedAtUpdate(&t1, &t2) {
 		t.Error("expected different timestamps to need update")
 	}
-}
-
-func TestNeedsCreatedAtUpdate(t *testing.T) {
-	t1 := time.Date(2025, 6, 8, 18, 56, 14, 123456000, time.UTC)
-	t1SubNs := time.Date(2025, 6, 8, 18, 56, 14, 123456789, time.UTC)
-	t2 := time.Date(2025, 6, 8, 18, 56, 15, 0, time.UTC)
 
 	if NeedsCreatedAtUpdate(t1, nil) {
-		t.Error("expected nil src not to need update")
+		t.Error("expected nil src created_at not to need update")
 	}
 	if NeedsCreatedAtUpdate(t1, &t1SubNs) {
-		t.Error("expected equal at microsecond precision not to need update")
+		t.Error("expected equal created_at at microsecond precision not to need update")
 	}
 	if !NeedsCreatedAtUpdate(t1, &t2) {
-		t.Error("expected different timestamps to need update")
+		t.Error("expected different created_at timestamps to need update")
 	}
 }

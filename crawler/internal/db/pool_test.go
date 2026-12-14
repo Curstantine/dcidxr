@@ -2,48 +2,12 @@ package db
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/work"
 )
 
-func TestIsManualMessageIDAndEntryKey(t *testing.T) {
-	if !IsManualMessageID("manual-123") || IsManualMessageID("123456") {
-		t.Error("IsManualMessageID mismatch")
-	}
-	if got := EntryKey("msg1", 2); got != "msg1:2" {
-		t.Errorf("EntryKey = %q, want msg1:2", got)
-	}
-}
-
-func TestCircleLookupResolve(t *testing.T) {
-	lookup := &CircleLookup{
-		byName: map[string]int32{
-			"alice margatroid": 10,
-			"iosys":            20,
-		},
-	}
-
-	if id, ok := lookup.Resolve("  Alice Margatroid "); !ok || id != 10 {
-		t.Errorf("Resolve exact = (%d, %v), want (10, true)", id, ok)
-	}
-	if id, ok := lookup.Resolve("IOSYS (Missing 2)"); !ok || id != 20 {
-		t.Errorf("Resolve base = (%d, %v), want (20, true)", id, ok)
-	}
-	if _, ok := lookup.Resolve("Unknown"); ok {
-		t.Error("expected Unknown to return false")
-	}
-
-	if ptr := lookup.ResolvePtr(nil); ptr != nil {
-		t.Errorf("ResolvePtr(nil) = %v, want nil", ptr)
-	}
-	if ptr := lookup.ResolvePtr(new("iosys")); !work.PtrEqual(ptr, new(int32(20))) {
-		t.Errorf("ResolvePtr(iosys) = %v, want 20", ptr)
-	}
-}
-
-func TestCircleBaseNamesAndNewCircleLookup(t *testing.T) {
+func TestCircleBaseNamesAndLookup(t *testing.T) {
 	if got := CircleBaseNames("IOSYS"); len(got) != 0 {
 		t.Errorf("CircleBaseNames(IOSYS) = %v, want empty", got)
 	}
@@ -67,9 +31,10 @@ func TestCircleBaseNamesAndNewCircleLookup(t *testing.T) {
 		{ID: 4, Name: "彩音 ～xi-on～ (彩音 〜xi-on〜)"},
 		{ID: 5, Name: "2151 (東方)"},
 		{ID: 6, Name: "2151 (MR2151)"},
+		{ID: 7, Name: "IOSYS"},
 	})
 
-	if id, ok := lookup.Resolve("Black Onyx"); !ok || id != 1 {
+	if id, ok := lookup.Resolve("  Black Onyx "); !ok || id != 1 {
 		t.Errorf("Resolve exact bare = (%d, %v), want (1, true)", id, ok)
 	}
 	if id, ok := lookup.Resolve("Black Onyx (東方)"); !ok || id != 2 {
@@ -90,15 +55,22 @@ func TestCircleBaseNamesAndNewCircleLookup(t *testing.T) {
 	if id, ok := lookup.Resolve("2151 (MR2151)"); !ok || id != 6 {
 		t.Errorf("Resolve ambiguous qualified 2 = (%d, %v), want (6, true)", id, ok)
 	}
-}
-
-func TestSearchVectorAndPrepare(t *testing.T) {
-	expr := SearchVectorSQLExpr("$1", "$2", "$3", "$4", "$5", "$6")
-	if !strings.Contains(expr, "setweight(to_tsvector('simple', $1), 'A')") ||
-		!strings.Contains(expr, "setweight(to_tsvector('simple', $6), 'C')") {
-		t.Errorf("unexpected SearchVectorSQLExpr: %s", expr)
+	if id, ok := lookup.Resolve("iosys (Missing 2)"); !ok || id != 7 {
+		t.Errorf("Resolve case-insensitive base = (%d, %v), want (7, true)", id, ok)
+	}
+	if _, ok := lookup.Resolve("Unknown"); ok {
+		t.Error("expected Unknown to return false")
 	}
 
+	if ptr := lookup.ResolvePtr(nil); ptr != nil {
+		t.Errorf("ResolvePtr(nil) = %v, want nil", ptr)
+	}
+	if ptr := lookup.ResolvePtr(new("iosys")); !work.PtrEqual(ptr, new(int32(7))) {
+		t.Errorf("ResolvePtr(iosys) = %v, want 7", ptr)
+	}
+}
+
+func TestPrepareWeightedSearchVector(t *testing.T) {
 	vec, err := PrepareWeightedSearchVector(
 		[]string{"東方", "東方"},
 		[]string{"Album"},

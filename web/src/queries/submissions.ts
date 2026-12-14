@@ -10,7 +10,6 @@ import {
 	shareChannelEnum,
 	sharedRelease,
 	sharedReleaseSubmission,
-	shareFormatKindEnum,
 	submissionStatusEnum,
 	user,
 } from "db/schema";
@@ -18,51 +17,62 @@ import {
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
+import { MAX_IMAGES_PER_RELEASE } from "@/types/sharing";
 import { DEFAULT_SORT, type SortOption } from "@/types/sort";
 
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
+	normalizeSharedReleaseMetadata,
 	parseCreatedAt,
 	resolveManualMessageId,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
 import {
 	buildSortConfig,
+	cursorInputFields,
 	getSortNextPageParam,
+	type QueryTable,
 	sortOptionSchema,
 	type SortPageParam,
 } from "./search-helpers";
-import { downloadLinkMutationInput, infoLinkMutationInput } from "./sharing";
+import { downloadLinkMutationInput, sharedReleaseContentFields } from "./sharing";
 import {
 	deleteUnreferencedR2Keys,
+	extractFormDataFiles,
 	isOwnedSubmissionImageKey,
-	MAX_IMAGES_PER_RELEASE,
 	normalizeSharingLinks,
 	resolveR2ImageUrls,
 	uploadOptimizedImagesToR2,
 	validateImageFiles,
 	validateImageKeys,
 } from "./sharing-images";
-import { nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
+import {
+	assertFormData,
+	idInputSchema,
+	nullableTrimmedStringSchema,
+	positiveIdSchema,
+} from "./validation-helpers";
 
-import { dbNoCache as db } from "@/db";
+import { dbNoCache } from "@/db";
 
 export const MAX_PENDING_SUBMISSIONS_PER_USER = 10;
 const PAGE_SIZE = 30;
 
+const submissionSearchFields = {
+	channel: z._default(z.optional(z.enum(["all", ...shareChannelEnum.enumValues])), "all"),
+	sort: sortOptionSchema,
+};
+
 export const submissionSearchInput = z.object({
 	status: z.optional(z.enum(["all", ...submissionStatusEnum.enumValues])),
-	channel: z._default(z.optional(z.enum(["all", ...shareChannelEnum.enumValues])), "all"),
-	sort: sortOptionSchema,
+	...submissionSearchFields,
 });
 
-export const fetchSubmissionsInput = z.object({
+const fetchSubmissionsInput = z.object({
 	status: z._default(z.optional(z.enum(["all", ...submissionStatusEnum.enumValues])), "all"),
-	channel: z._default(z.optional(z.enum(["all", ...shareChannelEnum.enumValues])), "all"),
-	sort: sortOptionSchema,
-	cursor: z.optional(z.number()),
-	cursorValue: z.optional(z.string()),
+	...submissionSearchFields,
+	...cursorInputFields,
 });
 
 export const fetchSubmissions = createServerFn({ method: "GET" })
@@ -74,11 +84,9 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 		const effectiveSort = sort ?? DEFAULT_SORT;
 
 		type SubmissionQueryArgs = NonNullable<
-			Parameters<typeof db.query.sharedReleaseSubmission.findMany>["0"]
+			Parameters<typeof dbNoCache.query.sharedReleaseSubmission.findMany>["0"]
 		>;
-		type SubmissionTable = Parameters<
-			Extract<NonNullable<SubmissionQueryArgs["orderBy"]>, (...args: never[]) => unknown>
-		>[0];
+		type SubmissionTable = QueryTable<typeof dbNoCache.query.sharedReleaseSubmission.findMany>;
 
 		const sortConfig = buildSortConfig<SubmissionTable>(
 			effectiveSort,
@@ -101,7 +109,7 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 		const isFirstPage = cursor === undefined;
 
 		const [rows, statusCountRows] = await Promise.all([
-			db.query.sharedReleaseSubmission.findMany({
+			dbNoCache.query.sharedReleaseSubmission.findMany({
 				limit: PAGE_SIZE,
 				columns: {
 					id: true,
@@ -147,7 +155,7 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 				orderBy: sortConfig.orderBy,
 			}),
 			isFirstPage
-				? db
+				? dbNoCache
 						.select({
 							status: sharedReleaseSubmission.status,
 							total: count(),
@@ -221,7 +229,7 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 		};
 	});
 
-export type FetchSubmissionsShape = Awaited<ReturnType<typeof fetchSubmissions>>;
+type FetchSubmissionsShape = Awaited<ReturnType<typeof fetchSubmissions>>;
 export type SubmissionItem = FetchSubmissionsShape["submissions"][number];
 
 export const submissionsInfiniteQueryOptions = ({
@@ -244,8 +252,7 @@ export const submissionsInfiniteQueryOptions = ({
 					status,
 					channel,
 					sort,
-					cursor: pageParam?.cursor,
-					cursorValue: pageParam?.cursorValue,
+					...pageParam,
 				},
 			}),
 		getNextPageParam: (lastPage) =>
@@ -256,7 +263,7 @@ export const submissionsInfiniteQueryOptions = ({
 export const fetchPendingSubmissionsCount = createServerFn({ method: "GET" })
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async () => {
-		const [row] = await db
+		const [row] = await dbNoCache
 			.select({ total: count() })
 			.from(sharedReleaseSubmission)
 			.where(eq(sharedReleaseSubmission.status, "pending"));
@@ -271,7 +278,7 @@ export const pendingSubmissionsCountQueryOptions = () =>
 	});
 
 async function getUserPendingSubmissionCount(userId: string): Promise<number> {
-	const [row] = await db
+	const [row] = await dbNoCache
 		.select({ total: count() })
 		.from(sharedReleaseSubmission)
 		.where(
@@ -284,12 +291,7 @@ async function getUserPendingSubmissionCount(userId: string): Promise<number> {
 }
 
 export const uploadSubmissionImages = createServerFn({ method: "POST" })
-	.validator((data: unknown) => {
-		if (!(data instanceof FormData)) {
-			throw new Error("Expected multipart FormData.");
-		}
-		return data;
-	})
+	.validator(assertFormData)
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(async ({ context, data: formData }) => {
 		const userId = context.auth.session.user.id;
@@ -302,7 +304,7 @@ export const uploadSubmissionImages = createServerFn({ method: "POST" })
 				throw new Error("Invalid submission ID.");
 			}
 
-			const [existing] = await db
+			const [existing] = await dbNoCache
 				.select({
 					id: sharedReleaseSubmission.id,
 					submittedByUserId: sharedReleaseSubmission.submittedByUserId,
@@ -337,10 +339,7 @@ export const uploadSubmissionImages = createServerFn({ method: "POST" })
 			}
 		}
 
-		const files = formData
-			.getAll("files")
-			.filter((entry): entry is File => entry instanceof File);
-
+		const files = extractFormDataFiles(formData);
 		validateImageFiles(files);
 
 		return await uploadOptimizedImagesToR2(
@@ -349,7 +348,7 @@ export const uploadSubmissionImages = createServerFn({ method: "POST" })
 		);
 	});
 
-export const cleanupSubmissionImagesInput = z.object({
+const cleanupSubmissionImagesInput = z.object({
 	keys: z.array(z.string().check(z.trim())),
 });
 
@@ -363,23 +362,16 @@ export const cleanupSubmissionImages = createServerFn({ method: "POST" })
 		return { ok: true };
 	});
 
-const submissionMutationFields = {
-	channel: z.enum(shareChannelEnum.enumValues),
-	title: z.string().check(z.trim(), z.minLength(1, "Title is required")),
-	artist: nullableTrimmedStringSchema,
-	album: nullableTrimmedStringSchema,
-	event: nullableTrimmedStringSchema,
-	catalog: nullableTrimmedStringSchema,
-	format: nullableTrimmedStringSchema,
-	formatKind: z.enum(shareFormatKindEnum.enumValues),
-	genre: nullableTrimmedStringSchema,
-	isAnonymous: z._default(z.optional(z.boolean()), false),
+const submissionSharedFields = {
+	...sharedReleaseContentFields,
 	downloadLinks: z
 		.array(downloadLinkMutationInput)
 		.check(z.minLength(1, "At least one download link is required")),
-	infoLinks: z.array(infoLinkMutationInput),
-	imageKeys: z.array(z.string().check(z.trim())),
-	notes: nullableTrimmedStringSchema,
+};
+
+const submissionMutationFields = {
+	...submissionSharedFields,
+	isAnonymous: z._default(z.optional(z.boolean()), false),
 };
 
 export const createSharedReleaseSubmissionInput = z.object(submissionMutationFields);
@@ -387,10 +379,6 @@ export const createSharedReleaseSubmissionInput = z.object(submissionMutationFie
 export const updateSharedReleaseSubmissionInput = z.object({
 	id: positiveIdSchema,
 	...submissionMutationFields,
-});
-
-export const withdrawSharedReleaseSubmissionInput = z.object({
-	id: positiveIdSchema,
 });
 
 function validateUserSubmissionImageKeys(
@@ -428,8 +416,9 @@ export const createSharedReleaseSubmission = createServerFn({ method: "POST" })
 
 		const images = validateUserSubmissionImageKeys(userId, data.imageKeys);
 		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
+		const meta = normalizeSharedReleaseMetadata(data);
 
-		const [inserted] = await db
+		const [inserted] = await dbNoCache
 			.insert(sharedReleaseSubmission)
 			.values({
 				channel: data.channel,
@@ -437,17 +426,17 @@ export const createSharedReleaseSubmission = createServerFn({ method: "POST" })
 				submittedByUserId: userId,
 				isAnonymous: data.isAnonymous,
 				title: data.title,
-				event: normalizeNullableText(data.event),
-				artist: normalizeNullableText(data.artist),
-				album: normalizeNullableText(data.album),
-				catalog: normalizeNullableText(data.catalog),
-				format: normalizeNullableText(data.format),
+				event: meta.event,
+				artist: meta.artist,
+				album: meta.album,
+				catalog: meta.catalog,
+				format: meta.format,
 				formatKind: data.formatKind,
-				genre: normalizeNullableText(data.genre),
+				genre: meta.genre,
 				downloadLinks,
 				infoLinks,
 				images,
-				notes: normalizeNullableText(data.notes),
+				notes: meta.notes,
 			})
 			.returning({
 				id: sharedReleaseSubmission.id,
@@ -464,7 +453,7 @@ export const updateSharedReleaseSubmission = createServerFn({ method: "POST" })
 	.handler(async ({ context, data }) => {
 		const userId = context.auth.session.user.id;
 		const isAdmin = isAdminRole(context.auth.session.user.role);
-		const [existing] = await db
+		const [existing] = await dbNoCache
 			.select({
 				id: sharedReleaseSubmission.id,
 				submittedByUserId: sharedReleaseSubmission.submittedByUserId,
@@ -492,24 +481,25 @@ export const updateSharedReleaseSubmission = createServerFn({ method: "POST" })
 			? validateImageKeys(data.channel, data.imageKeys)
 			: validateUserSubmissionImageKeys(userId, data.imageKeys, existing.images);
 		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
+		const meta = normalizeSharedReleaseMetadata(data);
 
-		const [updated] = await db
+		const [updated] = await dbNoCache
 			.update(sharedReleaseSubmission)
 			.set({
 				channel: data.channel,
 				isAnonymous: data.isAnonymous,
 				title: data.title,
-				event: normalizeNullableText(data.event),
-				artist: normalizeNullableText(data.artist),
-				album: normalizeNullableText(data.album),
-				catalog: normalizeNullableText(data.catalog),
-				format: normalizeNullableText(data.format),
+				event: meta.event,
+				artist: meta.artist,
+				album: meta.album,
+				catalog: meta.catalog,
+				format: meta.format,
 				formatKind: data.formatKind,
-				genre: normalizeNullableText(data.genre),
+				genre: meta.genre,
 				downloadLinks,
 				infoLinks,
 				images,
-				notes: normalizeNullableText(data.notes),
+				notes: meta.notes,
 			})
 			.where(
 				and(
@@ -537,11 +527,11 @@ export const updateSharedReleaseSubmission = createServerFn({ method: "POST" })
 	});
 
 export const withdrawSharedReleaseSubmission = createServerFn({ method: "POST" })
-	.validator(withdrawSharedReleaseSubmissionInput)
+	.validator(idInputSchema)
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(async ({ context, data: { id } }) => {
 		const userId = context.auth.session.user.id;
-		const [deleted] = await db
+		const [deleted] = await dbNoCache
 			.delete(sharedReleaseSubmission)
 			.where(
 				and(
@@ -556,7 +546,7 @@ export const withdrawSharedReleaseSubmission = createServerFn({ method: "POST" }
 			});
 
 		if (!deleted) {
-			const [existing] = await db
+			const [existing] = await dbNoCache
 				.select({
 					id: sharedReleaseSubmission.id,
 					submittedByUserId: sharedReleaseSubmission.submittedByUserId,
@@ -585,25 +575,11 @@ export const withdrawSharedReleaseSubmission = createServerFn({ method: "POST" }
 		return { ok: true };
 	});
 
-export const approveSharedReleaseSubmissionInput = z.object({
+const approveSharedReleaseSubmissionInput = z.object({
 	id: positiveIdSchema,
-	channel: z.enum(shareChannelEnum.enumValues),
-	title: z.string().check(z.trim(), z.minLength(1, "Title is required")),
-	artist: nullableTrimmedStringSchema,
-	album: nullableTrimmedStringSchema,
-	event: nullableTrimmedStringSchema,
-	catalog: nullableTrimmedStringSchema,
-	format: nullableTrimmedStringSchema,
-	formatKind: z.enum(shareFormatKindEnum.enumValues),
-	genre: nullableTrimmedStringSchema,
+	...submissionSharedFields,
 	authorName: nullableTrimmedStringSchema,
 	createdAt: z.optional(z.string().check(z.trim())),
-	downloadLinks: z
-		.array(downloadLinkMutationInput)
-		.check(z.minLength(1, "At least one download link is required")),
-	infoLinks: z.array(infoLinkMutationInput),
-	imageKeys: z.array(z.string().check(z.trim())),
-	notes: nullableTrimmedStringSchema,
 	reviewNote: z.optional(
 		z.nullable(
 			z.string().check(z.trim(), z.maxLength(500, "Note must be at most 500 characters")),
@@ -620,17 +596,10 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
 		const createdAt = parseCreatedAt(data.createdAt);
 		const messageId = resolveManualMessageId();
-
-		const artist = normalizeNullableText(data.artist);
-		const album = normalizeNullableText(data.album);
-		const event = normalizeNullableText(data.event);
-		const catalog = normalizeNullableText(data.catalog);
-		const format = normalizeNullableText(data.format);
-		const genre = normalizeNullableText(data.genre);
-		const notes = normalizeNullableText(data.notes);
+		const { artist, album, event, catalog, format, genre, notes, metaText } =
+			normalizeSharedReleaseMetadata(data);
 		const reviewNote = normalizeNullableText(data.reviewNote);
 
-		const metaText = [artist, album, event, catalog, genre].filter(Boolean).join(" ");
 		const searchVector = buildWeightedSearchVector({
 			a: data.title,
 			b: metaText,
@@ -640,7 +609,7 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 		let previousImages: string[] = [];
 
 		try {
-			const result = await db.transaction(async (tx) => {
+			const result = await dbNoCache.transaction(async (tx) => {
 				const [existing] = await tx
 					.select({
 						id: sharedReleaseSubmission.id,
@@ -767,7 +736,7 @@ export const rejectSharedReleaseSubmission = createServerFn({ method: "POST" })
 		const reviewNote = normalizeNullableText(data.reviewNote);
 		const reviewedAt = new Date();
 
-		const result = await db.execute<{ id: number; images: string[] }>(sql`
+		const result = await dbNoCache.execute<{ id: number; images: string[] }>(sql`
 			WITH target AS (
 				SELECT id, images
 				FROM ${sharedReleaseSubmission}
@@ -789,7 +758,7 @@ export const rejectSharedReleaseSubmission = createServerFn({ method: "POST" })
 		const rejected = result.rows[0];
 
 		if (!rejected) {
-			const [existing] = await db
+			const [existing] = await dbNoCache
 				.select({ id: sharedReleaseSubmission.id })
 				.from(sharedReleaseSubmission)
 				.where(eq(sharedReleaseSubmission.id, data.id))

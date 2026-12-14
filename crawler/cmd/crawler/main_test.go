@@ -3,7 +3,6 @@ package main
 import (
 	"slices"
 	"testing"
-	"time"
 )
 
 func TestParseCLIArgs(t *testing.T) {
@@ -42,33 +41,17 @@ func TestParseCLIArgs(t *testing.T) {
 }
 
 func TestRunHelpAndErrors(t *testing.T) {
-	if err := run(t.Context(), []string{"--help"}); err != nil {
+	dir := t.TempDir()
+	if err := run(t.Context(), []string{"--dir", dir, "--help"}); err != nil {
 		t.Errorf("run(--help) error = %v", err)
 	}
-	if err := run(t.Context(), []string{"collections", "help"}); err != nil {
+	if err := run(t.Context(), []string{"--dir", dir, "collections", "help"}); err != nil {
 		t.Errorf("run(collections help) error = %v", err)
 	}
-	if err := run(t.Context(), nil); err == nil {
+	if err := run(t.Context(), []string{"--dir", dir}); err == nil {
 		t.Error("expected missing subcommand error")
 	}
-	if err := run(t.Context(), []string{"nope", "transform"}); err == nil {
+	if err := run(t.Context(), []string{"--dir", dir, "nope", "transform"}); err == nil {
 		t.Error("expected unknown command error")
-	}
-}
-
-func TestFormatDuration(t *testing.T) {
-	cases := []struct {
-		d    time.Duration
-		want string
-	}{
-		{500 * time.Millisecond, "500 ms"},
-		{1500 * time.Millisecond, "1.5 s"},
-		{90 * time.Second, "1.5 min"},
-		{2 * time.Hour, "2 hr"},
-	}
-	for _, tc := range cases {
-		if got := formatDuration(tc.d); got != tc.want {
-			t.Errorf("formatDuration(%v) = %q, want %q", tc.d, got, tc.want)
-		}
 	}
 }

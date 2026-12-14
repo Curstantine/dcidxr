@@ -7,27 +7,19 @@ import { sharedRelease, sharedReleaseSubmission } from "db/schema";
 
 import { extractUrlHost } from "@/utils/links";
 
+import { ALLOWED_IMAGE_MIME_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES_PER_RELEASE } from "@/types/sharing";
+
 import { normalizeNullableText } from "./mutation-helpers";
 import { normalizeInfoLinks } from "./validation-helpers";
 
 import { dbNoCache } from "@/db";
 import { env } from "@/env";
 
-export const ALLOWED_IMAGE_MIME_TYPES = new Set([
-	"image/jpeg",
-	"image/png",
-	"image/webp",
-	"image/gif",
-	"image/avif",
-]);
-
-export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-export const MAX_IMAGES_PER_RELEASE = 10;
 const MAX_IMAGE_DIMENSION = 1200;
 const TARGET_IMAGE_BYTES = 500 * 1024;
 const MAX_ANIMATED_IMAGE_BYTES = 2 * 1024 * 1024;
 
-export function isValidChannelImageKey(channel: string, key: string): boolean {
+function isValidChannelImageKey(channel: string, key: string): boolean {
 	return (
 		(key.startsWith(`${channel}/`) || key.startsWith("submissions/")) &&
 		!key.includes("..") &&
@@ -43,6 +35,10 @@ export function resolveR2ImageUrls(keys: string[]): string[] {
 	const r2PublicUrl = env.R2_PUBLIC_URL?.replace(/\/+$/, "");
 	if (!r2PublicUrl) return [];
 	return keys.map((key) => `${r2PublicUrl}/${key.replace(/^\/+/, "")}`);
+}
+
+export function extractFormDataFiles(formData: FormData): File[] {
+	return formData.getAll("files").filter((entry): entry is File => entry instanceof File);
 }
 
 export function validateImageFiles(files: File[]): void {
@@ -102,7 +98,7 @@ function bytesToStream(bytes: Uint8Array): ReadableStream<Uint8Array> {
 	});
 }
 
-export const optimizeUploadedImage = createServerOnlyFn(
+const optimizeUploadedImage = createServerOnlyFn(
 	async (rawBytes: Uint8Array): Promise<Uint8Array | ArrayBuffer> => {
 		const info = await cfEnv.IMAGES.info(bytesToStream(rawBytes));
 		if (info.format === "image/svg+xml" || !("width" in info)) {

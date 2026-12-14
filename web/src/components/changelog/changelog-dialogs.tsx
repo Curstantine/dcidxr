@@ -1,13 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
-import { Button } from "@/components/button";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
-	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 } from "@/components/dialog";
@@ -23,9 +21,9 @@ import {
 } from "@/queries/change-log";
 import type { CircleOption } from "@/queries/circle";
 
-import { useAppForm } from "@/integrations/form";
+import { FormAlert, useAppForm } from "@/integrations/form";
 import { fromDateTimeLocalValue, toDateTimeLocalValue } from "@/utils/date";
-import { splitLines } from "@/utils/form-validators";
+import { splitLines, validateNonNegativeInt } from "@/utils/form-validators";
 import { CHANGE_LOG_ACTION_VALUE_ITEMS } from "@/utils/grammar";
 import { isManualMessageId } from "@/utils/links";
 
@@ -171,14 +169,7 @@ function ChangeLogFormInner({
 			className="flex min-h-0 flex-1 flex-col gap-3"
 		>
 			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-				{serverError && (
-					<div
-						role="alert"
-						className="border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-					>
-						{serverError}
-					</div>
-				)}
+				<FormAlert error={serverError} />
 
 				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 					<form.AppField name="action">
@@ -269,13 +260,7 @@ function ChangeLogFormInner({
 					<form.AppField
 						name="messageIndex"
 						validators={{
-							onChange: ({ value }) => {
-								const trimmed = value.trim();
-								if (trimmed.length > 0 && !/^\d+$/.test(trimmed)) {
-									return "Must be >= 0";
-								}
-								return undefined;
-							},
+							onChange: ({ value }) => validateNonNegativeInt(value),
 						}}
 					>
 						{(field) => <field.TextField label="Index" inputMode="numeric" />}
@@ -296,26 +281,13 @@ function ChangeLogFormInner({
 				</div>
 			</div>
 
-			<DialogFooter className="border-t border-border/60 pt-3">
-				<form.Subscribe selector={(s) => s.isSubmitting}>
-					{(isSubmitting) => (
-						<Button
-							type="button"
-							variant="outline"
-							disabled={isSubmitting}
-							onClick={onClose}
-						>
-							Cancel
-						</Button>
-					)}
-				</form.Subscribe>
-				<form.AppForm>
-					<form.SubmitButton
-						label={isEdit ? "Save changes" : "Create entry"}
-						pendingLabel={isEdit ? "Saving..." : "Creating..."}
-					/>
-				</form.AppForm>
-			</DialogFooter>
+			<form.AppForm>
+				<form.FormDialogFooter
+					onClose={onClose}
+					label={isEdit ? "Save changes" : "Create entry"}
+					pendingLabel={isEdit ? "Saving..." : "Creating..."}
+				/>
+			</form.AppForm>
 		</form>
 	);
 }

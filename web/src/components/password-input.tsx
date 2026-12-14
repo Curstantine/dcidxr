@@ -11,7 +11,7 @@ import { copyToClipboard } from "@/utils/clipboard";
 
 const PASSWORD_CHARSET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*";
 
-export function generateSecurePassword(length = 16): string {
+function generateSecurePassword(length = 16): string {
 	const bytes = new Uint8Array(length);
 	crypto.getRandomValues(bytes);
 	let result = "";

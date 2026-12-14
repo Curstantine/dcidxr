@@ -3,11 +3,11 @@ import { cn } from "cn";
 import { Button, buttonVariants } from "@/components/button";
 import { FieldLegend, FieldSet } from "@/components/field";
 
+import { ALLOWED_IMAGE_ACCEPT, MAX_IMAGES_PER_RELEASE } from "@/types/sharing";
+
 export type ImageDraftItem =
 	| { id: string; kind: "existing"; key: string; url: string }
 	| { id: string; kind: "pending"; file: File; previewUrl: string };
-
-export const MAX_SHARING_IMAGES = 10;
 
 export function SharingCoverManager({
 	fileInputId,
@@ -22,21 +22,21 @@ export function SharingCoverManager({
 	disabled: boolean;
 	onFilesSelected: (files: FileList | null) => void;
 	onMoveImage: (index: number, direction: -1 | 1) => void;
-	onRemoveImage: (index: number) => void;
+	onRemoveImage: (id: string) => void;
 }) {
-	const isLimitReached = images.length >= MAX_SHARING_IMAGES || disabled;
+	const isLimitReached = images.length >= MAX_IMAGES_PER_RELEASE || disabled;
 
 	return (
 		<FieldSet className="gap-1.5 border border-border p-2">
 			<div className="flex items-center justify-between gap-1.5">
 				<FieldLegend variant="label" className="mb-0">
-					Cover images ({images.length}/{MAX_SHARING_IMAGES})
+					Cover images ({images.length}/{MAX_IMAGES_PER_RELEASE})
 				</FieldLegend>
 				<div className="relative">
 					<input
 						id={fileInputId}
 						type="file"
-						accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+						accept={ALLOWED_IMAGE_ACCEPT}
 						multiple
 						disabled={isLimitReached}
 						onChange={(e) => {
@@ -118,7 +118,7 @@ export function SharingCoverManager({
 										aria-label={`Remove cover ${idx + 1}`}
 										title="Remove"
 										className="text-destructive hover:text-destructive"
-										onClick={() => onRemoveImage(idx)}
+										onClick={() => onRemoveImage(img.id)}
 									>
 										<span className="iconify lucide--x" aria-hidden="true" />
 									</Button>

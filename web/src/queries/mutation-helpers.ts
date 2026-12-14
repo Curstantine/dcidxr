@@ -163,7 +163,7 @@ function toHiragana(input: string): string {
 	return out;
 }
 
-export function kanaToRomaji(text: string): string {
+function kanaToRomaji(text: string): string {
 	const hira = toHiragana(text);
 	let out = "";
 
@@ -348,4 +348,24 @@ export function parseCreatedAt(raw?: string): Date {
 		throw new Error("Invalid created date.");
 	}
 	return parsed;
+}
+
+export function normalizeSharedReleaseMetadata(data: {
+	artist?: string | null;
+	album?: string | null;
+	event?: string | null;
+	catalog?: string | null;
+	format?: string | null;
+	genre?: string | null;
+	notes?: string | null;
+}) {
+	const artist = normalizeNullableText(data.artist);
+	const album = normalizeNullableText(data.album);
+	const event = normalizeNullableText(data.event);
+	const catalog = normalizeNullableText(data.catalog);
+	const format = normalizeNullableText(data.format);
+	const genre = normalizeNullableText(data.genre);
+	const notes = normalizeNullableText(data.notes);
+	const metaText = [artist, album, event, catalog, genre].filter(Boolean).join(" ");
+	return { artist, album, event, catalog, format, genre, notes, metaText };
 }

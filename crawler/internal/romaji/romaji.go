@@ -27,8 +27,8 @@ func ClearCache() {
 	cache.Clear()
 }
 
-// HasJapanese returns true if text contains Hiragana, Katakana, Kanji, or Japanese iteration/prolonged marks.
-func HasJapanese(text string) bool {
+// hasJapanese returns true if text contains Hiragana, Katakana, Kanji, or Japanese iteration/prolonged marks.
+func hasJapanese(text string) bool {
 	for _, r := range text {
 		if (r >= 0x3040 && r <= 0x309F) || // Hiragana
 			(r >= 0x30A0 && r <= 0x30FF) || // Katakana
@@ -42,27 +42,11 @@ func HasJapanese(text string) bool {
 	return false
 }
 
-// Romaji memoizes Japanese-to-romaji conversions across goroutines.
-func Romaji(text string) (string, error) {
-	if !HasJapanese(text) {
-		return text, nil
-	}
-	if cached, ok := cache.Load(text); ok {
-		return cached.(string), nil
-	}
-	converted, err := toRomajiUnchecked(text)
-	if err != nil {
-		return "", err
-	}
-	cache.Store(text, converted)
-	return converted, nil
-}
-
 // RomajiIfJapanese converts text to romaji if it contains Japanese characters,
 // returning ("", false, nil) for non-Japanese strings in a single pass.
 // When useCache is true, results are memoized in the shared cache.
 func RomajiIfJapanese(text string, useCache bool) (string, bool, error) {
-	if !HasJapanese(text) {
+	if !hasJapanese(text) {
 		return "", false, nil
 	}
 	if useCache {
@@ -78,14 +62,6 @@ func RomajiIfJapanese(text string, useCache bool) (string, bool, error) {
 		cache.Store(text, converted)
 	}
 	return converted, true, nil
-}
-
-// ToRomaji converts Japanese text to compact (unspaced) ASCII Hepburn romaji.
-func ToRomaji(text string) (string, error) {
-	if !HasJapanese(text) {
-		return text, nil
-	}
-	return toRomajiUnchecked(text)
 }
 
 func toRomajiUnchecked(text string) (string, error) {
@@ -107,7 +83,7 @@ func toRomajiUnchecked(text string) (string, error) {
 		}
 	}
 
-	return KanaToRomaji(kanaBuilder.String()), nil
+	return kanaToRomaji(kanaBuilder.String()), nil
 }
 
 var kanaDigraphs = map[string]string{
@@ -165,8 +141,8 @@ func katakanaToHiragana(s string) []rune {
 	return runes
 }
 
-// KanaToRomaji converts hiragana/katakana to compact Hepburn ASCII romaji.
-func KanaToRomaji(text string) string {
+// kanaToRomaji converts hiragana/katakana to compact Hepburn ASCII romaji.
+func kanaToRomaji(text string) string {
 	hira := katakanaToHiragana(text)
 	var out strings.Builder
 	out.Grow(len(text))

@@ -17,7 +17,7 @@ import type { UserItem } from "@/types/users";
 import { sortOptionSchema } from "./search-helpers";
 
 import { auth } from "@/auth";
-import { dbNoCache as db } from "@/db";
+import { dbNoCache } from "@/db";
 
 const userIdSchema = z.string().check(z.minLength(1, "User ID is required"));
 
@@ -45,7 +45,7 @@ async function revokeSessionsForTarget(
 	targetUserId: string,
 ): Promise<void> {
 	if (targetUserId === context.auth.session.user.id) {
-		await db
+		await dbNoCache
 			.delete(session)
 			.where(
 				and(
@@ -72,7 +72,7 @@ export const fetchUsers = createServerFn({ method: "GET" })
 	.handler(async ({ context }) => {
 		const now = new Date();
 
-		const rows = await db
+		const rows = await dbNoCache
 			.select({
 				id: user.id,
 				name: user.name,
@@ -138,8 +138,6 @@ export const fetchUsers = createServerFn({ method: "GET" })
 		};
 	});
 
-export type FetchUsersShape = Awaited<ReturnType<typeof fetchUsers>>;
-
 export const usersQueryOptions = () =>
 	queryOptions({
 		queryKey: ["users"],
@@ -192,7 +190,7 @@ export const resetUserPassword = createServerFn({ method: "POST" })
 	.validator(resetUserPasswordInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ context, data }) => {
-		const cred = await db.query.account.findFirst({
+		const cred = await dbNoCache.query.account.findFirst({
 			columns: { id: true },
 			where: { userId: data.userId, providerId: "credential" },
 		});
@@ -220,7 +218,7 @@ export const resetUserPassword = createServerFn({ method: "POST" })
 		return { ok: true };
 	});
 
-export const revokeUserSessionsInput = z.object({
+const revokeUserSessionsInput = z.object({
 	userId: userIdSchema,
 });
 
@@ -237,7 +235,7 @@ export const revokeUserSessions = createServerFn({ method: "POST" })
 		return { ok: true };
 	});
 
-export const setUserRoleInput = z.object({
+const setUserRoleInput = z.object({
 	userId: userIdSchema,
 	role: z.enum(["admin", "user"]),
 });
@@ -266,7 +264,7 @@ export const setUserRole = createServerFn({ method: "POST" })
 		return { ok: true };
 	});
 
-export const deleteUserInput = z.object({
+const deleteUserInput = z.object({
 	userId: userIdSchema,
 });
 
@@ -279,7 +277,7 @@ export const deleteUser = createServerFn({ method: "POST" })
 			throw new Error("You cannot delete your own account.");
 		}
 
-		const target = await db.query.user.findFirst({
+		const target = await dbNoCache.query.user.findFirst({
 			columns: { id: true, role: true },
 			where: { id: data.userId },
 		});

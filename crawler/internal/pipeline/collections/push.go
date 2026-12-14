@@ -3,11 +3,9 @@ package collections
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -23,8 +21,6 @@ import (
 )
 
 const (
-	syncConcurrency        = 8
-	chunkSize              = 1000
 	circleTxChunkSize      = 250
 	chunkTrackBudget       = 15000
 	releaseInsertChunkSize = 2000
@@ -58,7 +54,7 @@ var (
 			$13::text[]
 		) AS v(name, mega_links, status, status_text, message_id, created_at, modified_at, a_text, a_romaji, b_text, b_romaji, c_text, c_romaji)
 		RETURNING id, name
-	`, db.SearchVectorSQLExpr("v.a_text", "v.a_romaji", "v.b_text", "v.b_romaji", "v.c_text", "v.c_romaji"))
+	`, db.SearchVectorSQLExprPrefix("v"))
 
 	bulkUpdateCirclesSQL = fmt.Sprintf(`
 		UPDATE collection_circle AS c
@@ -88,7 +84,7 @@ var (
 			$15::text[]
 		) AS v(id, name, mega_links, status, status_text, message_id, created_at, modified_at, update_sv, a_text, a_romaji, b_text, b_romaji, c_text, c_romaji)
 		WHERE c.id = v.id
-	`, db.SearchVectorSQLExpr("v.a_text", "v.a_romaji", "v.b_text", "v.b_romaji", "v.c_text", "v.c_romaji"))
+	`, db.SearchVectorSQLExprPrefix("v"))
 )
 
 type existingCircleRow struct {
@@ -162,11 +158,7 @@ func normalizeStringPtr(s *string) *string {
 	if s == nil {
 		return nil
 	}
-	trimmed := strings.TrimSpace(*s)
-	if trimmed == "" {
-		return nil
-	}
-	return new(trimmed)
+	return normalizeStr(*s)
 }
 
 func normalizeStr(s string) *string {
@@ -225,17 +217,6 @@ func bytesToMB(sizeBytes int64) int32 {
 	const mib = 1024 * 1024
 	mb := (sizeBytes + mib - 1) / mib
 	return max(1, int32(mb))
-}
-
-func marshalStringArrayJSON(items []string) (string, error) {
-	if len(items) == 0 {
-		return "[]", nil
-	}
-	b, err := json.Marshal(items)
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
 }
 
 func normalizeCircle(c model.CrawledGroup) (model.CrawledGroup, error) {
@@ -539,8 +520,8 @@ func planCircleSync(
 		!work.PtrEqual(currentCircle.messageID, group.MessageID) ||
 		!slices.Equal(currentCircle.megaLinks, group.Links)
 
-	nextCreatedAt := db.ParseModifiedAt(group.CreatedAt)
-	nextModAt := db.ParseModifiedAt(group.ModifiedAt)
+	nextCreatedAt := db.ParseTimestamp(group.CreatedAt)
+	nextModAt := db.ParseTimestamp(group.ModifiedAt)
 	hasRelChanges := len(toDeleteIDs) > 0 || len(releasesToInsert) > 0 || len(releasesToUpdate) > 0 || len(releaseIDsClearTrk) > 0
 	if !isNew && !metaChanged && !hasRelChanges {
 		needsMod := db.NeedsModifiedAtUpdate(currentCircle.modifiedAt, nextModAt)
@@ -605,11 +586,8 @@ func planCircleSync(
 
 func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*preparedCirclePlan) (chunkStat, error) {
 	var stat chunkStat
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	err := db.WithFastTx(ctx, pool, func(tx pgx.Tx) error {
 		stat = chunkStat{}
-		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = off"); err != nil {
-			return err
-		}
 
 		circleIDs := make([]int32, len(plans))
 		var newPlanIndices []int
@@ -633,16 +611,11 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 			messageIDs := make([]*string, n)
 			createdAts := make([]*time.Time, n)
 			modifiedAts := make([]*time.Time, n)
-			aText := make([]string, n)
-			aRomaji := make([]string, n)
-			bText := make([]string, n)
-			bRomaji := make([]string, n)
-			cText := make([]string, n)
-			cRomaji := make([]string, n)
+			searchCols := db.NewWeightedSearchColumns(n)
 
 			for j, idx := range newPlanIndices {
 				p := plans[idx]
-				lj, err := marshalStringArrayJSON(p.nextLinks)
+				lj, err := db.MarshalStringArrayJSON(p.nextLinks)
 				if err != nil {
 					return err
 				}
@@ -653,17 +626,12 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 				messageIDs[j] = p.nextMessageID
 				createdAts[j] = p.nextCreatedAt
 				modifiedAts[j] = p.nextModifiedAt
-				aText[j] = p.search.AText
-				aRomaji[j] = p.search.ARomaji
-				bText[j] = p.search.BText
-				bRomaji[j] = p.search.BRomaji
-				cText[j] = p.search.CText
-				cRomaji[j] = p.search.CRomaji
+				searchCols.Set(j, p.search)
 			}
 
 			rows, err := tx.Query(ctx, bulkInsertCirclesSQL,
 				names, linksJSON, statuses, statusTexts, messageIDs, createdAts, modifiedAts,
-				aText, aRomaji, bText, bRomaji, cText, cRomaji,
+				searchCols.AText, searchCols.ARomaji, searchCols.BText, searchCols.BRomaji, searchCols.CText, searchCols.CRomaji,
 			)
 			if err != nil {
 				return err
@@ -697,7 +665,7 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 		}
 		if len(allDeleteReleaseIDs) > 0 {
 			stat.deleted += len(allDeleteReleaseIDs)
-			if err := db.DeleteByIDsInChunks(ctx, tx, "collection_release", "id", allDeleteReleaseIDs, chunkSize); err != nil {
+			if err := db.DeleteByIDsInChunks(ctx, tx, "collection_release", "id", allDeleteReleaseIDs, db.DefaultChunkSize); err != nil {
 				return err
 			}
 		}
@@ -709,7 +677,7 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 		}
 		if len(allReleasesToUpdate) > 0 {
 			stat.updated += len(allReleasesToUpdate)
-			for uChunk := range slices.Chunk(allReleasesToUpdate, chunkSize) {
+			for uChunk := range slices.Chunk(allReleasesToUpdate, db.DefaultChunkSize) {
 				uIDs := make([]int32, len(uChunk))
 				uNames := make([]string, len(uChunk))
 				uSizes := make([]int32, len(uChunk))
@@ -735,7 +703,7 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 			allClearTrackRelIDs = append(allClearTrackRelIDs, plan.releaseIDsClearTrk...)
 		}
 		if len(allClearTrackRelIDs) > 0 {
-			if err := db.DeleteByIDsInChunks(ctx, tx, "collection_track", "release_id", allClearTrackRelIDs, chunkSize); err != nil {
+			if err := db.DeleteByIDsInChunks(ctx, tx, "collection_track", "release_id", allClearTrackRelIDs, db.DefaultChunkSize); err != nil {
 				return err
 			}
 		}
@@ -838,19 +806,14 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 			createdAts := make([]*time.Time, n)
 			modifiedAts := make([]*time.Time, n)
 			updateSV := make([]bool, n)
-			aText := make([]string, n)
-			aRomaji := make([]string, n)
-			bText := make([]string, n)
-			bRomaji := make([]string, n)
-			cText := make([]string, n)
-			cRomaji := make([]string, n)
+			searchCols := db.NewWeightedSearchColumns(n)
 
 			for j, idx := range existingPlanIndices {
 				p := plans[idx]
 				if p.metaChanged {
 					stat.updated++
 				}
-				lj, err := marshalStringArrayJSON(p.nextLinks)
+				lj, err := db.MarshalStringArrayJSON(p.nextLinks)
 				if err != nil {
 					return err
 				}
@@ -863,17 +826,12 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 				createdAts[j] = p.nextCreatedAt
 				modifiedAts[j] = p.nextModifiedAt
 				updateSV[j] = p.searchChanged
-				aText[j] = p.search.AText
-				aRomaji[j] = p.search.ARomaji
-				bText[j] = p.search.BText
-				bRomaji[j] = p.search.BRomaji
-				cText[j] = p.search.CText
-				cRomaji[j] = p.search.CRomaji
+				searchCols.Set(j, p.search)
 			}
 
 			if _, err := tx.Exec(ctx, bulkUpdateCirclesSQL,
 				ids, names, linksJSON, statuses, statusTexts, messageIDs, createdAts, modifiedAts, updateSV,
-				aText, aRomaji, bText, bRomaji, cText, cRomaji,
+				searchCols.AText, searchCols.ARomaji, searchCols.BText, searchCols.BRomaji, searchCols.CText, searchCols.CRomaji,
 			); err != nil {
 				return err
 			}
@@ -962,33 +920,30 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 		matchedExisting := matchExistingCircles(circles, existingByName)
 
 		toSync := make([]model.CrawledGroup, 0, len(circles))
-		var skippedCreatedAt []db.CreatedAtUpdate
+		var skippedCreatedAt []db.TimestampUpdate
 		skippedCount := 0
 		for _, g := range circles {
 			if existing, ok := matchedExisting[g.Circle]; ok && existing.name == g.Circle && db.ShouldSkipByModifiedAt(existing.modifiedAt, g.ModifiedAt, cfg.ForceFull) {
 				skippedCount++
-				if srcCreatedAt := db.ParseModifiedAt(g.CreatedAt); db.NeedsCreatedAtUpdate(existing.createdAt, srcCreatedAt) {
-					skippedCreatedAt = append(skippedCreatedAt, db.CreatedAtUpdate{ID: existing.id, CreatedAt: *srcCreatedAt})
+				if srcCreatedAt := db.ParseTimestamp(g.CreatedAt); db.NeedsCreatedAtUpdate(existing.createdAt, srcCreatedAt) {
+					skippedCreatedAt = append(skippedCreatedAt, db.TimestampUpdate{ID: existing.id, Time: *srcCreatedAt})
 				}
 				continue
 			}
 			toSync = append(toSync, g)
 		}
-		if err := db.BatchUpdateCreatedAt(ctx, pool, "collection_circle", "id", skippedCreatedAt, chunkSize); err != nil {
+		if err := db.BatchUpdateCreatedAt(ctx, pool, "collection_circle", "id", skippedCreatedAt, db.DefaultChunkSize); err != nil {
 			return err
 		}
 
 		circleChunks := buildWeightedChunks(toSync, circleTxChunkSize, chunkTrackBudget)
-		activeWorkers := min(syncConcurrency, max(1, len(circleChunks)))
-		planConcurrency := max(1, runtime.GOMAXPROCS(0)/activeWorkers)
+		activeWorkers := min(db.SyncConcurrency, max(1, len(circleChunks)))
+		planConcurrency := work.SubConcurrency(activeWorkers)
 		var processed atomic.Int64
 		var modAtUpdated atomic.Int64
 
-		stats, err := work.Map(ctx, circleChunks, syncConcurrency, func(ctx context.Context, chunk []model.CrawledGroup) (chunkStat, error) {
-			stat, err := work.DoValue(ctx, work.RetryOptions{
-				MaxAttempts: 3,
-				BaseDelay:   time.Second,
-			}, func(ctx context.Context) (chunkStat, error) {
+		stats, err := work.Map(ctx, circleChunks, db.SyncConcurrency, func(ctx context.Context, chunk []model.CrawledGroup) (chunkStat, error) {
+			stat, err := work.DoValue(ctx, db.BatchRetryOptions, func(ctx context.Context) (chunkStat, error) {
 				existingCircleIDs := make([]int32, 0, len(chunk))
 				for _, g := range chunk {
 					if row, ok := matchedExisting[g.Circle]; ok {
@@ -1013,8 +968,8 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 					return chunkStat{}, err
 				}
 
-				var modAtOnly []db.ModifiedAtUpdate
-				var createdAtOnly []db.CreatedAtUpdate
+				var modAtOnly []db.TimestampUpdate
+				var createdAtOnly []db.TimestampUpdate
 				var plans []*preparedCirclePlan
 				for _, p := range maybePlans {
 					if p == nil {
@@ -1022,19 +977,19 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 					}
 					if p.modifiedAtOnly || p.createdAtOnly {
 						if p.modifiedAtOnly && p.nextModifiedAt != nil {
-							modAtOnly = append(modAtOnly, db.ModifiedAtUpdate{ID: p.circleID, ModifiedAt: *p.nextModifiedAt})
+							modAtOnly = append(modAtOnly, db.TimestampUpdate{ID: p.circleID, Time: *p.nextModifiedAt})
 						}
 						if p.createdAtOnly && p.nextCreatedAt != nil {
-							createdAtOnly = append(createdAtOnly, db.CreatedAtUpdate{ID: p.circleID, CreatedAt: *p.nextCreatedAt})
+							createdAtOnly = append(createdAtOnly, db.TimestampUpdate{ID: p.circleID, Time: *p.nextCreatedAt})
 						}
 						continue
 					}
 					plans = append(plans, p)
 				}
-				if err := db.BatchUpdateModifiedAt(ctx, pool, "collection_circle", "id", modAtOnly, chunkSize); err != nil {
+				if err := db.BatchUpdateModifiedAt(ctx, pool, "collection_circle", "id", modAtOnly, db.DefaultChunkSize); err != nil {
 					return chunkStat{}, err
 				}
-				if err := db.BatchUpdateCreatedAt(ctx, pool, "collection_circle", "id", createdAtOnly, chunkSize); err != nil {
+				if err := db.BatchUpdateCreatedAt(ctx, pool, "collection_circle", "id", createdAtOnly, db.DefaultChunkSize); err != nil {
 					return chunkStat{}, err
 				}
 

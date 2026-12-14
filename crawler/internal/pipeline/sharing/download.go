@@ -7,13 +7,11 @@ import (
 	"io"
 	"log/slog"
 	"maps"
-	"math"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -44,16 +42,8 @@ func (e *httpDownloadError) Error() string {
 }
 
 func parseRetryAfterHeader(raw string) time.Duration {
-	if raw == "" {
-		return 2 * time.Second
-	}
-	if sec, err := strconv.ParseFloat(raw, 64); err == nil && sec >= 0 {
-		d := time.Duration(math.Ceil(sec*1000)) * time.Millisecond
+	if d, ok := work.ParseRetryAfterHeader(raw); ok {
 		return min(30*time.Second, max(time.Second, d))
-	}
-	if ts, err := http.ParseTime(raw); err == nil {
-		diff := time.Until(ts)
-		return min(30*time.Second, max(time.Second, diff))
 	}
 	return 2 * time.Second
 }
@@ -68,10 +58,11 @@ func downloadAttachmentBuffer(ctx context.Context, client *http.Client, rawURL s
 			}
 			return true
 		},
-		OnRetry: func(err error, _ int, _ time.Duration) {
+		RetryDelay: func(err error, defaultDelay time.Duration) time.Duration {
 			if he, ok := errors.AsType[*httpDownloadError](err); ok && he.RetryAfter > 0 {
-				_ = work.Sleep(ctx, he.RetryAfter)
+				return he.RetryAfter
 			}
+			return defaultDelay
 		},
 	}, func(ctx context.Context) ([]byte, error) {
 		reqCtx, cancel := context.WithTimeout(ctx, downloadTimeout)
@@ -283,13 +274,7 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 
 	if len(toDownload) > 0 {
 		optConcurrency := max(1, runtime.GOMAXPROCS(0))
-
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.MaxIdleConns = 128
-		transport.MaxIdleConnsPerHost = 32
-		transport.IdleConnTimeout = 90 * time.Second
-		transport.ForceAttemptHTTP2 = true
-		httpClient := &http.Client{Transport: transport}
+		httpClient := work.NewHTTPClient(0, 128, 32)
 
 		taskCh := make(chan downloadTask, downloadConcurrency*2)
 		optCh := make(chan downloadedPayload, optConcurrency*2)

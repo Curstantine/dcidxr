@@ -118,17 +118,8 @@ type Client struct {
 }
 
 func NewClient() *Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.MaxIdleConns = 128
-	transport.MaxIdleConnsPerHost = 64
-	transport.IdleConnTimeout = 90 * time.Second
-	transport.ForceAttemptHTTP2 = true
-
 	c := &Client{
-		http: &http.Client{
-			Timeout:   30 * time.Second,
-			Transport: transport,
-		},
+		http: work.NewHTTPClient(30*time.Second, 128, 64),
 	}
 	c.counterID.Store(rand.Int64N(10_000_000_000))
 	return c
@@ -228,10 +219,8 @@ func decryptNodeName(folderAESKey []byte, rawKeys, rawAttr string) (string, bool
 		return "", false
 	}
 	for alt := range strings.SplitSeq(rawKeys, "/") {
-		_, encodedKey, hasColon := strings.Cut(alt, ":")
-		if !hasColon {
-			encodedKey = alt
-		} else if idx := strings.LastIndexByte(alt, ':'); idx >= 0 {
+		encodedKey := alt
+		if idx := strings.LastIndexByte(alt, ':'); idx >= 0 {
 			encodedKey = alt[idx+1:]
 		}
 		nodeKey, err := DecodeBase64(encodedKey)

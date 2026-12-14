@@ -9,7 +9,7 @@ import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
-import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
+import { InfiniteResultsSection, ResultListItem, ResultsFallback } from "@/components/results-list";
 import { ActiveFilterBanner, AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 import { SortSelect } from "@/components/sort-select";
@@ -46,14 +46,7 @@ export const Route = createFileRoute("/missing")({
 		meta: [{ title: "#missing-discog | Doujin Cafe Indexer" }],
 	}),
 	validateSearch: missingRouteSearchInput,
-	loaderDeps: ({ search }) => ({
-		search: search.search,
-		searchType: search.searchType,
-		format: search.format,
-		messageId: search.messageId,
-		circleId: search.circleId,
-		sort: search.sort,
-	}),
+	loaderDeps: ({ search }) => search,
 	loader: async ({ context, deps }) => {
 		context.queryClient.query(serverMetaQueryOptions(MISSING_META_KEYS)).catch(noop);
 		return context.queryClient
@@ -94,17 +87,7 @@ function RouteComponent() {
 		>
 			<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />
 
-			<Suspense
-				fallback={
-					<div
-						role="status"
-						aria-live="polite"
-						className="py-8 text-center text-sm text-muted-foreground"
-					>
-						Loading...
-					</div>
-				}
-			>
+			<Suspense fallback={<ResultsFallback />}>
 				<Results
 					isAdmin={isAdmin}
 					onEdit={(id) => setEditId(id)}
@@ -138,16 +121,7 @@ function RouteComponent() {
 }
 
 function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
-	const { search, searchType, format, messageId, circleId, sort } = Route.useSearch({
-		select: ({ search, searchType, format, messageId, circleId, sort }) => ({
-			search,
-			searchType,
-			format,
-			messageId,
-			circleId,
-			sort,
-		}),
-	});
+	const { search, searchType, format, messageId, circleId, sort } = Route.useSearch();
 
 	const isFts = searchType === "all" && Boolean(search?.trim());
 	const effectiveSort = resolveEffectiveSort(sort, isFts);
@@ -155,22 +129,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
 		to: "/missing",
 		debouncerKey: "HandleMissingSearchChange",
-		buildPreloadSearch: (searchValue) => ({
-			search: searchValue || undefined,
-			searchType,
-			format,
-			messageId,
-			circleId,
-			sort,
-		}),
-		buildNavigateSearch: (searchValue) => ({
-			search: searchValue || undefined,
-			searchType,
-			format,
-			messageId,
-			circleId,
-			sort,
-		}),
+		currentSearch: { search, searchType, format, messageId, circleId, sort },
 	});
 
 	return (
@@ -190,16 +149,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					value={searchType}
 					ariaLabel="Search type"
 					placeholder="Query"
-					onValueChange={(value) => {
-						navigateWithSearch(inputRef.current?.value, {
-							search: inputRef.current?.value || undefined,
-							searchType: value,
-							format,
-							messageId,
-							circleId,
-							sort,
-						});
-					}}
+					onValueChange={(value) => navigateWithSearch({ searchType: value })}
 				/>
 
 				<SearchInput
@@ -218,31 +168,13 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					value={format}
 					ariaLabel="Missing format"
 					placeholder="Format"
-					onValueChange={(value) => {
-						navigateWithSearch(inputRef.current?.value, {
-							search: inputRef.current?.value || undefined,
-							searchType,
-							format: value,
-							messageId,
-							circleId,
-							sort,
-						});
-					}}
+					onValueChange={(value) => navigateWithSearch({ format: value })}
 				/>
 
 				<SortSelect
 					value={effectiveSort}
 					showRelevance={isFts}
-					onValueChange={(value) => {
-						navigateWithSearch(inputRef.current?.value, {
-							search: inputRef.current?.value || undefined,
-							searchType,
-							format,
-							messageId,
-							circleId,
-							sort: value,
-						});
-					}}
+					onValueChange={(value) => navigateWithSearch({ sort: value })}
 				/>
 
 				{isAdmin && (
@@ -290,16 +222,7 @@ function Results({
 	onEdit: (id: number) => void;
 	onDelete: (target: { id: number; circleName: string }) => void;
 }) {
-	const { search, searchType, format, messageId, circleId, sort } = Route.useSearch({
-		select: ({ search, searchType, format, messageId, circleId, sort }) => ({
-			search,
-			searchType,
-			format,
-			messageId,
-			circleId,
-			sort,
-		}),
-	});
+	const { search, searchType, format, messageId, circleId, sort } = Route.useSearch();
 
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
 		missingInfiniteQueryOptions({ search, searchType, format, messageId, circleId, sort }),

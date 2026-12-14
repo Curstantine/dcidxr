@@ -24,7 +24,7 @@ const EXACT_HOST_ICONS: Record<string, IconSpec> = {
 	"vk.ru": { className: "bxl--vk text-[#0077FF]" },
 };
 
-export function getDownloadHostIcon(host: string): IconSpec | null {
+function getDownloadHostIcon(host: string): IconSpec | null {
 	const normalized = host
 		.trim()
 		.replace(/^www\./i, "")

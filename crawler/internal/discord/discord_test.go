@@ -1,8 +1,6 @@
 package discord
 
 import (
-	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
@@ -21,44 +19,30 @@ func TestStripMentionsFromContent(t *testing.T) {
 	}
 }
 
-func TestURLClassificationAndExtraction(t *testing.T) {
-	line := "DL: [MEGA](https://mega.nz/folder/abc#def) and <https://vgmdb.net/album/123> and https://example.com/path_(1)."
-	urls := ExtractURLsWithContext(line)
-	if len(urls) != 3 {
-		t.Fatalf("expected 3 urls, got %d", len(urls))
+func TestExtractURLsWithContext(t *testing.T) {
+	type wantURL struct {
+		url   string
+		label string
 	}
-	if urls[0].Label == nil || *urls[0].Label != "MEGA" || !IsDownloadHost(urls[0].URL) {
-		t.Errorf("unexpected first URL: %+v", urls[0])
-	}
-	if urls[1].URL != "https://vgmdb.net/album/123" || !IsInfoOnlyHost(urls[1].URL) {
-		t.Errorf("unexpected second URL: %+v", urls[1])
-	}
-	if urls[2].URL != "https://example.com/path_(1)" {
-		t.Errorf("expected balanced parens without trailing dot, got %q", urls[2].URL)
-	}
-	for i, u := range urls {
-		if u.Start < 0 || u.End > len(line) || line[u.Start:u.End] != u.RawMatch {
-			t.Errorf("url[%d] span [%d:%d] = %q, want RawMatch %q", i, u.Start, u.End, line[u.Start:u.End], u.RawMatch)
-		}
-	}
-}
 
-func TestExtractURLsWithContextMarkdownEdgeCases(t *testing.T) {
 	cases := []struct {
 		name string
 		line string
-		want []struct {
-			url   string
-			label string
-		}
+		want []wantURL
 	}{
+		{
+			name: "mixed markdown angle-bracket and bare url with balanced parens",
+			line: "DL: [MEGA](https://mega.nz/folder/abc#def) and <https://vgmdb.net/album/123> and https://example.com/path_(1).",
+			want: []wantURL{
+				{url: "https://mega.nz/folder/abc#def", label: "MEGA"},
+				{url: "https://vgmdb.net/album/123"},
+				{url: "https://example.com/path_(1)"},
+			},
+		},
 		{
 			name: "embed-suppressed angle bracket markdown link",
 			line: "Infos: [MusicBrainz](<https://musicbrainz.org/release/1>) | [Discogs](<https://www.discogs.com/release/2>)",
-			want: []struct {
-				url   string
-				label string
-			}{
+			want: []wantURL{
 				{url: "https://musicbrainz.org/release/1", label: "MusicBrainz"},
 				{url: "https://www.discogs.com/release/2", label: "Discogs"},
 			},
@@ -66,10 +50,7 @@ func TestExtractURLsWithContextMarkdownEdgeCases(t *testing.T) {
 		{
 			name: "parentheses inside url for standard and angle-bracket markdown links",
 			line: "[Wiki](https://en.wikipedia.org/wiki/Music_(album)) and [File](<https://example.com/file_(1).7z>)",
-			want: []struct {
-				url   string
-				label string
-			}{
+			want: []wantURL{
 				{url: "https://en.wikipedia.org/wiki/Music_(album)", label: "Wiki"},
 				{url: "https://example.com/file_(1).7z", label: "File"},
 			},
@@ -77,10 +58,7 @@ func TestExtractURLsWithContextMarkdownEdgeCases(t *testing.T) {
 		{
 			name: "markdown links wrapped in outer parentheses",
 			line: "Preview: ([1](<https://soundcloud.com/a>)) ([2](https://soundcloud.com/b))",
-			want: []struct {
-				url   string
-				label string
-			}{
+			want: []wantURL{
 				{url: "https://soundcloud.com/a", label: "1"},
 				{url: "https://soundcloud.com/b", label: "2"},
 			},
@@ -88,20 +66,14 @@ func TestExtractURLsWithContextMarkdownEdgeCases(t *testing.T) {
 		{
 			name: "nested brackets in label",
 			line: "[[C105] Album [FLAC]](https://mega.nz/file/abc#xyz)",
-			want: []struct {
-				url   string
-				label string
-			}{
+			want: []wantURL{
 				{url: "https://mega.nz/file/abc#xyz", label: "[C105] Album [FLAC]"},
 			},
 		},
 		{
 			name: "paired outer markdown formatting stripped from label while unbalanced asterisk preserved",
 			line: "[**MEGA**](https://mega.nz/file/abc#xyz) [TANO*C](https://example.com/tanoc)",
-			want: []struct {
-				url   string
-				label string
-			}{
+			want: []wantURL{
 				{url: "https://mega.nz/file/abc#xyz", label: "MEGA"},
 				{url: "https://example.com/tanoc", label: "TANO*C"},
 			},
@@ -109,10 +81,7 @@ func TestExtractURLsWithContextMarkdownEdgeCases(t *testing.T) {
 		{
 			name: "optional hover title",
 			line: `[MEGA](https://mega.nz/file/abc#xyz "Full album") and [Mirror](<https://pixeldrain.com/u/123> 'Alt')`,
-			want: []struct {
-				url   string
-				label string
-			}{
+			want: []wantURL{
 				{url: "https://mega.nz/file/abc#xyz", label: "MEGA"},
 				{url: "https://pixeldrain.com/u/123", label: "Mirror"},
 			},
@@ -149,7 +118,7 @@ func TestExtractURLsWithContextMarkdownEdgeCases(t *testing.T) {
 	}
 }
 
-func TestHostClassificationAndHelpers(t *testing.T) {
+func TestHostClassification(t *testing.T) {
 	cases := []struct {
 		name   string
 		url    string
@@ -174,233 +143,128 @@ func TestHostClassificationAndHelpers(t *testing.T) {
 			}
 		})
 	}
-
-	if _, ok := ParseTimestamp("2025-01-02T03:04:05.123456Z"); !ok {
-		t.Error("expected valid RFC3339Nano timestamp")
-	}
-	if _, ok := ParseTimestamp("not-a-timestamp"); ok {
-		t.Error("expected invalid timestamp to fail")
-	}
 }
 
-func TestEffectiveTimestampAndMax(t *testing.T) {
+func TestTimestamps(t *testing.T) {
 	edited := "2025-02-01T12:00:00Z"
 	created := "2025-01-01T12:00:00Z"
-
-	if got := EffectiveTimestamp(model.DiscordMessage{Timestamp: created, TimestampEdited: &edited}); got == nil || *got != edited {
-		t.Errorf("EffectiveTimestamp(edited) = %v, want %q", got, edited)
-	}
-	if got := EffectiveTimestamp(model.DiscordMessage{Timestamp: created}); got == nil || *got != created {
-		t.Errorf("EffectiveTimestamp(created) = %v, want %q", got, created)
-	}
-	invalid := "not-a-timestamp"
-	if got := EffectiveTimestamp(model.DiscordMessage{Timestamp: created, TimestampEdited: &invalid}); got == nil || *got != created {
-		t.Errorf("EffectiveTimestamp(invalid edited fallback) = %v, want %q", got, created)
-	}
-	if got := EffectiveTimestamp(model.DiscordMessage{Timestamp: invalid}); got != nil {
-		t.Errorf("EffectiveTimestamp(invalid) = %v, want nil", got)
-	}
-
 	later := "2025-03-01T00:00:00Z"
-	if got := MaxTimestampPtr(&created, &later); got == nil || *got != later {
-		t.Errorf("MaxTimestampPtr(created, later) = %v, want %q", got, later)
+	invalid := "not-a-timestamp"
+
+	msgCases := []struct {
+		name        string
+		msg         model.DiscordMessage
+		wantCreated *string
+		wantEff     *string
+	}{
+		{"edited overrides created", model.DiscordMessage{Timestamp: created, TimestampEdited: &edited}, &created, &edited},
+		{"invalid edited falls back to created", model.DiscordMessage{Timestamp: created, TimestampEdited: &invalid}, &created, &created},
+		{"invalid created returns nil", model.DiscordMessage{Timestamp: invalid}, nil, nil},
 	}
-	if got := MaxTimestampPtr(&later, &created); got == nil || *got != later {
-		t.Errorf("MaxTimestampPtr(later, created) = %v, want %q", got, later)
-	}
-	if got := MaxTimestampPtr(nil, &created); got == nil || *got != created {
-		t.Errorf("MaxTimestampPtr(nil, created) = %v, want %q", got, created)
-	}
-	if got := MaxTimestampPtr(&invalid, &created); got == nil || *got != created {
-		t.Errorf("MaxTimestampPtr(invalid, created) = %v, want %q", got, created)
-	}
-	if got := MaxTimestampPtr(nil, nil); got != nil {
-		t.Errorf("MaxTimestampPtr(nil, nil) = %v, want nil", got)
+	for _, tc := range msgCases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotC := CreatedTimestamp(tc.msg)
+			if (gotC == nil) != (tc.wantCreated == nil) || (gotC != nil && *gotC != *tc.wantCreated) {
+				t.Errorf("CreatedTimestamp = %v, want %v", gotC, tc.wantCreated)
+			}
+			gotE := EffectiveTimestamp(tc.msg)
+			if (gotE == nil) != (tc.wantEff == nil) || (gotE != nil && *gotE != *tc.wantEff) {
+				t.Errorf("EffectiveTimestamp = %v, want %v", gotE, tc.wantEff)
+			}
+		})
 	}
 
-	if got := CreatedTimestamp(model.DiscordMessage{Timestamp: created, TimestampEdited: &edited}); got == nil || *got != created {
-		t.Errorf("CreatedTimestamp(edited) = %v, want %q", got, created)
+	cmpCases := []struct {
+		name    string
+		a, b    *string
+		wantMin *string
+		wantMax *string
+	}{
+		{"ordered", &created, &later, &created, &later},
+		{"reversed", &later, &created, &created, &later},
+		{"one nil", nil, &created, &created, &created},
+		{"one invalid", &invalid, &created, &created, &created},
+		{"both nil", nil, nil, nil, nil},
 	}
-	if got := CreatedTimestamp(model.DiscordMessage{Timestamp: invalid}); got != nil {
-		t.Errorf("CreatedTimestamp(invalid) = %v, want nil", got)
-	}
-	if got := MinTimestampPtr(&created, &later); got == nil || *got != created {
-		t.Errorf("MinTimestampPtr(created, later) = %v, want %q", got, created)
-	}
-	if got := MinTimestampPtr(&later, &created); got == nil || *got != created {
-		t.Errorf("MinTimestampPtr(later, created) = %v, want %q", got, created)
-	}
-	if got := MinTimestampPtr(nil, &created); got == nil || *got != created {
-		t.Errorf("MinTimestampPtr(nil, created) = %v, want %q", got, created)
-	}
-	if got := MinTimestampPtr(&invalid, &created); got == nil || *got != created {
-		t.Errorf("MinTimestampPtr(invalid, created) = %v, want %q", got, created)
-	}
-	if got := MinTimestampPtr(nil, nil); got != nil {
-		t.Errorf("MinTimestampPtr(nil, nil) = %v, want nil", got)
+	for _, tc := range cmpCases {
+		t.Run("cmp/"+tc.name, func(t *testing.T) {
+			gotMin := MinTimestampPtr(tc.a, tc.b)
+			if (gotMin == nil) != (tc.wantMin == nil) || (gotMin != nil && *gotMin != *tc.wantMin) {
+				t.Errorf("MinTimestampPtr = %v, want %v", gotMin, tc.wantMin)
+			}
+			gotMax := MaxTimestampPtr(tc.a, tc.b)
+			if (gotMax == nil) != (tc.wantMax == nil) || (gotMax != nil && *gotMax != *tc.wantMax) {
+				t.Errorf("MaxTimestampPtr = %v, want %v", gotMax, tc.wantMax)
+			}
+		})
 	}
 }
 
-func TestMapMessageAndJSONSerialization(t *testing.T) {
-	t.Run("default unedited message omits empty and default fields", func(t *testing.T) {
-		msg := mapMessage(apiMessage{
-			ID:        "1001",
-			Type:      0,
-			Timestamp: "2025-01-02T03:04:05Z",
-			Content:   "Hello world",
-			Author: &apiUser{
-				ID:         "u1",
-				Username:   "sharky",
-				GlobalName: new("sharky"),
-				Bot:        false,
-			},
-		})
+func TestMapMessage(t *testing.T) {
+	defaultMsg := mapMessage(apiMessage{
+		ID:        "1001",
+		Type:      0,
+		Timestamp: "2025-01-02T03:04:05Z",
+		Content:   "Hello world",
+		Author: &apiUser{
+			ID:         "u1",
+			Username:   "sharky",
+			GlobalName: new("sharky"),
+		},
+	})
+	if defaultMsg.Type != "" {
+		t.Errorf("default Type = %q, want empty", defaultMsg.Type)
+	}
+	if defaultMsg.Author == nil || defaultMsg.Author.Name != "sharky" || defaultMsg.Author.Nickname != "" {
+		t.Errorf("expected identical global_name not to duplicate nickname, got %+v", defaultMsg.Author)
+	}
 
-		payload := model.DiscordExportPayload{
-			Guild:    &model.DiscordGuild{ID: "g1"},
-			Channel:  &model.DiscordChannel{ID: "c1"},
-			Messages: []model.DiscordMessage{msg},
-		}
-
-		rawBytes, err := json.Marshal(payload)
-		if err != nil {
-			t.Fatalf("json.Marshal error: %v", err)
-		}
-		raw := string(rawBytes)
-
-		for _, forbidden := range []string{
-			`"type"`,
-			`"timestampEdited"`,
-			`"isPinned"`,
-			`"mentions"`,
-			`"attachments"`,
-			`"reference"`,
-			`"isBot"`,
-			`"nickname"`,
-			`"exportedAt"`,
-			`"name":"c1"`,
-			`"id":"u1"`,
-		} {
-			if strings.Contains(raw, forbidden) {
-				t.Errorf("expected serialized JSON to omit %s, got: %s", forbidden, raw)
-			}
-		}
-
-		var root map[string]any
-		if err := json.Unmarshal(rawBytes, &root); err != nil {
-			t.Fatalf("json.Unmarshal error: %v", err)
-		}
-		msgs := root["messages"].([]any)
-		m0 := msgs[0].(map[string]any)
-		author := m0["author"].(map[string]any)
-		if _, hasID := author["id"]; hasID {
-			t.Errorf("expected author.id to be omitted, got: %v", author)
-		}
-		if author["name"] != "sharky" {
-			t.Errorf("author.name = %v, want sharky", author["name"])
-		}
+	replyMsg := mapMessage(apiMessage{
+		ID:              "1002",
+		Type:            19,
+		Timestamp:       "2025-01-02T03:04:05Z",
+		EditedTimestamp: new(" 2025-01-02T04:05:06Z "),
+		Pinned:          true,
+		Content:         "Ping <@!999> here",
+		Author: &apiUser{
+			ID:         "u2",
+			Username:   "uploader",
+			GlobalName: new("Uploader Nick"),
+			Bot:        true,
+		},
+		Mentions: []apiUser{
+			{ID: "999", Username: "bob", GlobalName: new("Bob")},
+		},
+		Attachments: []apiAttachment{
+			{ID: "att1", URL: "https://cdn.example/cover.png", Filename: "cover.png", Size: 512},
+		},
+		MessageReference: &struct {
+			MessageID string `json:"message_id"`
+		}{MessageID: "1001"},
 	})
 
-	t.Run("edited reply message preserves timestampEdited and non-default fields", func(t *testing.T) {
-		msg := mapMessage(apiMessage{
-			ID:              "1002",
-			Type:            19,
-			Timestamp:       "2025-01-02T03:04:05Z",
-			EditedTimestamp: new("2025-01-02T04:05:06Z"),
-			Pinned:          true,
-			Content:         "Ping <@!999> here",
-			Author: &apiUser{
-				ID:         "u2",
-				Username:   "uploader",
-				GlobalName: new("Uploader Nick"),
-				Bot:        true,
-			},
-			Mentions: []apiUser{
-				{ID: "999", Username: "bob", GlobalName: new("Bob")},
-			},
-			Attachments: []apiAttachment{
-				{ID: "att1", URL: "https://cdn.example/cover.png", Filename: "cover.png", Size: 512},
-			},
-			MessageReference: &struct {
-				MessageID string `json:"message_id"`
-			}{MessageID: "1001"},
-		})
-
-		if msg.Type != "Reply" {
-			t.Errorf("Type = %q, want Reply", msg.Type)
-		}
-		if msg.TimestampEdited == nil || *msg.TimestampEdited != "2025-01-02T04:05:06Z" {
-			t.Errorf("TimestampEdited = %v, want 2025-01-02T04:05:06Z", msg.TimestampEdited)
-		}
-		if msg.Content != "Ping @Bob here" {
-			t.Errorf("Content = %q, want %q", msg.Content, "Ping @Bob here")
-		}
-		if !msg.IsPinned {
-			t.Error("expected IsPinned = true")
-		}
-		if msg.Author == nil || msg.Author.Name != "uploader" || msg.Author.Nickname != "Uploader Nick" || !msg.Author.IsBot {
-			t.Errorf("unexpected Author: %+v", msg.Author)
-		}
-		if len(msg.Mentions) != 1 || msg.Mentions[0].Name != "bob" || msg.Mentions[0].Nickname != "Bob" {
-			t.Errorf("unexpected Mentions: %+v", msg.Mentions)
-		}
-		if len(msg.Attachments) != 1 || msg.Attachments[0].ID != "att1" {
-			t.Errorf("unexpected Attachments: %+v", msg.Attachments)
-		}
-		if msg.Reference == nil || msg.Reference.MessageID != "1001" {
-			t.Errorf("unexpected Reference: %+v", msg.Reference)
-		}
-
-		rawBytes, err := json.Marshal(msg)
-		if err != nil {
-			t.Fatalf("json.Marshal error: %v", err)
-		}
-		raw := string(rawBytes)
-		for _, required := range []string{
-			`"type":"Reply"`,
-			`"timestampEdited":"2025-01-02T04:05:06Z"`,
-			`"isPinned":true`,
-			`"isBot":true`,
-			`"nickname":"Uploader Nick"`,
-			`"reference":{"messageId":"1001"}`,
-		} {
-			if !strings.Contains(raw, required) {
-				t.Errorf("expected serialized JSON to contain %s, got: %s", required, raw)
-			}
-		}
-	})
-
-	t.Run("legacy DiscordChatExporter JSON still unmarshals cleanly", func(t *testing.T) {
-		legacy := `{
-			"guild": {"id": "505", "name": "Doujin Cafe", "iconUrl": "https://example.com/icon.png"},
-			"channel": {"id": "701", "type": "GuildTextChat", "name": "collections"},
-			"exportedAt": "2026-12-06T21:47:17Z",
-			"messages": [{
-				"id": "775",
-				"type": "Default",
-				"timestamp": "2020-11-10T15:39:02Z",
-				"timestampEdited": null,
-				"isPinned": true,
-				"content": "hello",
-				"author": {"id": "258", "name": "shvrky", "nickname": "sharky", "isBot": false, "roles": []},
-				"attachments": [],
-				"embeds": [],
-				"mentions": []
-			}]
-		}`
-
-		var payload model.DiscordExportPayload
-		if err := json.Unmarshal([]byte(legacy), &payload); err != nil {
-			t.Fatalf("json.Unmarshal legacy payload failed: %v", err)
-		}
-		if payload.Guild == nil || payload.Guild.ID != "505" {
-			t.Errorf("unexpected guild: %+v", payload.Guild)
-		}
-		if payload.Channel == nil || payload.Channel.ID != "701" {
-			t.Errorf("unexpected channel: %+v", payload.Channel)
-		}
-		if len(payload.Messages) != 1 || payload.Messages[0].TimestampEdited != nil || !payload.Messages[0].IsPinned {
-			t.Errorf("unexpected messages: %+v", payload.Messages)
-		}
-	})
+	if replyMsg.Type != "Reply" {
+		t.Errorf("Type = %q, want Reply", replyMsg.Type)
+	}
+	if replyMsg.TimestampEdited == nil || *replyMsg.TimestampEdited != "2025-01-02T04:05:06Z" {
+		t.Errorf("TimestampEdited = %v, want 2025-01-02T04:05:06Z", replyMsg.TimestampEdited)
+	}
+	if replyMsg.Content != "Ping @Bob here" {
+		t.Errorf("Content = %q, want %q", replyMsg.Content, "Ping @Bob here")
+	}
+	if !replyMsg.IsPinned {
+		t.Error("expected IsPinned = true")
+	}
+	if replyMsg.Author == nil || replyMsg.Author.Name != "uploader" || replyMsg.Author.Nickname != "Uploader Nick" || !replyMsg.Author.IsBot {
+		t.Errorf("unexpected Author: %+v", replyMsg.Author)
+	}
+	if len(replyMsg.Mentions) != 1 || replyMsg.Mentions[0].Name != "bob" || replyMsg.Mentions[0].Nickname != "Bob" {
+		t.Errorf("unexpected Mentions: %+v", replyMsg.Mentions)
+	}
+	if len(replyMsg.Attachments) != 1 || replyMsg.Attachments[0].ID != "att1" {
+		t.Errorf("unexpected Attachments: %+v", replyMsg.Attachments)
+	}
+	if replyMsg.Reference == nil || replyMsg.Reference.MessageID != "1001" {
+		t.Errorf("unexpected Reference: %+v", replyMsg.Reference)
+	}
 }

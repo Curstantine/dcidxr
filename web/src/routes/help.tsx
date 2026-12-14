@@ -4,6 +4,9 @@ import { Button } from "@/components/button";
 import { Kbd } from "@/components/kbd";
 
 export const Route = createFileRoute("/help")({
+	head: () => ({
+		meta: [{ title: "Help | Doujin Cafe Indexer" }],
+	}),
 	component: RouteComponent,
 });
 

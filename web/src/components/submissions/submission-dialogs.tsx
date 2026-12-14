@@ -1,4 +1,3 @@
-import { useStore } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
@@ -14,24 +13,20 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/dialog";
-import { DownloadHostIcon } from "@/components/download-host-icon";
-import {
-	Field,
-	FieldContent,
-	FieldDescription,
-	FieldLabel,
-	FieldLegend,
-	FieldSet,
-	FieldTitle,
-} from "@/components/field";
-import { Input } from "@/components/input";
+import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/field";
 import { SharingCoverManager } from "@/components/sharing/sharing-cover-manager";
 import {
-	type DownloadLinkDraft,
-	type InfoLinkDraft,
+	DownloadHostPreview,
+	FieldArraySection,
 	normalizeDownloadLinkDrafts,
 	normalizeInfoLinkDrafts,
+	RemoveRowButton,
+	toDownloadLinkDrafts,
+	toExistingImageDrafts,
+	toInfoLinkDrafts,
 	useSharingImageDrafts,
+	validateDownloadLinkUrl,
+	validateInfoLinkUrl,
 } from "@/components/sharing/sharing-form-sections";
 import { Textarea } from "@/components/textarea";
 import { toast } from "@/components/toast";
@@ -50,14 +45,12 @@ import {
 	withdrawSharedReleaseSubmission,
 } from "@/queries/submissions";
 
-import { FormFieldError, shouldShowFieldError, useAppForm } from "@/integrations/form";
-import { validateHttpUrl } from "@/utils/form-validators";
+import { FormAlert, useAppForm } from "@/integrations/form";
 import {
 	getShareChannelTag,
 	SHARE_CHANNEL_VALUE_ITEMS,
 	SHARE_FORMAT_VALUE_ITEMS,
 } from "@/utils/grammar";
-import { extractUrlHost } from "@/utils/links";
 
 import type { ShareChannel, ShareFormatKind } from "@/types/sharing";
 import type * as z from "zod/mini";
@@ -149,16 +142,7 @@ function SubmitReleaseFormInner({
 		moveImage,
 		removeImage,
 		uploadPendingAndMerge,
-	} = useSharingImageDrafts(() =>
-		item
-			? item.imageKeys.map((key, idx) => ({
-					kind: "existing" as const,
-					id: `${key}-${idx}`,
-					key,
-					url: item.images[idx] ?? key,
-				}))
-			: [],
-	);
+	} = useSharingImageDrafts(() => toExistingImageDrafts(item));
 
 	const createMutation = useMutation({
 		mutationFn: async (input: z.infer<typeof createSharedReleaseSubmissionInput>) =>
@@ -181,20 +165,8 @@ function SubmitReleaseFormInner({
 			genre: item?.genre ?? "",
 			formatKind: (item?.formatKind ?? "lossless") as string,
 			format: item?.format ?? "",
-			downloadLinks: item
-				? item.downloadLinks.map((l) => ({
-						key: crypto.randomUUID(),
-						label: l.label ?? "",
-						url: l.url,
-					}))
-				: ([{ key: crypto.randomUUID(), label: "", url: "" }] as DownloadLinkDraft[]),
-			infoLinks: item
-				? item.infoLinks.map((l) => ({
-						key: crypto.randomUUID(),
-						label: l.label,
-						url: l.url,
-					}))
-				: ([] as InfoLinkDraft[]),
+			downloadLinks: toDownloadLinkDrafts(item?.downloadLinks),
+			infoLinks: toInfoLinkDrafts(item?.infoLinks),
 			notes: item?.notes ?? "",
 		},
 		onSubmit: async ({ value }) => {
@@ -277,8 +249,6 @@ function SubmitReleaseFormInner({
 		},
 	});
 
-	const submissionAttempts = useStore(form.store, (state) => state.submissionAttempts);
-
 	return (
 		<form
 			aria-labelledby={titleId}
@@ -303,14 +273,7 @@ function SubmitReleaseFormInner({
 					</div>
 				)}
 
-				{serverError && (
-					<div
-						role="alert"
-						className="border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-					>
-						{serverError}
-					</div>
-				)}
+				<FormAlert error={serverError} />
 
 				<div className="grid grid-cols-1 gap-3 sm:grid-cols-[12rem_1fr]">
 					<form.AppField name="channel">
@@ -401,276 +364,134 @@ function SubmitReleaseFormInner({
 
 				<form.Field name="downloadLinks" mode="array">
 					{(dlField) => (
-						<FieldSet className="gap-1.5 border border-border p-2">
-							<div className="flex items-center justify-between gap-1.5">
-								<FieldLegend variant="label" className="mb-0">
-									Download links ({dlField.state.value.length}) *
-								</FieldLegend>
-								<Button
-									type="button"
-									size="sm"
-									variant="outline"
-									onClick={() =>
-										dlField.pushValue({
-											key: crypto.randomUUID(),
-											label: "",
-											url: "",
-										})
-									}
-								>
-									<span
-										className="iconify size-3 lucide--plus"
-										aria-hidden="true"
-									/>
-									Add link
-								</Button>
-							</div>
+						<FieldArraySection
+							legend={`Download links (${dlField.state.value.length}) *`}
+							addLabel="Add link"
+							onAdd={() =>
+								dlField.pushValue({
+									key: crypto.randomUUID(),
+									label: "",
+									url: "",
+								})
+							}
+							count={dlField.state.value.length}
+							emptyText="At least one download link is required."
+							emptyClassName="text-xs text-destructive"
+						>
+							{dlField.state.value.map((link, idx) => (
+								<div key={link.key} className="flex flex-col gap-1">
+									<div className="grid grid-cols-[1fr_auto] items-start gap-1.5 sm:grid-cols-[auto_1fr_9rem_auto]">
+										<form.Subscribe
+											selector={(s) => s.values.downloadLinks[idx]?.url ?? ""}
+										>
+											{(currentUrl) => (
+												<DownloadHostPreview url={currentUrl} />
+											)}
+										</form.Subscribe>
 
-							{dlField.state.value.length === 0 ? (
-								<p className="text-xs text-destructive">
-									At least one download link is required.
-								</p>
-							) : (
-								<div className="flex flex-col gap-1.5">
-									{dlField.state.value.map((link, idx) => (
-										<div key={link.key} className="flex flex-col gap-1">
-											<div className="grid grid-cols-[1fr_auto] items-start gap-1.5 sm:grid-cols-[auto_1fr_9rem_auto]">
-												<form.Subscribe
-													selector={(s) =>
-														s.values.downloadLinks[idx]?.url ?? ""
-													}
-												>
-													{(currentUrl) => {
-														const hostPreview =
-															extractUrlHost(currentUrl);
-														return (
-															<div className="hidden size-8 items-center justify-center border border-input bg-transparent sm:flex dark:bg-input/30">
-																{hostPreview ? (
-																	<DownloadHostIcon
-																		host={hostPreview}
-																	/>
-																) : (
-																	<span className="text-[10px] text-muted-foreground">
-																		?
-																	</span>
-																)}
-															</div>
-														);
-													}}
-												</form.Subscribe>
+										<form.AppField
+											name={`downloadLinks[${idx}].url`}
+											validators={{
+												onChange: ({ value }) =>
+													validateDownloadLinkUrl(
+														value,
+														form.getFieldValue(
+															`downloadLinks[${idx}].label`,
+														) ?? "",
+													),
+											}}
+										>
+											{(urlField) => (
+												<urlField.InlineTextField
+													type="url"
+													placeholder="https://mega.nz/..."
+													ariaLabel={`Download link ${idx + 1} URL`}
+													autoCorrect="off"
+													autoCapitalize="none"
+													spellCheck={false}
+													required
+												/>
+											)}
+										</form.AppField>
 
-												<form.Field
-													name={`downloadLinks[${idx}].url`}
-													validators={{
-														onChange: ({ value }) => {
-															const rowLabel =
-																form.getFieldValue(
-																	`downloadLinks[${idx}].label`,
-																) ?? "";
-															return validateHttpUrl(
-																value,
-																rowLabel.trim().length > 0
-																	? "Download URL is required"
-																	: "Enter a download URL or remove this row",
-															);
-														},
-													}}
-												>
-													{(urlField) => {
-														const showError = shouldShowFieldError(
-															urlField.state.meta.isBlurred,
-															submissionAttempts,
-															urlField.state.meta.isValid,
-														);
-														return (
-															<div className="flex flex-col gap-1">
-																<Input
-																	name={urlField.name}
-																	type="url"
-																	value={urlField.state.value}
-																	onBlur={urlField.handleBlur}
-																	onChange={(e) =>
-																		urlField.handleChange(
-																			e.target.value,
-																		)
-																	}
-																	placeholder="https://mega.nz/..."
-																	aria-label={`Download link ${idx + 1} URL`}
-																	aria-invalid={
-																		showError || undefined
-																	}
-																	autoCorrect="off"
-																	autoCapitalize="none"
-																	spellCheck={false}
-																	required
-																/>
-																<FormFieldError
-																	errors={
-																		urlField.state.meta.errors
-																	}
-																	show={showError}
-																/>
-															</div>
-														);
-													}}
-												</form.Field>
+										<form.AppField name={`downloadLinks[${idx}].label`}>
+											{(labelField) => (
+												<labelField.InlineTextField
+													placeholder="Label (optional)"
+													ariaLabel={`Download link ${idx + 1} label`}
+												/>
+											)}
+										</form.AppField>
 
-												<form.Field name={`downloadLinks[${idx}].label`}>
-													{(labelField) => (
-														<Input
-															name={labelField.name}
-															value={labelField.state.value}
-															onBlur={labelField.handleBlur}
-															onChange={(e) =>
-																labelField.handleChange(
-																	e.target.value,
-																)
-															}
-															placeholder="Label (optional)"
-															aria-label={`Download link ${idx + 1} label`}
-														/>
-													)}
-												</form.Field>
-
-												<Button
-													type="button"
-													size="icon-sm"
-													variant="ghost"
-													disabled={dlField.state.value.length <= 1}
-													aria-label={`Remove download link ${idx + 1}`}
-													title="Remove link"
-													onClick={() => dlField.removeValue(idx)}
-												>
-													<span
-														className="iconify lucide--trash-2"
-														aria-hidden="true"
-													/>
-												</Button>
-											</div>
-										</div>
-									))}
+										<RemoveRowButton
+											disabled={dlField.state.value.length <= 1}
+											ariaLabel={`Remove download link ${idx + 1}`}
+											title="Remove link"
+											onClick={() => dlField.removeValue(idx)}
+										/>
+									</div>
 								</div>
-							)}
-						</FieldSet>
+							))}
+						</FieldArraySection>
 					)}
 				</form.Field>
 
 				<form.Field name="infoLinks" mode="array">
 					{(infoField) => (
-						<FieldSet className="gap-1.5 border border-border p-2">
-							<div className="flex items-center justify-between gap-1.5">
-								<FieldLegend variant="label" className="mb-0">
-									Info links ({infoField.state.value.length})
-								</FieldLegend>
-								<Button
-									type="button"
-									size="sm"
-									variant="outline"
-									onClick={() =>
-										infoField.pushValue({
-											key: crypto.randomUUID(),
-											label: "",
-											url: "",
-										})
-									}
+						<FieldArraySection
+							legend={`Info links (${infoField.state.value.length})`}
+							addLabel="Add link"
+							onAdd={() =>
+								infoField.pushValue({
+									key: crypto.randomUUID(),
+									label: "",
+									url: "",
+								})
+							}
+							count={infoField.state.value.length}
+							emptyText="No info links."
+						>
+							{infoField.state.value.map((link, idx) => (
+								<div
+									key={link.key}
+									className="grid grid-cols-[1fr_auto] items-center gap-1.5 sm:grid-cols-[9rem_1fr_auto]"
 								>
-									<span
-										className="iconify size-3 lucide--plus"
-										aria-hidden="true"
+									<form.AppField name={`infoLinks[${idx}].label`}>
+										{(labelField) => (
+											<labelField.InlineTextField
+												placeholder="Label (e.g. VGMdb)"
+												ariaLabel={`Info link ${idx + 1} label`}
+											/>
+										)}
+									</form.AppField>
+
+									<form.AppField
+										name={`infoLinks[${idx}].url`}
+										validators={{
+											onChange: ({ value }) => validateInfoLinkUrl(value),
+										}}
+									>
+										{(urlField) => (
+											<urlField.InlineTextField
+												type="url"
+												placeholder="https://vgmdb.net/..."
+												ariaLabel={`Info link ${idx + 1} URL`}
+												autoCorrect="off"
+												autoCapitalize="none"
+												spellCheck={false}
+												required
+											/>
+										)}
+									</form.AppField>
+
+									<RemoveRowButton
+										ariaLabel={`Remove info link ${idx + 1}`}
+										title="Remove info link"
+										onClick={() => infoField.removeValue(idx)}
 									/>
-									Add link
-								</Button>
-							</div>
-
-							{infoField.state.value.length === 0 ? (
-								<p className="text-xs text-muted-foreground">No info links.</p>
-							) : (
-								<div className="flex flex-col gap-1.5">
-									{infoField.state.value.map((link, idx) => (
-										<div
-											key={link.key}
-											className="grid grid-cols-[1fr_auto] items-center gap-1.5 sm:grid-cols-[9rem_1fr_auto]"
-										>
-											<form.Field name={`infoLinks[${idx}].label`}>
-												{(labelField) => (
-													<Input
-														name={labelField.name}
-														value={labelField.state.value}
-														onBlur={labelField.handleBlur}
-														onChange={(e) =>
-															labelField.handleChange(e.target.value)
-														}
-														placeholder="Label (e.g. VGMdb)"
-														aria-label={`Info link ${idx + 1} label`}
-													/>
-												)}
-											</form.Field>
-
-											<form.Field
-												name={`infoLinks[${idx}].url`}
-												validators={{
-													onChange: ({ value }) =>
-														validateHttpUrl(
-															value,
-															"Enter an info URL or remove this row",
-														),
-												}}
-											>
-												{(urlField) => {
-													const showError = shouldShowFieldError(
-														urlField.state.meta.isBlurred,
-														submissionAttempts,
-														urlField.state.meta.isValid,
-													);
-													return (
-														<div className="flex flex-col gap-1">
-															<Input
-																name={urlField.name}
-																type="url"
-																value={urlField.state.value}
-																onBlur={urlField.handleBlur}
-																onChange={(e) =>
-																	urlField.handleChange(
-																		e.target.value,
-																	)
-																}
-																placeholder="https://vgmdb.net/..."
-																aria-label={`Info link ${idx + 1} URL`}
-																aria-invalid={
-																	showError || undefined
-																}
-																autoCorrect="off"
-																autoCapitalize="none"
-																spellCheck={false}
-																required
-															/>
-															<FormFieldError
-																errors={urlField.state.meta.errors}
-																show={showError}
-															/>
-														</div>
-													);
-												}}
-											</form.Field>
-
-											<Button
-												type="button"
-												size="icon-sm"
-												variant="ghost"
-												aria-label={`Remove info link ${idx + 1}`}
-												title="Remove info link"
-												onClick={() => infoField.removeValue(idx)}
-											>
-												<span
-													className="iconify lucide--trash-2"
-													aria-hidden="true"
-												/>
-											</Button>
-										</div>
-									))}
 								</div>
-							)}
-						</FieldSet>
+							))}
+						</FieldArraySection>
 					)}
 				</form.Field>
 
@@ -682,10 +503,7 @@ function SubmitReleaseFormInner({
 							disabled={isSubmitting || isUploading}
 							onFilesSelected={(files) => handleFilesSelected(files, setServerError)}
 							onMoveImage={moveImage}
-							onRemoveImage={(idx) => {
-								const target = images[idx];
-								if (target) removeImage(target.id);
-							}}
+							onRemoveImage={removeImage}
 						/>
 					)}
 				</form.Subscribe>
@@ -726,33 +544,16 @@ function SubmitReleaseFormInner({
 				</Field>
 			</div>
 
-			<DialogFooter className="border-t border-border/60 pt-3">
-				<form.Subscribe selector={(s) => s.isSubmitting}>
-					{(isSubmitting) => (
-						<Button
-							type="button"
-							variant="outline"
-							disabled={isSubmitting || isUploading}
-							onClick={onClose}
-						>
-							Cancel
-						</Button>
-					)}
-				</form.Subscribe>
-				<form.AppForm>
-					<form.SubmitButton
-						label={isEdit ? "Save changes" : "Submit for approval"}
-						pendingLabel={
-							isUploading
-								? "Uploading images..."
-								: isEdit
-									? "Saving..."
-									: "Submitting..."
-						}
-						isPending={isUploading}
-					/>
-				</form.AppForm>
-			</DialogFooter>
+			<form.AppForm>
+				<form.FormDialogFooter
+					onClose={onClose}
+					label={isEdit ? "Save changes" : "Submit for approval"}
+					pendingLabel={
+						isUploading ? "Uploading images..." : isEdit ? "Saving..." : "Submitting..."
+					}
+					isPending={isUploading}
+				/>
+			</form.AppForm>
 		</form>
 	);
 }
@@ -764,8 +565,7 @@ export function QuickApproveSubmissionDialog({
 	item: SubmissionItem | null;
 	onClose: () => void;
 }) {
-	const queryClient = useQueryClient();
-	const mutation = useMutation({
+	const mutation = useConfirmActionMutation({
 		mutationFn: async (target: SubmissionItem) =>
 			approveSharedReleaseSubmission({
 				data: {
@@ -796,23 +596,11 @@ export function QuickApproveSubmissionDialog({
 					reviewNote: null,
 				},
 			}),
-		onSuccess: async (saved) => {
-			await Promise.all([
-				queryClient.invalidateQueries({ queryKey: ["submissions"] }),
-				queryClient.invalidateQueries({ queryKey: ["sharedReleases", saved.channel] }),
-			]);
-			toast.add({
-				type: "success",
-				title: `Approved & published "${saved.title}" to ${getShareChannelTag(saved.channel)}`,
-			});
-			onClose();
-		},
-		onError: (error) => {
-			toast.add({
-				type: "error",
-				title: error instanceof Error ? error.message : "Failed to approve submission.",
-			});
-		},
+		invalidateKeys: (_target, saved) => [["submissions"], ["sharedReleases", saved.channel]],
+		successMessage: (_target, saved) =>
+			`Approved & published "${saved.title}" to ${getShareChannelTag(saved.channel)}`,
+		errorMessage: "Failed to approve submission.",
+		onClose,
 	});
 
 	return (
@@ -858,6 +646,12 @@ export function RejectSubmissionDialog({
 	const [reviewNote, setReviewNote] = useState("");
 	const [error, setError] = useState<string | null>(null);
 
+	const handleClose = () => {
+		setReviewNote("");
+		setError(null);
+		onClose();
+	};
+
 	const mutation = useMutation({
 		mutationFn: async (input: z.infer<typeof rejectSharedReleaseSubmissionInput>) =>
 			rejectSharedReleaseSubmission({ data: input }),
@@ -867,8 +661,7 @@ export function RejectSubmissionDialog({
 				type: "success",
 				title: `Rejected "${item?.title ?? "submission"}"`,
 			});
-			setReviewNote("");
-			onClose();
+			handleClose();
 		},
 		onError: (err) => {
 			setError(err instanceof Error ? err.message : "Failed to reject submission.");
@@ -880,9 +673,7 @@ export function RejectSubmissionDialog({
 			open={item !== null}
 			onOpenChange={(nextOpen) => {
 				if (!nextOpen) {
-					setReviewNote("");
-					setError(null);
-					onClose();
+					handleClose();
 				}
 			}}
 		>
@@ -913,14 +704,7 @@ export function RejectSubmissionDialog({
 					}}
 					className="flex flex-col gap-3"
 				>
-					{error && (
-						<div
-							role="alert"
-							className="border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-						>
-							{error}
-						</div>
-					)}
+					<FormAlert error={error} />
 
 					<Field>
 						<FieldLabel htmlFor={noteId}>Rejection note (optional)</FieldLabel>
@@ -939,7 +723,7 @@ export function RejectSubmissionDialog({
 							type="button"
 							variant="outline"
 							disabled={mutation.isPending}
-							onClick={onClose}
+							onClick={handleClose}
 						>
 							Cancel
 						</Button>

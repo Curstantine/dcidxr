@@ -31,21 +31,14 @@ export function ActiveFilterBanner({
 	clearTo,
 	clearSearch,
 	clearLabel,
-	className,
 }: {
 	message: string;
 	clearTo: "/" | "/missing";
 	clearSearch: Record<string, unknown>;
 	clearLabel: string;
-	className?: string;
 }) {
 	return (
-		<div
-			className={cn(
-				"mt-2 flex items-center justify-between gap-2 border bg-muted/50 px-2.5 py-1.5 text-xs",
-				className,
-			)}
-		>
+		<div className="mt-2 flex items-center justify-between gap-2 border bg-muted/50 px-2.5 py-1.5 text-xs">
 			<span className="text-muted-foreground">{message}</span>
 			<Button
 				variant="ghost"

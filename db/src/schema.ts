@@ -54,7 +54,29 @@ export type InfoLink = {
 	url: string;
 };
 
-export type SharedInfoLink = InfoLink;
+const sharedReleaseContentColumns = () => ({
+	title: text("title").notNull(),
+	event: text("event"),
+	artist: text("artist"),
+	album: text("album"),
+	catalog: text("catalog"),
+	format: text("format"),
+	formatKind: shareFormatKindEnum("format_kind").notNull().default("other"),
+	genre: text("genre"),
+	downloadLinks: jsonb("download_links")
+		.$type<SharedDownloadLink[]>()
+		.notNull()
+		.default(sql`'[]'::jsonb`),
+	infoLinks: jsonb("info_links")
+		.$type<InfoLink[]>()
+		.notNull()
+		.default(sql`'[]'::jsonb`),
+	images: text("images")
+		.array()
+		.notNull()
+		.default(sql`ARRAY[]::text[]`),
+	notes: text("notes"),
+});
 
 const tsvector = customType<{ data: string }>({
 	dataType() {
@@ -199,27 +221,7 @@ export const sharedRelease = pgTable(
 		messageId: text("message_id").notNull(),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		authorName: text("author_name"),
-		title: text("title").notNull(),
-		event: text("event"),
-		artist: text("artist"),
-		album: text("album"),
-		catalog: text("catalog"),
-		format: text("format"),
-		formatKind: shareFormatKindEnum("format_kind").notNull().default("other"),
-		genre: text("genre"),
-		downloadLinks: jsonb("download_links")
-			.$type<SharedDownloadLink[]>()
-			.notNull()
-			.default(sql`'[]'::jsonb`),
-		infoLinks: jsonb("info_links")
-			.$type<SharedInfoLink[]>()
-			.notNull()
-			.default(sql`'[]'::jsonb`),
-		images: text("images")
-			.array()
-			.notNull()
-			.default(sql`ARRAY[]::text[]`),
-		notes: text("notes"),
+		...sharedReleaseContentColumns(),
 		modifiedAt: timestamp("modified_at", { withTimezone: true }),
 		searchVector: tsvector("search_vector")
 			.notNull()
@@ -272,27 +274,7 @@ export const sharedReleaseSubmission = pgTable(
 			onDelete: "set null",
 		}),
 		isAnonymous: boolean("is_anonymous").notNull().default(false),
-		title: text("title").notNull(),
-		event: text("event"),
-		artist: text("artist"),
-		album: text("album"),
-		catalog: text("catalog"),
-		format: text("format"),
-		formatKind: shareFormatKindEnum("format_kind").notNull().default("other"),
-		genre: text("genre"),
-		downloadLinks: jsonb("download_links")
-			.$type<SharedDownloadLink[]>()
-			.notNull()
-			.default(sql`'[]'::jsonb`),
-		infoLinks: jsonb("info_links")
-			.$type<SharedInfoLink[]>()
-			.notNull()
-			.default(sql`'[]'::jsonb`),
-		images: text("images")
-			.array()
-			.notNull()
-			.default(sql`ARRAY[]::text[]`),
-		notes: text("notes"),
+		...sharedReleaseContentColumns(),
 		reviewedByUserId: text("reviewed_by_user_id").references(() => user.id, {
 			onDelete: "set null",
 		}),

@@ -18,32 +18,31 @@ import {
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
 import {
-	buildFtsConfig,
-	buildFtsMatchSql,
-	buildSortConfig,
+	applySearchAndSort,
+	circleReleaseSearchFields,
 	cursorInputFields,
 	getSortNextPageParam,
 	normalizeSearch,
+	type QueryTable,
 	resolveEffectiveSort,
 	type SortPageParam,
 	sortOptionSchema,
 } from "./search-helpers";
-import { nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
+import { idInputSchema, nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
 
 import { db, dbNoCache } from "@/db";
 
 const PAGE_SIZE = 50;
 
 const changeLogRouteSearchFields = {
-	search: z.optional(z.string().check(z.trim())),
-	searchType: z._default(z.optional(z.enum(["all", "circle", "release"])), "all"),
+	...circleReleaseSearchFields,
 	action: z._default(z.optional(z.enum(["all", ...changeLogActionEnum.enumValues])), "all"),
 	sort: sortOptionSchema,
 };
 
 export const changeLogRouteSearchInput = z.object(changeLogRouteSearchFields);
 
-export const fetchChangeLogInput = z.object({
+const fetchChangeLogInput = z.object({
 	...changeLogRouteSearchFields,
 	...cursorInputFields,
 });
@@ -68,65 +67,39 @@ export const fetchChangeLog = createServerFn({ method: "GET" })
 			const isFts = searchType === "all" && sv !== undefined;
 			const effectiveSort = resolveEffectiveSort(sort, isFts);
 
-			type ChangeLogQueryArgs = NonNullable<
-				Parameters<typeof db.query.changeLog.findMany>["0"]
-			>;
-			type ChangeLogTable = Parameters<
-				Extract<NonNullable<ChangeLogQueryArgs["orderBy"]>, (...args: never[]) => unknown>
-			>[0];
+			type ChangeLogTable = QueryTable<typeof db.query.changeLog.findMany>;
 
-			const clause: ChangeLogQueryArgs = {
-				where: action !== "all" ? { action } : {},
+			const sortResult = applySearchAndSort<ChangeLogTable>({
+				effectiveSort,
+				isFts,
+				sv,
+				cursor,
+				cursorValue,
+				cursorIsNull,
+				cursorRank,
+				getColumns: (t) => ({
+					id: t.id,
+					name: t.circleName,
+					nameNullable: true,
+					createdAt: t.createdAt,
+					updatedAt: sql`COALESCE(${t.modifiedAt}, ${t.createdAt})`,
+				}),
+				extraRawFilters:
+					searchType === "release" && svs !== undefined
+						? [
+								(t) =>
+									sql`EXISTS (SELECT 1 FROM unnest(${t.releases}) AS r WHERE r ILIKE ${svs})`,
+							]
+						: undefined,
+			});
+
+			const where = {
+				...(action !== "all" ? { action } : {}),
+				...(searchType === "circle" && svs !== undefined
+					? { circleName: { ilike: svs } }
+					: {}),
+				...(sortResult.rawWhere ? { RAW: sortResult.rawWhere } : {}),
 			};
-
-			if (searchType === "circle" && svs !== undefined) {
-				clause.where = { ...clause.where, circleName: { ilike: svs } };
-			}
-
-			if (effectiveSort === "relevance") {
-				const fts = buildFtsConfig(sv!, cursor, cursorRank);
-				clause.where = { ...clause.where, RAW: fts.rawWhere };
-				clause.extras = fts.extras;
-				clause.orderBy = fts.orderBy;
-			} else {
-				const sortConfig = buildSortConfig<ChangeLogTable>(
-					effectiveSort,
-					(t) => ({
-						id: t.id,
-						name: t.circleName,
-						nameNullable: true,
-						createdAt: t.createdAt,
-						updatedAt: sql`COALESCE(${t.modifiedAt}, ${t.createdAt})`,
-					}),
-					{ cursor, cursorValue, cursorIsNull },
-				);
-
-				const rawFilters: Array<(t: ChangeLogTable) => ReturnType<typeof sql>> = [];
-				if (searchType === "release" && svs !== undefined) {
-					rawFilters.push(
-						(t) =>
-							sql`EXISTS (SELECT 1 FROM unnest(${t.releases}) AS r WHERE r ILIKE ${svs})`,
-					);
-				}
-				if (isFts) {
-					rawFilters.push(buildFtsMatchSql<ChangeLogTable>(sv!));
-				}
-				if (sortConfig.cursorWhere) {
-					rawFilters.push(sortConfig.cursorWhere);
-				}
-				if (rawFilters.length > 0) {
-					clause.where = {
-						...clause.where,
-						RAW: (t) =>
-							sql.join(
-								rawFilters.map((fn) => fn(t)),
-								sql` AND `,
-							),
-					};
-				}
-				clause.extras = sortConfig.extras;
-				clause.orderBy = sortConfig.orderBy;
-			}
 
 			const entries = await db.query.changeLog.findMany({
 				limit: PAGE_SIZE,
@@ -143,14 +116,14 @@ export const fetchChangeLog = createServerFn({ method: "GET" })
 					previousFormat: true,
 					notes: true,
 				},
-				where: Object.keys(clause.where ?? {}).length > 0 ? clause.where : undefined,
+				where: Object.keys(where).length > 0 ? where : undefined,
 				with: {
 					circle: {
 						columns: { id: true, name: true },
 					},
 				},
-				extras: clause.extras,
-				orderBy: clause.orderBy,
+				extras: sortResult.extras,
+				orderBy: sortResult.orderBy,
 			});
 
 			return { entries };
@@ -178,25 +151,18 @@ export const changeLogInfiniteQueryOptions = ({
 					searchType,
 					action,
 					sort,
-					cursor: pageParam?.cursor,
-					cursorValue: pageParam?.cursorValue,
-					cursorIsNull: pageParam?.cursorIsNull,
-					cursorRank: pageParam?.cursorRank,
+					...pageParam,
 				},
 			}),
 		getNextPageParam: (lastPage) =>
 			getSortNextPageParam(
-				lastPage.entries as Array<
-					(typeof lastPage.entries)[number] & { rank?: number; sortCursor?: string }
-				>,
+				lastPage.entries,
 				PAGE_SIZE,
 				effectiveSort,
 				(entry) => entry.circleName,
 			),
 	});
 };
-
-const changeLogIdSchema = positiveIdSchema;
 
 const changeLogMutationFields = {
 	action: z.enum(changeLogActionEnum.enumValues),
@@ -213,12 +179,8 @@ const changeLogMutationFields = {
 export const createChangeLogInput = z.object(changeLogMutationFields);
 
 export const updateChangeLogInput = z.object({
-	id: changeLogIdSchema,
+	id: positiveIdSchema,
 	...changeLogMutationFields,
-});
-
-export const deleteChangeLogInput = z.object({
-	id: changeLogIdSchema,
 });
 
 export const createChangeLogEntry = createServerFn({ method: "POST" })
@@ -362,7 +324,7 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 	});
 
 export const deleteChangeLogEntry = createServerFn({ method: "POST" })
-	.validator(deleteChangeLogInput)
+	.validator(idInputSchema)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
 		const deleted = await dbNoCache

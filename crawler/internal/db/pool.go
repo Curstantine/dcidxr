@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,9 +19,17 @@ import (
 )
 
 const (
-	ManualMessageIDPrefix = "manual-"
+	manualMessageIDPrefix = "manual-"
 	dbPoolMax             = 16
+
+	SyncConcurrency  = 8
+	DefaultChunkSize = 1000
 )
+
+var BatchRetryOptions = work.RetryOptions{
+	MaxAttempts: 3,
+	BaseDelay:   time.Second,
+}
 
 type Querier interface {
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
@@ -28,15 +37,15 @@ type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-func IsManualMessageID(messageID string) bool {
-	return strings.HasPrefix(messageID, ManualMessageIDPrefix)
+func isManualMessageID(messageID string) bool {
+	return strings.HasPrefix(messageID, manualMessageIDPrefix)
 }
 
 func EntryKey(messageID string, messageIndex int) string {
 	return fmt.Sprintf("%s:%d", messageID, messageIndex)
 }
 
-func OpenPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
+func openPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	connStr := strings.TrimSpace(databaseURL)
 	if connStr == "" {
 		return nil, errors.New("db: DATABASE_URL is not set")
@@ -54,7 +63,7 @@ func OpenPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 		return nil, err
 	}
 
-	if err := Wakeup(ctx, pool, 3); err != nil {
+	if err := wakeup(ctx, pool, 3); err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -69,7 +78,7 @@ func WithPool(ctx context.Context, existing *pgxpool.Pool, databaseURL string, f
 	if existing != nil {
 		return fn(existing)
 	}
-	pool, err := OpenPool(ctx, databaseURL)
+	pool, err := openPool(ctx, databaseURL)
 	if err != nil {
 		return err
 	}
@@ -80,7 +89,28 @@ func WithPool(ctx context.Context, existing *pgxpool.Pool, databaseURL string, f
 	return fn(pool)
 }
 
-func Wakeup(ctx context.Context, pool *pgxpool.Pool, retries int) error {
+// WithFastTx runs fn inside a transaction with synchronous_commit disabled locally.
+func WithFastTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = off"); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
+func MarshalStringArrayJSON(items []string) (string, error) {
+	if len(items) == 0 {
+		return "[]", nil
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func wakeup(ctx context.Context, pool *pgxpool.Pool, retries int) error {
 	for i := range retries {
 		slog.Info("checking database connection (waking up if asleep)")
 		if err := pool.Ping(ctx); err == nil {
@@ -126,17 +156,24 @@ func DeleteByIDsInChunks(ctx context.Context, q Querier, table, idCol string, id
 	return nil
 }
 
-type StaleRow struct {
-	ID        int32
-	MessageID string
-	Keep      bool
-}
-
-func DeleteStaleNonManualRows(ctx context.Context, q Querier, table, idCol string, rows []StaleRow, chunkSize int) (int, error) {
+// DeleteStaleNonManual deletes non-manual existing rows whose key is absent from incomingKeys.
+func DeleteStaleNonManual[T any](
+	ctx context.Context,
+	q Querier,
+	table, idCol string,
+	existing []T,
+	incomingKeys map[string]struct{},
+	rowInfo func(T) (id int32, msgID, key string),
+	chunkSize int,
+) (int, error) {
 	var staleIDs []int32
-	for _, row := range rows {
-		if !IsManualMessageID(row.MessageID) && !row.Keep {
-			staleIDs = append(staleIDs, row.ID)
+	for _, row := range existing {
+		id, msgID, key := rowInfo(row)
+		if isManualMessageID(msgID) {
+			continue
+		}
+		if _, keep := incomingKeys[key]; !keep {
+			staleIDs = append(staleIDs, id)
 		}
 	}
 	if len(staleIDs) == 0 {

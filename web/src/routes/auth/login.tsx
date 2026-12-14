@@ -13,6 +13,8 @@ import { Input } from "@/components/input";
 import { PasswordInput } from "@/components/password-input";
 import { StatusAnnouncementBanner } from "@/components/status-announcement";
 
+import { FormAlert } from "@/integrations/form";
+
 export const Route = createFileRoute("/auth/login")({
 	validateSearch: z.object({
 		hasAccess: z.optional(z.boolean()),
@@ -106,16 +108,18 @@ function RouteComponent() {
 	return (
 		<main className="mx-auto flex min-h-dvh flex-col items-center justify-center px-4 pb-12 sm:max-w-sm sm:px-0">
 			<StatusAnnouncementBanner className="mb-4 w-full" />
-			{hasAccess !== undefined && !hasAccess && (
-				<div className="mb-4 w-full border border-destructive/40 bg-destructive/10 px-3 py-2 text-center text-xs text-destructive">
-					<p>You do not have access to the required channels</p>
-				</div>
-			)}
-			{error && (
-				<div className="mb-4 w-full border border-destructive/40 bg-destructive/10 px-3 py-2 text-center text-xs text-destructive">
-					<p>{ERROR_MESSAGES[error] ?? error}</p>
-				</div>
-			)}
+			<FormAlert
+				error={
+					hasAccess !== undefined && !hasAccess
+						? "You do not have access to the required channels"
+						: null
+				}
+				className="mb-4 w-full text-center"
+			/>
+			<FormAlert
+				error={error ? (ERROR_MESSAGES[error] ?? error) : null}
+				className="mb-4 w-full text-center"
+			/>
 			<h1 className="mb-6 text-2xl font-medium">Login</h1>
 
 			<Form

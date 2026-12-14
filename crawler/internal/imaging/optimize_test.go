@@ -26,7 +26,7 @@ func TestOptimizePNGToWebPAndResize(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OptimizeToWebP failed: %v", err)
 	}
-	if len(out) == 0 || len(out) > MaxSizeBytes {
+	if len(out) == 0 || len(out) > maxSizeBytes {
 		t.Fatalf("unexpected WebP size: %d bytes", len(out))
 	}
 
@@ -57,16 +57,33 @@ func TestOptimizePNGToWebPAndResize(t *testing.T) {
 
 func TestApplyOrientation(t *testing.T) {
 	src := image.NewNRGBA(image.Rect(0, 0, 2, 3))
-	src.Set(0, 0, color.NRGBA{R: 255, A: 255})
+	marker := color.NRGBA{R: 255, A: 255}
+	src.SetNRGBA(0, 0, marker)
 
-	for ori := 1; ori <= 8; ori++ {
-		got := applyOrientation(src, ori)
+	cases := []struct {
+		ori                  int
+		wantW, wantH         int
+		markerX, markerY     int
+	}{
+		{1, 2, 3, 0, 0},
+		{2, 2, 3, 1, 0},
+		{3, 2, 3, 1, 2},
+		{4, 2, 3, 0, 2},
+		{5, 3, 2, 0, 0},
+		{6, 3, 2, 2, 0},
+		{7, 3, 2, 2, 1},
+		{8, 3, 2, 0, 1},
+	}
+
+	for _, tc := range cases {
+		got := applyOrientation(src, tc.ori)
 		b := got.Bounds()
-		if ori >= 5 && (b.Dx() != 3 || b.Dy() != 2) {
-			t.Errorf("orientation %d: bounds = %dx%d, want 3x2", ori, b.Dx(), b.Dy())
+		if b.Dx() != tc.wantW || b.Dy() != tc.wantH {
+			t.Errorf("orientation %d: bounds = %dx%d, want %dx%d", tc.ori, b.Dx(), b.Dy(), tc.wantW, tc.wantH)
+			continue
 		}
-		if ori < 5 && (b.Dx() != 2 || b.Dy() != 3) {
-			t.Errorf("orientation %d: bounds = %dx%d, want 2x3", ori, b.Dx(), b.Dy())
+		if c := got.At(b.Min.X+tc.markerX, b.Min.Y+tc.markerY); c != marker {
+			t.Errorf("orientation %d: pixel at (%d,%d) = %v, want %v", tc.ori, tc.markerX, tc.markerY, c, marker)
 		}
 	}
 }

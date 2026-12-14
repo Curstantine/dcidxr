@@ -17,6 +17,7 @@ func TestDiffChangeLogEntriesModifiedAt(t *testing.T) {
 	oldMod := "2025-02-01T10:00:00Z"
 	newMod := "2025-02-02T10:00:00Z"
 
+	circleID := int32(10)
 	existing := map[string]existingChangeLogRow{
 		"1:0": {
 			id: 1, messageID: "1", messageIndex: 0, createdAt: createdAt,
@@ -25,12 +26,12 @@ func TestDiffChangeLogEntriesModifiedAt(t *testing.T) {
 		},
 		"2:0": {
 			id: 2, messageID: "2", messageIndex: 0, createdAt: createdAt,
-			action: model.ActionAdded, circleName: &circleName,
+			action: model.ActionAdded, circleName: &circleName, circleID: &circleID,
 			releases: []string{}, modifiedAt: &dbOld,
 		},
 		"3:0": {
 			id: 3, messageID: "3", messageIndex: 0, createdAt: createdAt,
-			action: model.ActionAdded, circleName: &circleName,
+			action: model.ActionAdded, circleName: &circleName, circleID: &circleID,
 			releases: []string{}, modifiedAt: nil,
 		},
 	}
@@ -50,12 +51,13 @@ func TestDiffChangeLogEntriesModifiedAt(t *testing.T) {
 		},
 	}
 
-	changed, modAtOnly, skippedLinks, skipped := diffChangeLogEntries(entries, existing, nil, false)
+	lookup := db.NewCircleLookup([]db.CircleLookupRow{{ID: 10, Name: "IOSYS"}})
+	changed, modAtOnly, skippedLinks, skipped := diffChangeLogEntries(entries, existing, lookup, false)
 	if skipped != 1 {
 		t.Errorf("skipped = %d, want 1", skipped)
 	}
-	if len(skippedLinks) != 0 {
-		t.Errorf("skippedLinks = %+v, want 0 (nil lookup)", skippedLinks)
+	if len(skippedLinks) != 1 || skippedLinks[0] != (db.CircleLinkUpdate{ID: 1, CircleID: 10}) {
+		t.Errorf("skippedLinks = %+v, want [{ID:1 CircleID:10}]", skippedLinks)
 	}
 	if len(changed) != 1 || changed[0].MessageID != "2" {
 		t.Errorf("changed = %+v, want only message 2", changed)
@@ -65,7 +67,7 @@ func TestDiffChangeLogEntriesModifiedAt(t *testing.T) {
 	}
 
 	// Verify forceFull bypasses timestamp skip
-	changedFull, _, _, skippedFull := diffChangeLogEntries(entries, existing, (*db.CircleLookup)(nil), true)
+	changedFull, _, _, skippedFull := diffChangeLogEntries(entries, existing, lookup, true)
 	if skippedFull != 0 {
 		t.Errorf("forceFull skipped = %d, want 0", skippedFull)
 	}

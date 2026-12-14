@@ -16,15 +16,46 @@ type WeightedSearchFields struct {
 	CRomaji string
 }
 
-// SearchVectorSQLExpr builds a PostgreSQL tsvector expression from 6 column/parameter references.
+// WeightedSearchColumns holds column slices for bulk unnest search_vector upserts.
+type WeightedSearchColumns struct {
+	AText   []string
+	ARomaji []string
+	BText   []string
+	BRomaji []string
+	CText   []string
+	CRomaji []string
+}
+
+func NewWeightedSearchColumns(n int) WeightedSearchColumns {
+	return WeightedSearchColumns{
+		AText:   make([]string, n),
+		ARomaji: make([]string, n),
+		BText:   make([]string, n),
+		BRomaji: make([]string, n),
+		CText:   make([]string, n),
+		CRomaji: make([]string, n),
+	}
+}
+
+func (c WeightedSearchColumns) Set(i int, f WeightedSearchFields) {
+	c.AText[i] = f.AText
+	c.ARomaji[i] = f.ARomaji
+	c.BText[i] = f.BText
+	c.BRomaji[i] = f.BRomaji
+	c.CText[i] = f.CText
+	c.CRomaji[i] = f.CRomaji
+}
+
+// SearchVectorSQLExprPrefix builds a PostgreSQL tsvector expression for an unnest table alias.
 // Using to_tsvector('simple', ”) produces an empty tsvector which is an identity under ||.
-func SearchVectorSQLExpr(aText, aRomaji, bText, bRomaji, cText, cRomaji string) string {
-	return "setweight(to_tsvector('simple', " + aText + "), 'A') || " +
-		"setweight(to_tsvector('simple', " + aRomaji + "), 'A') || " +
-		"setweight(to_tsvector('simple', " + bText + "), 'B') || " +
-		"setweight(to_tsvector('simple', " + bRomaji + "), 'B') || " +
-		"setweight(to_tsvector('simple', " + cText + "), 'C') || " +
-		"setweight(to_tsvector('simple', " + cRomaji + "), 'C')"
+func SearchVectorSQLExprPrefix(alias string) string {
+	p := alias + "."
+	return "setweight(to_tsvector('simple', " + p + "a_text), 'A') || " +
+		"setweight(to_tsvector('simple', " + p + "a_romaji), 'A') || " +
+		"setweight(to_tsvector('simple', " + p + "b_text), 'B') || " +
+		"setweight(to_tsvector('simple', " + p + "b_romaji), 'B') || " +
+		"setweight(to_tsvector('simple', " + p + "c_text), 'C') || " +
+		"setweight(to_tsvector('simple', " + p + "c_romaji), 'C')"
 }
 
 func toSearchTextAndRomaji(inputs []string, useCache bool) (string, string, error) {

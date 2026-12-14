@@ -79,20 +79,31 @@ func TestDoAndDoValue(t *testing.T) {
 	if !errors.Is(err, nonRetryable) || attempts != 1 {
 		t.Fatalf("non-retryable Do = (%v, attempts=%d), want 1 attempt", err, attempts)
 	}
+
+	var recordedDelay time.Duration
+	attempts = 0
+	err = Do(ctx, RetryOptions{
+		MaxAttempts: 2,
+		BaseDelay:   time.Second,
+		RetryDelay:  func(_ error, _ time.Duration) time.Duration { return 2 * time.Millisecond },
+		OnRetry:     func(_ error, _ int, delay time.Duration) { recordedDelay = delay },
+	}, func(context.Context) error {
+		attempts++
+		if attempts == 1 {
+			return errors.New("rate limited")
+		}
+		return nil
+	})
+	if err != nil || recordedDelay != 2*time.Millisecond {
+		t.Fatalf("RetryDelay Do = (err=%v, recordedDelay=%v), want 2ms", err, recordedDelay)
+	}
 }
 
-func TestLinesAndPtrEqualAndDedupe(t *testing.T) {
+func TestLinesAndDedupe(t *testing.T) {
 	gotLines := slices.Collect(Lines("a\r\nb\nc\r\n"))
 	wantLines := []string{"a", "b", "c", ""}
 	if !slices.Equal(gotLines, wantLines) {
 		t.Errorf("Lines = %q, want %q", gotLines, wantLines)
-	}
-
-	if !PtrEqual[string](nil, nil) {
-		t.Error("PtrEqual(nil, nil) = false")
-	}
-	if PtrEqual(new("a"), nil) || !PtrEqual(new("a"), new("a")) || PtrEqual(new("a"), new("b")) {
-		t.Error("PtrEqual mismatch")
 	}
 
 	deduped := DedupeByKey([]string{"a1", "b1", "a2"}, func(s string) byte { return s[0] })

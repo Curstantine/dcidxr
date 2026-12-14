@@ -228,9 +228,6 @@ importers:
       '@fontsource-variable/ibm-plex-sans':
         specifier: ^5.3.1
         version: 5.3.1
-      '@jabascript/core':
-        specifier: ^0.6.0
-        version: 0.6.0
       '@t3-oss/env-core':
         specifier: ^0.13.11
         version: 0.13.11(typescript@6.0.3)(zod@4.6.7)
@@ -1211,9 +1208,6 @@ packages:
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
     resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
-
-  '@jabascript/core@0.6.0':
-    resolution: {integrity: sha512-5+9lmibBBu7V90l4+QJ0GlYJPqrsZGtujld4Sc1XFbbE4DPhmP/6c8VpHGhlEXoEb9EDBRjG4FdQ5ESF8V2TSQ==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -4837,8 +4831,6 @@ snapshots:
       '@swc/helpers': 0.5.24
 
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
-
-  '@jabascript/core@0.6.0': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

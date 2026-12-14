@@ -244,11 +244,3 @@ func (p URLParts) IsInfoOnlyHost() bool {
 	}
 	return strings.HasSuffix(host, ".bandcamp.com") || strings.HasSuffix(host, ".booth.pm")
 }
-
-func IsDownloadHost(rawURL string) bool {
-	return ParseURLParts(rawURL).IsDownloadHost()
-}
-
-func IsInfoOnlyHost(rawURL string) bool {
-	return ParseURLParts(rawURL).IsInfoOnlyHost()
-}

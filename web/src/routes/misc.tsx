@@ -11,12 +11,7 @@ export const Route = createFileRoute("/misc")({
 		meta: [{ title: "#misc-sharing | Doujin Cafe Indexer" }],
 	}),
 	validateSearch: sharingRouteSearchInput,
-	loaderDeps: ({ search }) => ({
-		search: search.search,
-		searchType: search.searchType,
-		format: search.format,
-		sort: search.sort,
-	}),
+	loaderDeps: ({ search }) => search,
 	loader: ({ context, deps }) => loadSharingRoute("misc", context, deps),
 	beforeLoad: requireSession,
 	component: RouteComponent,
@@ -24,19 +19,7 @@ export const Route = createFileRoute("/misc")({
 
 function RouteComponent() {
 	const { isAdmin, user } = Route.useRouteContext();
-	const { search, searchType, format, sort } = Route.useSearch({
-		select: ({ search, searchType, format, sort }) => ({ search, searchType, format, sort }),
-	});
+	const searchParams = Route.useSearch();
 
-	return (
-		<SharingPage
-			channel="misc"
-			isAdmin={isAdmin}
-			userName={user.name}
-			search={search}
-			searchType={searchType}
-			format={format}
-			sort={sort}
-		/>
-	);
+	return <SharingPage channel="misc" isAdmin={isAdmin} userName={user.name} {...searchParams} />;
 }

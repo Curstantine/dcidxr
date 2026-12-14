@@ -4,16 +4,14 @@ import { type SubmitEvent, useRef } from "react";
 
 type SearchRoutePath = "/" | "/missing" | "/changelog" | "/misc" | "/ost" | "/upload" | "/users";
 
-export function useSearchNavigation({
+export function useSearchNavigation<TSearch extends { search?: string }>({
 	to,
 	debouncerKey,
-	buildPreloadSearch,
-	buildNavigateSearch,
+	currentSearch,
 }: {
 	to: SearchRoutePath;
 	debouncerKey: string;
-	buildPreloadSearch: (searchValue: string) => Record<string, unknown>;
-	buildNavigateSearch: (searchValue: string | undefined) => Record<string, unknown>;
+	currentSearch: TSearch;
 }) {
 	const router = useRouter();
 	const inputRef = useRef<HTMLInputElement>(null);
@@ -22,25 +20,33 @@ export function useSearchNavigation({
 		(searchValue: string) =>
 			router.preloadRoute({
 				to,
-				search: buildPreloadSearch(searchValue),
+				search: {
+					...currentSearch,
+					search: searchValue.trim() || undefined,
+				},
 			} as never),
 		{ wait: 350, key: debouncerKey },
 	);
 
-	const navigateWithSearch = (
-		searchValue: string | undefined,
-		overrideParams?: Record<string, unknown>,
-	) => {
+	const navigateWithSearch = (overrides?: Partial<TSearch>) => {
 		queueSearchPreload.cancel();
+		const hasSearchOverride = overrides !== undefined && "search" in overrides;
+		const nextSearch = hasSearchOverride
+			? overrides.search?.trim() || undefined
+			: inputRef.current?.value.trim() || undefined;
 		router.navigate({
 			to,
-			search: overrideParams ?? buildNavigateSearch(searchValue),
+			search: {
+				...currentSearch,
+				...overrides,
+				search: nextSearch,
+			},
 		} as never);
 	};
 
 	const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
 		e.preventDefault();
-		navigateWithSearch(inputRef.current?.value);
+		navigateWithSearch();
 	};
 
 	return {

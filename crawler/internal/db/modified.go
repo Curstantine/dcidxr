@@ -10,8 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// ParseModifiedAt parses an RFC3339Nano timestamp string and normalizes it to UTC microsecond precision.
-func ParseModifiedAt(raw *string) *time.Time {
+// ParseTimestamp parses an RFC3339Nano timestamp string and normalizes it to UTC microsecond precision.
+func ParseTimestamp(raw *string) *time.Time {
 	if raw == nil {
 		return nil
 	}
@@ -33,7 +33,7 @@ func ShouldSkipByModifiedAt(dbModifiedAt *time.Time, rawSourceModifiedAt *string
 	if forceFull || dbModifiedAt == nil {
 		return false
 	}
-	src := ParseModifiedAt(rawSourceModifiedAt)
+	src := ParseTimestamp(rawSourceModifiedAt)
 	if src == nil {
 		return false
 	}
@@ -62,22 +62,12 @@ func NeedsCreatedAtUpdate(dbCreatedAt time.Time, src *time.Time) bool {
 	return !src.UTC().Truncate(time.Microsecond).Equal(dbCreatedAt.UTC().Truncate(time.Microsecond))
 }
 
-type ModifiedAtUpdate struct {
-	ID         int32
-	ModifiedAt time.Time
+type TimestampUpdate struct {
+	ID   int32
+	Time time.Time
 }
 
-type CreatedAtUpdate struct {
-	ID        int32
-	CreatedAt time.Time
-}
-
-type timestampUpdate struct {
-	id int32
-	ts time.Time
-}
-
-func batchUpdateTimestampColumn(ctx context.Context, q Querier, table, idCol, tsCol string, updates []timestampUpdate, chunkSize int) error {
+func batchUpdateTimestampColumn(ctx context.Context, q Querier, table, idCol, tsCol string, updates []TimestampUpdate, chunkSize int) error {
 	if len(updates) == 0 {
 		return nil
 	}
@@ -95,8 +85,8 @@ func batchUpdateTimestampColumn(ctx context.Context, q Querier, table, idCol, ts
 		ids := make([]int32, len(chunk))
 		times := make([]time.Time, len(chunk))
 		for i, u := range chunk {
-			ids[i] = u.id
-			times[i] = u.ts
+			ids[i] = u.ID
+			times[i] = u.Time
 		}
 		if _, err := q.Exec(ctx, query, ids, times); err != nil {
 			return err
@@ -106,27 +96,13 @@ func batchUpdateTimestampColumn(ctx context.Context, q Querier, table, idCol, ts
 }
 
 // BatchUpdateModifiedAt updates modified_at in chunks using unnest.
-func BatchUpdateModifiedAt(ctx context.Context, q Querier, table, idCol string, updates []ModifiedAtUpdate, chunkSize int) error {
-	if len(updates) == 0 {
-		return nil
-	}
-	rows := make([]timestampUpdate, len(updates))
-	for i, u := range updates {
-		rows[i] = timestampUpdate{id: u.ID, ts: u.ModifiedAt}
-	}
-	return batchUpdateTimestampColumn(ctx, q, table, idCol, "modified_at", rows, chunkSize)
+func BatchUpdateModifiedAt(ctx context.Context, q Querier, table, idCol string, updates []TimestampUpdate, chunkSize int) error {
+	return batchUpdateTimestampColumn(ctx, q, table, idCol, "modified_at", updates, chunkSize)
 }
 
 // BatchUpdateCreatedAt updates created_at in chunks using unnest.
-func BatchUpdateCreatedAt(ctx context.Context, q Querier, table, idCol string, updates []CreatedAtUpdate, chunkSize int) error {
-	if len(updates) == 0 {
-		return nil
-	}
-	rows := make([]timestampUpdate, len(updates))
-	for i, u := range updates {
-		rows[i] = timestampUpdate{id: u.ID, ts: u.CreatedAt}
-	}
-	return batchUpdateTimestampColumn(ctx, q, table, idCol, "created_at", rows, chunkSize)
+func BatchUpdateCreatedAt(ctx context.Context, q Querier, table, idCol string, updates []TimestampUpdate, chunkSize int) error {
+	return batchUpdateTimestampColumn(ctx, q, table, idCol, "created_at", updates, chunkSize)
 }
 
 type CircleLinkUpdate struct {

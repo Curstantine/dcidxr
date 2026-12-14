@@ -8,9 +8,10 @@ import { requireSession } from "@/auth/func";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
-import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
+import { InfiniteResultsSection, ResultListItem, ResultsFallback } from "@/components/results-list";
 import { ActiveFilterBanner, AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
+import { CopyLinksButton, InfoLinksRow } from "@/components/sharing/release-card-parts";
 import { SortSelect } from "@/components/sort-select";
 import { StatusIndicator } from "@/components/status-indicator";
 import { Toggle } from "@/components/toggle";
@@ -23,7 +24,6 @@ import {
 import { COLLECTIONS_META_KEYS, serverMetaQueryOptions } from "@/queries/meta";
 import { resolveEffectiveSort } from "@/queries/search-helpers";
 
-import { copyToClipboard } from "@/utils/clipboard";
 import { SEARCH_TYPE_ITEMS } from "@/utils/grammar";
 
 import type { SearchType } from "@/types/circle";
@@ -46,13 +46,7 @@ export const Route = createFileRoute("/")({
 	head: () => ({
 		meta: [{ title: "#collections | Doujin Cafe Indexer" }],
 	}),
-	loaderDeps: ({ search }) => ({
-		search: search.search,
-		searchType: search.searchType,
-		includeTracks: search.includeTracks,
-		circleId: search.circleId,
-		sort: search.sort,
-	}),
+	loaderDeps: ({ search }) => search,
 	loader: async ({ context, deps }) => {
 		context.queryClient.query(serverMetaQueryOptions(COLLECTIONS_META_KEYS)).catch(noop);
 		return context.queryClient
@@ -90,17 +84,7 @@ function RouteComponent() {
 		>
 			<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />
 
-			<Suspense
-				fallback={
-					<div
-						role="status"
-						aria-live="polite"
-						className="py-8 text-center text-sm text-muted-foreground"
-					>
-						Loading...
-					</div>
-				}
-			>
+			<Suspense fallback={<ResultsFallback />}>
 				<Results
 					isAdmin={isAdmin}
 					onEdit={(id) => setEditCircleId(id)}
@@ -134,15 +118,7 @@ function RouteComponent() {
 }
 
 function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
-	const { search, searchType, includeTracks, circleId, sort } = Route.useSearch({
-		select: ({ search, searchType, includeTracks, circleId, sort }) => ({
-			search,
-			searchType,
-			includeTracks,
-			circleId,
-			sort,
-		}),
-	});
+	const { search, searchType, includeTracks, circleId, sort } = Route.useSearch();
 
 	const isFts = searchType === "all" && Boolean(search?.trim());
 	const effectiveSort = resolveEffectiveSort(sort, isFts);
@@ -150,20 +126,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
 		to: "/",
 		debouncerKey: "HandleSearchChange",
-		buildPreloadSearch: (searchValue) => ({
-			search: searchValue || undefined,
-			searchType,
-			includeTracks,
-			circleId,
-			sort,
-		}),
-		buildNavigateSearch: (searchValue) => ({
-			search: searchValue || undefined,
-			searchType,
-			includeTracks,
-			circleId,
-			sort,
-		}),
+		currentSearch: { search, searchType, includeTracks, circleId, sort },
 	});
 
 	return (
@@ -183,15 +146,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					value={searchType}
 					ariaLabel="Search type"
 					placeholder="Query"
-					onValueChange={(value) => {
-						navigateWithSearch(inputRef.current?.value, {
-							search: inputRef.current?.value || undefined,
-							searchType: value,
-							includeTracks,
-							circleId,
-							sort,
-						});
-					}}
+					onValueChange={(value) => navigateWithSearch({ searchType: value })}
 				/>
 
 				<SearchInput
@@ -208,30 +163,14 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					value={effectiveSort}
 					showRelevance={isFts}
 					triggerClassName="col-span-2 md:col-span-1"
-					onValueChange={(value) => {
-						navigateWithSearch(inputRef.current?.value, {
-							search: inputRef.current?.value || undefined,
-							searchType,
-							includeTracks,
-							circleId,
-							sort: value,
-						});
-					}}
+					onValueChange={(value) => navigateWithSearch({ sort: value })}
 				/>
 
 				<Toggle
 					variant="outline"
 					title="Include tracks"
 					pressed={includeTracks}
-					onPressedChange={(p) => {
-						navigateWithSearch(inputRef.current?.value, {
-							search: inputRef.current?.value || undefined,
-							searchType,
-							includeTracks: p,
-							circleId,
-							sort,
-						});
-					}}
+					onPressedChange={(p) => navigateWithSearch({ includeTracks: p })}
 				>
 					<span className="iconify lucide--music-2" aria-hidden="true" />
 					Include tracks
@@ -277,15 +216,7 @@ function Results({
 	onEdit: (id: number) => void;
 	onDelete: (circle: { id: number; name: string }) => void;
 }) {
-	const { search, searchType, includeTracks, circleId, sort } = Route.useSearch({
-		select: ({ search, searchType, includeTracks, circleId, sort }) => ({
-			search,
-			searchType,
-			includeTracks,
-			circleId,
-			sort,
-		}),
-	});
+	const { search, searchType, includeTracks, circleId, sort } = Route.useSearch();
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
 		circlesInfiniteQueryOptions({ search, searchType, includeTracks, circleId, sort }),
 	);
@@ -358,21 +289,10 @@ function CircleLine({
 							Missing
 						</Button>
 					)}
-					<Button
-						type="button"
-						size="sm"
-						variant="outline"
-						className="w-7 px-0 sm:w-auto sm:px-2.5"
-						onClick={() =>
-							void copyToClipboard(
-								megaLinks.join("\n"),
-								"Copied all links to clipboard",
-							)
-						}
-					>
-						<span className="iconify size-3 lucide--copy" aria-hidden="true" />
-						<span className="sr-only sm:not-sr-only">Copy Links</span>
-					</Button>
+					<CopyLinksButton
+						urls={megaLinks}
+						successMessage="Copied all links to clipboard"
+					/>
 					{isAdmin && (
 						<AdminCardActions
 							onEdit={onEdit}
@@ -388,21 +308,7 @@ function CircleLine({
 					<ReleaseLine key={release.id} release={release} />
 				))}
 			</ul>
-			{infoLinks.length > 0 && (
-				<div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-					{infoLinks.map((link, idx) => (
-						<a
-							key={`${link.url}-${idx}`}
-							href={link.url}
-							target="_blank"
-							rel="noopener noreferrer"
-							className="underline decoration-muted-foreground/40 underline-offset-2 hover:text-foreground"
-						>
-							{link.label}
-						</a>
-					))}
-				</div>
-			)}
+			<InfoLinksRow links={infoLinks} className="mt-2" />
 		</ResultListItem>
 	);
 }

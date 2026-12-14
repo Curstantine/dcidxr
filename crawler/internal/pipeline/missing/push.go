@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -20,11 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const (
-	syncConcurrency = 8
-	chunkSize       = 1000
-	txChunkSize     = 500
-)
+const txChunkSize = 500
 
 var (
 	bulkInsertMissingDiscographiesSQL = fmt.Sprintf(`
@@ -54,7 +49,7 @@ var (
 			$13::text[]
 		) AS v(circle_name, circle_id, message_id, message_index, notes, created_at, modified_at, a_text, a_romaji, b_text, b_romaji, c_text, c_romaji)
 		RETURNING id, message_id, message_index
-	`, db.SearchVectorSQLExpr("v.a_text", "v.a_romaji", "v.b_text", "v.b_romaji", "v.c_text", "v.c_romaji"))
+	`, db.SearchVectorSQLExprPrefix("v"))
 
 	bulkUpdateMissingDiscographiesSQL = fmt.Sprintf(`
 		UPDATE missing_discography AS m
@@ -80,7 +75,7 @@ var (
 			$13::text[]
 		) AS v(id, circle_name, circle_id, notes, created_at, modified_at, update_sv, a_text, a_romaji, b_text, b_romaji, c_text, c_romaji)
 		WHERE m.id = v.id
-	`, db.SearchVectorSQLExpr("v.a_text", "v.a_romaji", "v.b_text", "v.b_romaji", "v.c_text", "v.c_romaji"))
+	`, db.SearchVectorSQLExprPrefix("v"))
 )
 
 type existingDiscographyRow struct {
@@ -196,11 +191,8 @@ func loadExistingReleases(ctx context.Context, pool *pgxpool.Pool, existingIDs [
 
 func applyDiscographyPlans(ctx context.Context, pool *pgxpool.Pool, plans []*preparedEntry) (chunkStat, error) {
 	var stat chunkStat
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	err := db.WithFastTx(ctx, pool, func(tx pgx.Tx) error {
 		stat = chunkStat{}
-		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = off"); err != nil {
-			return err
-		}
 
 		var newPlans []*preparedEntry
 		var updatePlans []*preparedEntry
@@ -230,12 +222,7 @@ func applyDiscographyPlans(ctx context.Context, pool *pgxpool.Pool, plans []*pre
 			notes := make([]*string, n)
 			createdAts := make([]*time.Time, n)
 			modifiedAts := make([]*time.Time, n)
-			aText := make([]string, n)
-			aRomaji := make([]string, n)
-			bText := make([]string, n)
-			bRomaji := make([]string, n)
-			cText := make([]string, n)
-			cRomaji := make([]string, n)
+			searchCols := db.NewWeightedSearchColumns(n)
 
 			for i, p := range newPlans {
 				circleNames[i] = p.entry.CircleName
@@ -245,17 +232,12 @@ func applyDiscographyPlans(ctx context.Context, pool *pgxpool.Pool, plans []*pre
 				notes[i] = p.entry.Notes
 				createdAts[i] = p.createdAt
 				modifiedAts[i] = p.modifiedAt
-				aText[i] = p.search.AText
-				aRomaji[i] = p.search.ARomaji
-				bText[i] = p.search.BText
-				bRomaji[i] = p.search.BRomaji
-				cText[i] = p.search.CText
-				cRomaji[i] = p.search.CRomaji
+				searchCols.Set(i, p.search)
 			}
 
 			rows, err := tx.Query(ctx, bulkInsertMissingDiscographiesSQL,
 				circleNames, circleIDs, messageIDs, messageIndices, notes, createdAts, modifiedAts,
-				aText, aRomaji, bText, bRomaji, cText, cRomaji,
+				searchCols.AText, searchCols.ARomaji, searchCols.BText, searchCols.BRomaji, searchCols.CText, searchCols.CRomaji,
 			)
 			if err != nil {
 				return err
@@ -301,12 +283,7 @@ func applyDiscographyPlans(ctx context.Context, pool *pgxpool.Pool, plans []*pre
 			createdAts := make([]*time.Time, n)
 			modifiedAts := make([]*time.Time, n)
 			updateSV := make([]bool, n)
-			aText := make([]string, n)
-			aRomaji := make([]string, n)
-			bText := make([]string, n)
-			bRomaji := make([]string, n)
-			cText := make([]string, n)
-			cRomaji := make([]string, n)
+			searchCols := db.NewWeightedSearchColumns(n)
 			var clearReleaseDiscIDs []int32
 
 			for i, p := range updatePlans {
@@ -318,12 +295,7 @@ func applyDiscographyPlans(ctx context.Context, pool *pgxpool.Pool, plans []*pre
 				createdAts[i] = p.createdAt
 				modifiedAts[i] = p.modifiedAt
 				updateSV[i] = p.searchChanged
-				aText[i] = p.search.AText
-				aRomaji[i] = p.search.ARomaji
-				bText[i] = p.search.BText
-				bRomaji[i] = p.search.BRomaji
-				cText[i] = p.search.CText
-				cRomaji[i] = p.search.CRomaji
+				searchCols.Set(i, p.search)
 
 				if p.releasesChanged {
 					clearReleaseDiscIDs = append(clearReleaseDiscIDs, discID)
@@ -341,14 +313,14 @@ func applyDiscographyPlans(ctx context.Context, pool *pgxpool.Pool, plans []*pre
 
 			if _, err := tx.Exec(ctx, bulkUpdateMissingDiscographiesSQL,
 				ids, circleNames, circleIDs, notes, createdAts, modifiedAts, updateSV,
-				aText, aRomaji, bText, bRomaji, cText, cRomaji,
+				searchCols.AText, searchCols.ARomaji, searchCols.BText, searchCols.BRomaji, searchCols.CText, searchCols.CRomaji,
 			); err != nil {
 				return err
 			}
 			stat.updated += n
 
 			if len(clearReleaseDiscIDs) > 0 {
-				if err := db.DeleteByIDsInChunks(ctx, tx, "missing_release", "discography_id", clearReleaseDiscIDs, chunkSize); err != nil {
+				if err := db.DeleteByIDsInChunks(ctx, tx, "missing_release", "discography_id", clearReleaseDiscIDs, db.DefaultChunkSize); err != nil {
 					return err
 				}
 			}
@@ -443,19 +415,16 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 			incomingKeys[db.EntryKey(e.MessageID, e.MessageIndex)] = struct{}{}
 		}
 
-		staleRows := make([]db.StaleRow, len(existingRows))
-		for i, r := range existingRows {
-			_, keep := incomingKeys[db.EntryKey(r.MessageID, r.MessageIndex)]
-			staleRows[i] = db.StaleRow{ID: r.ID, MessageID: r.MessageID, Keep: keep}
-		}
-		dCount, err := db.DeleteStaleNonManualRows(ctx, pool, "missing_discography", "id", staleRows, chunkSize)
+		dCount, err := db.DeleteStaleNonManual(ctx, pool, "missing_discography", "id", existingRows, incomingKeys, func(r existingDiscographyRow) (int32, string, string) {
+			return r.ID, r.MessageID, db.EntryKey(r.MessageID, r.MessageIndex)
+		}, db.DefaultChunkSize)
 		if err != nil {
 			return err
 		}
 
 		toSync := make([]model.MissingDiscographyEntry, 0, len(entries))
 		var skippedLinks []db.CircleLinkUpdate
-		var skippedCreatedAt []db.CreatedAtUpdate
+		var skippedCreatedAt []db.TimestampUpdate
 		skippedCount := 0
 		for _, e := range entries {
 			if existing, ok := existingByKey[db.EntryKey(e.MessageID, e.MessageIndex)]; ok && db.ShouldSkipByModifiedAt(existing.ModifiedAt, e.ModifiedAt, cfg.ForceFull) {
@@ -465,29 +434,27 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 						skippedLinks = append(skippedLinks, db.CircleLinkUpdate{ID: existing.ID, CircleID: *cid})
 					}
 				}
-				if srcCreatedAt := db.ParseModifiedAt(e.CreatedAt); db.NeedsCreatedAtUpdate(existing.CreatedAt, srcCreatedAt) {
-					skippedCreatedAt = append(skippedCreatedAt, db.CreatedAtUpdate{ID: existing.ID, CreatedAt: *srcCreatedAt})
+				if srcCreatedAt := db.ParseTimestamp(e.CreatedAt); db.NeedsCreatedAtUpdate(existing.CreatedAt, srcCreatedAt) {
+					skippedCreatedAt = append(skippedCreatedAt, db.TimestampUpdate{ID: existing.ID, Time: *srcCreatedAt})
 				}
 				continue
 			}
 			toSync = append(toSync, e)
 		}
-		if err := db.BatchLinkCircleIDs(ctx, pool, "missing_discography", "id", skippedLinks, chunkSize); err != nil {
+		if err := db.BatchLinkCircleIDs(ctx, pool, "missing_discography", "id", skippedLinks, db.DefaultChunkSize); err != nil {
 			return err
 		}
-		if err := db.BatchUpdateCreatedAt(ctx, pool, "missing_discography", "id", skippedCreatedAt, chunkSize); err != nil {
+		if err := db.BatchUpdateCreatedAt(ctx, pool, "missing_discography", "id", skippedCreatedAt, db.DefaultChunkSize); err != nil {
 			return err
 		}
 
 		entryChunks := slices.Collect(slices.Chunk(toSync, txChunkSize))
+		planConcurrency := work.SubConcurrency(min(db.SyncConcurrency, max(1, len(entryChunks))))
 		var processed atomic.Int64
 		var modAtUpdated atomic.Int64
 
-		stats, err := work.Map(ctx, entryChunks, syncConcurrency, func(ctx context.Context, chunk []model.MissingDiscographyEntry) (chunkStat, error) {
-			return work.DoValue(ctx, work.RetryOptions{
-				MaxAttempts: 3,
-				BaseDelay:   time.Second,
-			}, func(ctx context.Context) (chunkStat, error) {
+		stats, err := work.Map(ctx, entryChunks, db.SyncConcurrency, func(ctx context.Context, chunk []model.MissingDiscographyEntry) (chunkStat, error) {
+			return work.DoValue(ctx, db.BatchRetryOptions, func(ctx context.Context) (chunkStat, error) {
 				var existingIDs []int32
 				for _, e := range chunk {
 					if row, ok := existingByKey[db.EntryKey(e.MessageID, e.MessageIndex)]; ok {
@@ -500,11 +467,11 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 					return chunkStat{}, err
 				}
 
-				maybePlans, err := work.Map(ctx, chunk, max(1, runtime.GOMAXPROCS(0)), func(_ context.Context, entry model.MissingDiscographyEntry) (*preparedEntry, error) {
+				maybePlans, err := work.Map(ctx, chunk, planConcurrency, func(_ context.Context, entry model.MissingDiscographyEntry) (*preparedEntry, error) {
 					resolvedCircle := resolveCircleID(entry)
 					existing, ok := existingByKey[db.EntryKey(entry.MessageID, entry.MessageIndex)]
-					nextCreatedAt := db.ParseModifiedAt(entry.CreatedAt)
-					nextModAt := db.ParseModifiedAt(entry.ModifiedAt)
+					nextCreatedAt := db.ParseTimestamp(entry.CreatedAt)
+					nextModAt := db.ParseTimestamp(entry.ModifiedAt)
 
 					relContents := make([]string, len(entry.Releases))
 					for i, r := range entry.Releases {
@@ -578,8 +545,8 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 					return chunkStat{}, err
 				}
 
-				var modAtOnly []db.ModifiedAtUpdate
-				var createdAtOnly []db.CreatedAtUpdate
+				var modAtOnly []db.TimestampUpdate
+				var createdAtOnly []db.TimestampUpdate
 				var plans []*preparedEntry
 				for _, p := range maybePlans {
 					if p == nil {
@@ -587,19 +554,19 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 					}
 					if p.modifiedAtOnly || p.createdAtOnly {
 						if p.modifiedAtOnly && p.modifiedAt != nil {
-							modAtOnly = append(modAtOnly, db.ModifiedAtUpdate{ID: *p.existingID, ModifiedAt: *p.modifiedAt})
+							modAtOnly = append(modAtOnly, db.TimestampUpdate{ID: *p.existingID, Time: *p.modifiedAt})
 						}
 						if p.createdAtOnly && p.createdAt != nil {
-							createdAtOnly = append(createdAtOnly, db.CreatedAtUpdate{ID: *p.existingID, CreatedAt: *p.createdAt})
+							createdAtOnly = append(createdAtOnly, db.TimestampUpdate{ID: *p.existingID, Time: *p.createdAt})
 						}
 						continue
 					}
 					plans = append(plans, p)
 				}
-				if err := db.BatchUpdateModifiedAt(ctx, pool, "missing_discography", "id", modAtOnly, chunkSize); err != nil {
+				if err := db.BatchUpdateModifiedAt(ctx, pool, "missing_discography", "id", modAtOnly, db.DefaultChunkSize); err != nil {
 					return chunkStat{}, err
 				}
-				if err := db.BatchUpdateCreatedAt(ctx, pool, "missing_discography", "id", createdAtOnly, chunkSize); err != nil {
+				if err := db.BatchUpdateCreatedAt(ctx, pool, "missing_discography", "id", createdAtOnly, db.DefaultChunkSize); err != nil {
 					return chunkStat{}, err
 				}
 				if len(modAtOnly) > 0 {

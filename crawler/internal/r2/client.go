@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
@@ -30,16 +30,7 @@ func NewClient(ctx context.Context, cfg config.R2Config) (*Client, error) {
 		return nil, fmt.Errorf("r2: missing required environment variables: %s", strings.Join(missing, ", "))
 	}
 
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.MaxIdleConns = 128
-	transport.MaxIdleConnsPerHost = 64
-	transport.IdleConnTimeout = 90 * time.Second
-	transport.ForceAttemptHTTP2 = true
-
-	httpClient := &http.Client{
-		Timeout:   60 * time.Second,
-		Transport: transport,
-	}
+	httpClient := work.NewHTTPClient(60*time.Second, 128, 64)
 
 	awsCfg, err := awsconfig.LoadDefaultConfig(
 		ctx,

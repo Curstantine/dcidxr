@@ -3,12 +3,18 @@ import { lazy, Suspense, useCallback, useState } from "react";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
-import { DownloadHostIcon } from "@/components/download-host-icon";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
-import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
+import { InfiniteResultsSection, ResultListItem, ResultsFallback } from "@/components/results-list";
 import { AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
+import {
+	CopyLinksButton,
+	InfoLinksRow,
+	ReleaseCoverThumbnail,
+	ReleaseDownloadLinks,
+	ReleaseFormatBadge,
+} from "@/components/sharing/release-card-parts";
 import { SortSelect } from "@/components/sort-select";
 import { Toggle } from "@/components/toggle";
 
@@ -16,7 +22,6 @@ import { META_KEY_BY_CHANNEL, serverMetaQueryOptions } from "@/queries/meta";
 import { resolveEffectiveSort } from "@/queries/search-helpers";
 import { type FetchSharingShape, sharingInfiniteQueryOptions } from "@/queries/sharing";
 
-import { copyToClipboard } from "@/utils/clipboard";
 import { formatDateDisplay } from "@/utils/date";
 import {
 	getShareChannelHeading,
@@ -30,7 +35,6 @@ import { renderTextWithLinks } from "@/utils/links";
 import type { ShareChannel, ShareFormatFilter, ShareSearchType } from "@/types/sharing";
 import type { SortOption } from "@/types/sort";
 
-import { useCachedImageLoad } from "@/hooks/use-cached-image";
 import { useSearchNavigation } from "@/hooks/use-search-navigation";
 import { useShowCovers } from "@/hooks/use-show-covers";
 
@@ -190,17 +194,7 @@ export function SharingPage({
 				onOpenCreate={handleOpenCreate}
 			/>
 
-			<Suspense
-				fallback={
-					<div
-						role="status"
-						aria-live="polite"
-						className="py-8 text-center text-sm text-muted-foreground"
-					>
-						Loading...
-					</div>
-				}
-			>
+			<Suspense fallback={<ResultsFallback />}>
 				<SharingResults
 					channel={channel}
 					isAdmin={isAdmin}
@@ -296,18 +290,7 @@ function SharingForm({
 	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
 		to: routePath,
 		debouncerKey: `HandleSharingSearchChange_${channel}`,
-		buildPreloadSearch: (searchValue) => ({
-			search: searchValue || undefined,
-			searchType,
-			format,
-			sort,
-		}),
-		buildNavigateSearch: (searchValue) => ({
-			search: searchValue || undefined,
-			searchType,
-			format,
-			sort,
-		}),
+		currentSearch: { search, searchType, format, sort },
 	});
 
 	return (
@@ -321,14 +304,7 @@ function SharingForm({
 				value={searchType}
 				ariaLabel="Search type"
 				placeholder="Query"
-				onValueChange={(value) => {
-					navigateWithSearch(inputRef.current?.value, {
-						search: inputRef.current?.value || undefined,
-						searchType: value,
-						format,
-						sort,
-					});
-				}}
+				onValueChange={(value) => navigateWithSearch({ searchType: value })}
 			/>
 
 			<SearchInput
@@ -347,28 +323,14 @@ function SharingForm({
 				value={format}
 				ariaLabel="Audio format"
 				placeholder="Format"
-				onValueChange={(value) => {
-					navigateWithSearch(inputRef.current?.value, {
-						search: inputRef.current?.value || undefined,
-						searchType,
-						format: value,
-						sort,
-					});
-				}}
+				onValueChange={(value) => navigateWithSearch({ format: value })}
 			/>
 
 			<SortSelect
 				value={effectiveSort}
 				showRelevance={isFts}
 				triggerClassName="col-span-2 sm:col-span-1"
-				onValueChange={(value) => {
-					navigateWithSearch(inputRef.current?.value, {
-						search: inputRef.current?.value || undefined,
-						searchType,
-						format,
-						sort: value,
-					});
-				}}
+				onValueChange={(value) => navigateWithSearch({ sort: value })}
 			/>
 
 			<Toggle
@@ -474,10 +436,7 @@ function SharedReleaseCard({
 }) {
 	const created = formatDateDisplay(item.createdAt);
 	const displayTitle = formatDisplayTitle(item);
-	const coverSrc = item.images[0];
-	const hasCover = showCovers && Boolean(coverSrc);
-	const { imgRef, isLoaded, handleLoadOrError } = useCachedImageLoad(hasCover ? coverSrc : null);
-	const isCoverLoading = Boolean(hasCover && coverSrc && !isLoaded);
+	const hasCover = showCovers && item.images.length > 0;
 
 	const cardContent = (
 		<>
@@ -494,40 +453,11 @@ function SharedReleaseCard({
 							{item.event}
 						</Badge>
 					)}
-					{item.format && (
-						<Badge
-							variant={item.formatKind === "lossless" ? "secondary" : "outline"}
-							className="cursor-default"
-						>
-							{item.format}
-						</Badge>
-					)}
-					{!item.format && item.formatKind !== "other" && (
-						<Badge
-							variant={item.formatKind === "lossless" ? "secondary" : "outline"}
-							className="cursor-default"
-						>
-							{getShareFormatLabel(item.formatKind)}
-						</Badge>
-					)}
+					<ReleaseFormatBadge format={item.format} formatKind={item.formatKind} />
 				</div>
 
 				<div className="flex shrink-0 items-center gap-1">
-					<Button
-						type="button"
-						size="sm"
-						variant="outline"
-						className="w-7 px-0 sm:w-auto sm:px-2.5"
-						onClick={() =>
-							void copyToClipboard(
-								item.downloadLinks.map((l) => l.url).join("\n"),
-								"Copied download links to clipboard",
-							)
-						}
-					>
-						<span className="iconify size-3 lucide--copy" aria-hidden="true" />
-						<span className="sr-only sm:not-sr-only">Copy Links</span>
-					</Button>
+					<CopyLinksButton urls={item.downloadLinks.map((l) => l.url)} />
 					{isAdmin && (
 						<AdminCardActions
 							onEdit={() => onEdit(item)}
@@ -555,19 +485,7 @@ function SharedReleaseCard({
 				)}
 			</div>
 
-			<ul className="mb-3 flex flex-wrap items-center gap-1.5">
-				{item.downloadLinks.map((link, idx) => (
-					<li key={`${link.url}-${idx}`}>
-						<Badge
-							variant="outline"
-							render={<a href={link.url} target="_blank" rel="noopener noreferrer" />}
-						>
-							<DownloadHostIcon host={link.host} />
-							{link.label ?? link.host}
-						</Badge>
-					</li>
-				))}
-			</ul>
+			<ReleaseDownloadLinks links={item.downloadLinks} />
 
 			{item.notes && (
 				<p className="border-t border-border/60 py-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
@@ -575,21 +493,7 @@ function SharedReleaseCard({
 				</p>
 			)}
 
-			{item.infoLinks.length > 0 && (
-				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-					{item.infoLinks.map((link, idx) => (
-						<a
-							key={`${link.url}-${idx}`}
-							href={link.url}
-							target="_blank"
-							rel="noopener noreferrer"
-							className="underline decoration-muted-foreground/40 underline-offset-2 hover:text-foreground"
-						>
-							{link.label}
-						</a>
-					))}
-				</div>
-			)}
+			<InfoLinksRow links={item.infoLinks} />
 		</>
 	);
 
@@ -597,48 +501,13 @@ function SharedReleaseCard({
 		<ResultListItem deferred={deferred}>
 			{hasCover ? (
 				<div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-					<button
-						type="button"
-						onClick={() => onOpenLightbox(item.images, displayTitle)}
-						aria-label={`View ${item.images.length} cover image${item.images.length === 1 ? "" : "s"} for ${displayTitle}`}
-						className="relative mx-auto aspect-square w-full max-w-64 shrink-0 cursor-pointer overflow-hidden border border-border bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:mx-0 sm:size-32"
-					>
-						{isCoverLoading && (
-							<div
-								className="pointer-events-none absolute inset-0 flex items-center justify-center bg-muted"
-								aria-hidden="true"
-							>
-								<span
-									className="iconify size-4 animate-spin text-muted-foreground lucide--loader-2"
-									aria-hidden="true"
-								/>
-							</div>
-						)}
-						<img
-							ref={imgRef}
-							src={coverSrc}
-							alt=""
-							width={128}
-							height={128}
-							decoding="async"
-							fetchPriority={index === 0 ? "high" : undefined}
-							loading={index >= 2 ? "lazy" : undefined}
-							onLoad={handleLoadOrError}
-							onError={handleLoadOrError}
-							className={`size-full object-cover transition-opacity duration-150 ${
-								isCoverLoading ? "opacity-0" : "opacity-100"
-							}`}
-						/>
-						{item.images.length > 1 && (
-							<span className="pointer-events-none absolute right-1 bottom-1 inline-flex items-center gap-0.5 bg-background/85 px-1 py-0.5 text-[10px] font-medium text-foreground backdrop-blur-xs">
-								<span
-									className="iconify size-2.5 lucide--images"
-									aria-hidden="true"
-								/>
-								{item.images.length}
-							</span>
-						)}
-					</button>
+					<ReleaseCoverThumbnail
+						images={item.images}
+						title={displayTitle}
+						index={index}
+						size="md"
+						onOpenLightbox={onOpenLightbox}
+					/>
 					<div className="min-w-0 flex-1">{cardContent}</div>
 				</div>
 			) : (

@@ -8,7 +8,7 @@ import { requireSession } from "@/auth/func";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell } from "@/components/page-shell";
-import { InfiniteResultsSection } from "@/components/results-list";
+import { InfiniteResultsSection, ResultsFallback } from "@/components/results-list";
 import { SearchBar } from "@/components/search-bar";
 import { SortSelect } from "@/components/sort-select";
 import { SubmissionCard } from "@/components/submissions/submission-card";
@@ -59,11 +59,7 @@ export const Route = createFileRoute("/submissions")({
 		meta: [{ title: "Submissions | Doujin Cafe Indexer" }],
 	}),
 	validateSearch: submissionSearchInput,
-	loaderDeps: ({ search }) => ({
-		status: search.status,
-		channel: search.channel,
-		sort: search.sort,
-	}),
+	loaderDeps: ({ search }) => search,
 	loader: async ({ context, deps }) => {
 		const effectiveStatus: SubmissionStatusFilter =
 			deps.status ?? (context.isAdmin ? "pending" : "all");
@@ -83,9 +79,7 @@ export const Route = createFileRoute("/submissions")({
 
 function RouteComponent() {
 	const { isAdmin, user } = Route.useRouteContext();
-	const { status, channel, sort } = Route.useSearch({
-		select: ({ status, channel, sort }) => ({ status, channel, sort }),
-	});
+	const { status, channel, sort } = Route.useSearch();
 	const effectiveStatus: SubmissionStatusFilter = status ?? (isAdmin ? "pending" : "all");
 
 	const [showCovers, setShowCovers] = useShowCovers();
@@ -122,17 +116,7 @@ function RouteComponent() {
 				</Suspense>
 			}
 		>
-			<Suspense
-				fallback={
-					<div
-						role="status"
-						aria-live="polite"
-						className="py-8 text-center text-sm text-muted-foreground"
-					>
-						Loading...
-					</div>
-				}
-			>
+			<Suspense fallback={<ResultsFallback />}>
 				<SubmissionsContent
 					isAdmin={isAdmin}
 					status={effectiveStatus}

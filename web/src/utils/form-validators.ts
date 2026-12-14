@@ -1,6 +1,4 @@
-import * as z from "zod/mini";
-
-const httpUrlSchema = z.url();
+import { isHttpUrl } from "@/utils/links";
 
 export function splitLines(value: string): string[] {
 	return value
@@ -12,14 +10,13 @@ export function splitLines(value: string): string[] {
 export function validateHttpUrl(value: string, requiredMessage?: string): string | undefined {
 	const trimmed = value.trim();
 	if (trimmed.length === 0) return requiredMessage;
-	if (!httpUrlSchema.safeParse(trimmed).success) return "Enter a valid URL";
 	try {
-		const parsed = new URL(trimmed);
-		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-			return "URL must start with http:// or https://";
-		}
+		new URL(trimmed);
 	} catch {
 		return "Enter a valid URL";
+	}
+	if (!isHttpUrl(trimmed)) {
+		return "URL must start with http:// or https://";
 	}
 	return undefined;
 }

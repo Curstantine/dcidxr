@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"os"
 	"os/signal"
 	"syscall"
@@ -27,29 +26,6 @@ import (
 
 func isHelpToken(s string) bool {
 	return s == "help" || s == "--help" || s == "-h"
-}
-
-func formatDuration(d time.Duration) string {
-	ms := float64(d.Nanoseconds()) / 1e6
-	units := []struct {
-		name string
-		ms   float64
-	}{
-		{"hr", 3_600_000},
-		{"min", 60_000},
-		{"s", 1_000},
-		{"ms", 1},
-	}
-	for _, u := range units {
-		if ms >= u.ms {
-			val := ms / u.ms
-			if val == math.Trunc(val) {
-				return fmt.Sprintf("%d %s", int64(val), u.name)
-			}
-			return fmt.Sprintf("%.1f %s", val, u.name)
-		}
-	}
-	return fmt.Sprintf("%.2f ms", ms)
 }
 
 func printUsage(w io.Writer) {
@@ -126,17 +102,28 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 	}, nil
 }
 
+func fetchIfConfigured(ctx context.Context, cfg config.Config, dc *discord.Client, group model.ChannelGroup) error {
+	if !cfg.HasDiscord() {
+		slog.Info("skipping Discord fetch (DISCORD_BOT_TOKEN not configured)", "group", group)
+		return nil
+	}
+	return dc.FetchChannelMessages(ctx, cfg.BaseDir, group, "", "")
+}
+
+func runSharingImages(ctx context.Context, cfg config.Config, ch model.ShareChannel, inputArg, outputArg string) error {
+	manifestPath, err := sharing.DownloadImages(ctx, cfg, ch, inputArg, "")
+	if err != nil {
+		return err
+	}
+	return sharing.UploadImages(ctx, cfg, ch, inputArg, outputArg, manifestPath)
+}
+
 func runGroupAll(ctx context.Context, cfg config.Config, group model.ChannelGroup) error {
 	dc := discord.NewClient(cfg.DiscordBotToken)
 
 	return db.WithPool(ctx, nil, cfg.DatabaseURL, func(pool *pgxpool.Pool) error {
-		if cfg.HasDiscord() {
-			slog.Info("running fetch", "group", group)
-			if err := dc.FetchChannelMessages(ctx, cfg.BaseDir, group, "", ""); err != nil {
-				return err
-			}
-		} else {
-			slog.Info("skipping Discord fetch (DISCORD_BOT_TOKEN not configured)", "group", group)
+		if err := fetchIfConfigured(ctx, cfg, dc, group); err != nil {
+			return err
 		}
 
 		switch group {
@@ -167,13 +154,8 @@ func runGroupAll(ctx context.Context, cfg config.Config, group model.ChannelGrou
 				return err
 			}
 			if cfg.R2.Configured() {
-				slog.Info("running sharing download-images", "channel", ch)
-				manifestPath, err := sharing.DownloadImages(ctx, cfg, ch, "", "")
-				if err != nil {
-					return err
-				}
-				slog.Info("running sharing upload-images", "channel", ch)
-				if err := sharing.UploadImages(ctx, cfg, ch, "", "", manifestPath); err != nil {
+				slog.Info("running sharing images", "channel", ch)
+				if err := runSharingImages(ctx, cfg, ch, "", ""); err != nil {
 					return err
 				}
 			} else {
@@ -203,12 +185,8 @@ func runAllDAG(ctx context.Context, cfg config.Config) error {
 		g1, ctx1 := errgroup.WithContext(ctx)
 		for _, group := range model.AllGroups() {
 			g1.Go(func() error {
-				if cfg.HasDiscord() {
-					if err := dc.FetchChannelMessages(ctx1, cfg.BaseDir, group, "", ""); err != nil {
-						return fmt.Errorf("%s fetch: %w", group, err)
-					}
-				} else {
-					slog.Info("skipping Discord fetch (DISCORD_BOT_TOKEN not configured)", "group", group)
+				if err := fetchIfConfigured(ctx1, cfg, dc, group); err != nil {
+					return fmt.Errorf("%s fetch: %w", group, err)
 				}
 
 				switch group {
@@ -240,11 +218,7 @@ func runAllDAG(ctx context.Context, cfg config.Config) error {
 					slog.Info("skipping image download/upload (R2 env vars not configured)", "channel", channel)
 					return nil
 				}
-				manifestPath, err := sharing.DownloadImages(ctx2, cfg, channel, "", "")
-				if err != nil {
-					return err
-				}
-				return sharing.UploadImages(ctx2, cfg, channel, "", "", manifestPath)
+				return runSharingImages(ctx2, cfg, channel, "", "")
 			})
 		}
 		if err := g2.Wait(); err != nil {
@@ -318,13 +292,24 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	group := model.ChannelGroup(subcommand)
+	isValidGroup := false
 	switch group {
-	case model.GroupCollections:
+	case model.GroupCollections, model.GroupMissing, model.GroupMisc, model.GroupOST, model.GroupUpload, model.GroupChangeLog:
+		isValidGroup = true
+	}
+
+	if isValidGroup {
 		switch action {
 		case "all":
 			return runGroupAll(ctx, cfg, group)
 		case "fetch":
 			return discord.NewClient(cfg.DiscordBotToken).FetchChannelMessages(ctx, cfg.BaseDir, group, inputArg, outputArg)
+		}
+	}
+
+	switch group {
+	case model.GroupCollections:
+		switch action {
 		case "transform":
 			return collections.Transform(ctx, cfg, inputArg, outputArg)
 		case "crawl":
@@ -334,10 +319,6 @@ func run(ctx context.Context, args []string) error {
 		}
 	case model.GroupMissing:
 		switch action {
-		case "all":
-			return runGroupAll(ctx, cfg, group)
-		case "fetch":
-			return discord.NewClient(cfg.DiscordBotToken).FetchChannelMessages(ctx, cfg.BaseDir, group, inputArg, outputArg)
 		case "transform":
 			return missing.Transform(ctx, cfg, inputArg, outputArg)
 		case "push":
@@ -346,10 +327,6 @@ func run(ctx context.Context, args []string) error {
 	case model.GroupMisc, model.GroupOST, model.GroupUpload:
 		ch := model.ShareChannel(group)
 		switch action {
-		case "all":
-			return runGroupAll(ctx, cfg, group)
-		case "fetch":
-			return discord.NewClient(cfg.DiscordBotToken).FetchChannelMessages(ctx, cfg.BaseDir, group, inputArg, outputArg)
 		case "transform":
 			return sharing.Transform(ctx, cfg, ch, inputArg, outputArg)
 		case "download-images":
@@ -358,20 +335,12 @@ func run(ctx context.Context, args []string) error {
 		case "upload-images":
 			return sharing.UploadImages(ctx, cfg, ch, inputArg, outputArg, "")
 		case "images":
-			manifestPath, err := sharing.DownloadImages(ctx, cfg, ch, inputArg, "")
-			if err != nil {
-				return err
-			}
-			return sharing.UploadImages(ctx, cfg, ch, inputArg, outputArg, manifestPath)
+			return runSharingImages(ctx, cfg, ch, inputArg, outputArg)
 		case "push":
 			return sharing.Push(ctx, cfg, ch, inputArg, nil)
 		}
 	case model.GroupChangeLog:
 		switch action {
-		case "all":
-			return runGroupAll(ctx, cfg, group)
-		case "fetch":
-			return discord.NewClient(cfg.DiscordBotToken).FetchChannelMessages(ctx, cfg.BaseDir, group, inputArg, outputArg)
 		case "transform":
 			return changelog.Transform(ctx, cfg, inputArg, outputArg)
 		case "push":
@@ -395,5 +364,5 @@ func main() {
 		os.Exit(1)
 	}
 
-	slog.Info("command completed", "duration", formatDuration(time.Since(start)))
+	slog.Info("command completed", "duration", time.Since(start).Round(time.Millisecond))
 }

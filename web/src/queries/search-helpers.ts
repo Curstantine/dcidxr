@@ -1,4 +1,3 @@
-import { takeIf, takeMapped } from "@jabascript/core";
 import { type AnyColumn, sql, type SQL } from "drizzle-orm";
 import * as z from "zod/mini";
 
@@ -18,6 +17,13 @@ export type SortPageParam =
 	  }
 	| undefined;
 
+export const trimmedSearchSchema = z.optional(z.string().check(z.trim()));
+
+export const circleReleaseSearchFields = {
+	search: trimmedSearchSchema,
+	searchType: z._default(z.optional(z.enum(["all", "circle", "release"])), "all"),
+};
+
 export const sortOptionSchema = z.optional(z.enum(SORT_OPTIONS));
 
 export const cursorInputFields = {
@@ -35,8 +41,8 @@ export function normalizeSearch(search?: string): {
 	sv: string | undefined;
 	svs: string | undefined;
 } {
-	const sv = takeIf(search, (x) => x !== undefined && x !== "") ?? undefined;
-	const svs = takeMapped(sv, (x) => `%${escapeLikePattern(x)}%`) ?? undefined;
+	const sv = search || undefined;
+	const svs = sv ? `%${escapeLikePattern(sv)}%` : undefined;
 	return { sv, svs };
 }
 
@@ -93,13 +99,82 @@ function assertValidCursorTimestamp(raw: string): string {
 	return raw;
 }
 
-export type SortColumnMap = {
+type SortColumnMap = {
 	id: AnyColumn;
 	name: AnyColumn;
 	nameNullable?: boolean;
 	createdAt: AnyColumn;
 	updatedAt: SQL | AnyColumn;
 };
+
+export type QueryTable<TFindMany extends (...args: never[]) => unknown> = Parameters<
+	Extract<
+		NonNullable<NonNullable<Parameters<TFindMany>["0"]>["orderBy"]>,
+		(...args: never[]) => unknown
+	>
+>[0];
+
+export function applySearchAndSort<T extends FtsTable>({
+	effectiveSort,
+	isFts,
+	sv,
+	cursor,
+	cursorValue,
+	cursorIsNull,
+	cursorRank,
+	getColumns,
+	extraRawFilters,
+}: {
+	effectiveSort: EffectiveSortOption;
+	isFts: boolean;
+	sv: string | undefined;
+	cursor?: number;
+	cursorValue?: string;
+	cursorIsNull?: boolean;
+	cursorRank?: number;
+	getColumns: (t: T) => SortColumnMap;
+	extraRawFilters?: Array<(t: T) => SQL>;
+}): {
+	rawWhere?: (t: T) => SQL;
+	extras?: { rank: (t: T) => SQL<number> } | { sortCursor: (t: T) => SQL<string> };
+	orderBy: (t: T) => SQL;
+} {
+	if (effectiveSort === "relevance") {
+		const fts = buildFtsConfig<T>(sv!, cursor, cursorRank);
+		return {
+			rawWhere: fts.rawWhere,
+			extras: fts.extras,
+			orderBy: fts.orderBy,
+		};
+	}
+
+	const sortConfig = buildSortConfig<T>(effectiveSort, getColumns, {
+		cursor,
+		cursorValue,
+		cursorIsNull,
+	});
+
+	const rawFilters: Array<(t: T) => SQL> = [...(extraRawFilters ?? [])];
+	if (isFts) {
+		rawFilters.push(buildFtsMatchSql<T>(sv!));
+	}
+	if (sortConfig.cursorWhere) {
+		rawFilters.push(sortConfig.cursorWhere);
+	}
+
+	return {
+		rawWhere:
+			rawFilters.length > 0
+				? (t: T) =>
+						sql.join(
+							rawFilters.map((fn) => fn(t)),
+							sql` AND `,
+						)
+				: undefined,
+		extras: sortConfig.extras,
+		orderBy: sortConfig.orderBy,
+	};
+}
 
 export function buildSortConfig<T>(
 	sort: SortOption,
@@ -189,14 +264,14 @@ export function buildSortConfig<T>(
 	}
 }
 
-export function getSortNextPageParam<T extends { id: number; rank?: number; sortCursor?: string }>(
+export function getSortNextPageParam<T extends { id: number }>(
 	items: T[],
 	pageSize: number,
 	effectiveSort: EffectiveSortOption,
 	getName: (item: T) => string | null,
 ): SortPageParam {
 	if (items.length < pageSize) return undefined;
-	const last = items.at(-1);
+	const last = items.at(-1) as (T & { rank?: number; sortCursor?: string }) | undefined;
 	if (!last) return undefined;
 
 	if (effectiveSort === "relevance") {

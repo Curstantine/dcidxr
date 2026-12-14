@@ -4,9 +4,7 @@ const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
 });
 
 export function formatMediumDate(value: Date | string): string {
-	const date = value instanceof Date ? value : new Date(value);
-	if (Number.isNaN(date.getTime())) return "";
-	return DATE_FORMATTER.format(date);
+	return formatDateDisplay(value).label;
 }
 
 export function formatDateDisplay(value: Date | string): { iso: string; label: string } {

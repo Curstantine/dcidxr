@@ -48,6 +48,18 @@ export function InfiniteResultsSection({
 	);
 }
 
+export function ResultsFallback() {
+	return (
+		<div
+			role="status"
+			aria-live="polite"
+			className="py-8 text-center text-sm text-muted-foreground"
+		>
+			Loading...
+		</div>
+	);
+}
+
 export function ResultListItem({
 	deferred,
 	className,

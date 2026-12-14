@@ -7,6 +7,7 @@ import { requireAdmin } from "@/auth/func";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell } from "@/components/page-shell";
+import { ResultsFallback } from "@/components/results-list";
 import { SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 import { SortSelect } from "@/components/sort-select";
@@ -81,17 +82,7 @@ function RouteComponent() {
 		>
 			<Toolbar onOpenCreate={() => setCreateOpen(true)} />
 
-			<Suspense
-				fallback={
-					<div
-						role="status"
-						aria-live="polite"
-						className="py-8 text-center text-sm text-muted-foreground"
-					>
-						Loading...
-					</div>
-				}
-			>
+			<Suspense fallback={<ResultsFallback />}>
 				<UsersList
 					onResetPassword={setResetTarget}
 					onToggleRole={setRoleTarget}
@@ -153,23 +144,12 @@ function FooterSummary() {
 }
 
 function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
-	const { search, provider, sort } = Route.useSearch({
-		select: ({ search, provider, sort }) => ({ search, provider, sort }),
-	});
+	const { search, provider, sort } = Route.useSearch();
 
 	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
 		to: "/users",
 		debouncerKey: "HandleUsersSearchChange",
-		buildPreloadSearch: (searchValue) => ({
-			search: searchValue || undefined,
-			provider,
-			sort,
-		}),
-		buildNavigateSearch: (searchValue) => ({
-			search: searchValue || undefined,
-			provider,
-			sort,
-		}),
+		currentSearch: { search, provider, sort },
 	});
 
 	return (
@@ -183,13 +163,7 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 				value={provider}
 				ariaLabel="Account provider"
 				placeholder="Provider"
-				onValueChange={(value) => {
-					navigateWithSearch(inputRef.current?.value, {
-						search: inputRef.current?.value || undefined,
-						provider: value,
-						sort,
-					});
-				}}
+				onValueChange={(value) => navigateWithSearch({ provider: value })}
 			/>
 
 			<SearchInput
@@ -206,13 +180,7 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 				value={sort ?? DEFAULT_SORT}
 				showRelevance={false}
 				triggerClassName="col-span-2 md:col-span-1"
-				onValueChange={(value) => {
-					navigateWithSearch(inputRef.current?.value, {
-						search: inputRef.current?.value || undefined,
-						provider,
-						sort: value,
-					});
-				}}
+				onValueChange={(value) => navigateWithSearch({ sort: value })}
 			/>
 
 			<Button
@@ -269,9 +237,7 @@ function UsersList({
 	onRevokeSessions: (user: UserItem) => void;
 	onDelete: (user: UserItem) => void;
 }) {
-	const { search, provider, sort } = Route.useSearch({
-		select: ({ search, provider, sort }) => ({ search, provider, sort }),
-	});
+	const { search, provider, sort } = Route.useSearch();
 	const { data } = useSuspenseQuery(usersQueryOptions());
 	const effectiveSort = sort ?? DEFAULT_SORT;
 	const normalizedSearch = search?.toLowerCase() ?? "";

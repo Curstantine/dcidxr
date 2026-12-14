@@ -1,9 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import {
-	type ImageDraftItem,
-	MAX_SHARING_IMAGES,
-} from "@/components/sharing/sharing-cover-manager";
+import { Button } from "@/components/button";
+import { DownloadHostIcon } from "@/components/download-host-icon";
+import { FieldLegend, FieldSet } from "@/components/field";
+import type { ImageDraftItem } from "@/components/sharing/sharing-cover-manager";
+
+import { validateHttpUrl } from "@/utils/form-validators";
+import { extractUrlHost } from "@/utils/links";
+
+import { ALLOWED_IMAGE_MIME_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES_PER_RELEASE } from "@/types/sharing";
 
 export type DownloadLinkDraft = {
 	key: string;
@@ -17,15 +22,133 @@ export type InfoLinkDraft = {
 	url: string;
 };
 
-export const ALLOWED_IMAGE_MIME_TYPES = new Set([
-	"image/jpeg",
-	"image/png",
-	"image/webp",
-	"image/gif",
-	"image/avif",
-]);
+export function toExistingImageDrafts(
+	item: { imageKeys: string[]; images: string[] } | null,
+): ImageDraftItem[] {
+	if (!item) return [];
+	return item.imageKeys.map((key, idx) => ({
+		kind: "existing" as const,
+		id: `${key}-${idx}`,
+		key,
+		url: item.images[idx] ?? key,
+	}));
+}
 
-export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export function toDownloadLinkDrafts(
+	links: readonly { label?: string | null; url: string }[] | undefined,
+): DownloadLinkDraft[] {
+	if (!links || links.length === 0) {
+		return [{ key: crypto.randomUUID(), label: "", url: "" }];
+	}
+	return links.map((l) => ({
+		key: crypto.randomUUID(),
+		label: l.label ?? "",
+		url: l.url,
+	}));
+}
+
+export function toInfoLinkDrafts(
+	links: readonly { label: string; url: string }[] | undefined,
+): InfoLinkDraft[] {
+	if (!links) return [];
+	return links.map((l) => ({
+		key: crypto.randomUUID(),
+		label: l.label,
+		url: l.url,
+	}));
+}
+
+export function validateDownloadLinkUrl(url: string, label: string): string | undefined {
+	return validateHttpUrl(
+		url,
+		label.trim().length > 0
+			? "Download URL is required"
+			: "Enter a download URL or remove this row",
+	);
+}
+
+export function validateInfoLinkUrl(url: string): string | undefined {
+	return validateHttpUrl(url, "Enter an info URL or remove this row");
+}
+
+export function FieldArraySection({
+	legend,
+	addLabel,
+	onAdd,
+	emptyText,
+	emptyClassName = "text-xs text-muted-foreground",
+	count,
+	children,
+}: {
+	legend: string;
+	addLabel: string;
+	onAdd: () => void;
+	emptyText: string;
+	emptyClassName?: string;
+	count: number;
+	children: ReactNode;
+}) {
+	return (
+		<FieldSet className="gap-1.5 border border-border p-2">
+			<div className="flex items-center justify-between gap-1.5">
+				<FieldLegend variant="label" className="mb-0">
+					{legend}
+				</FieldLegend>
+				<Button type="button" size="sm" variant="outline" onClick={onAdd}>
+					<span className="iconify size-3 lucide--plus" aria-hidden="true" />
+					{addLabel}
+				</Button>
+			</div>
+
+			{count === 0 ? (
+				<p className={emptyClassName}>{emptyText}</p>
+			) : (
+				<div className="flex flex-col gap-1.5">{children}</div>
+			)}
+		</FieldSet>
+	);
+}
+
+export function RemoveRowButton({
+	size = "icon-sm",
+	disabled,
+	ariaLabel,
+	title,
+	onClick,
+}: {
+	size?: "icon-xs" | "icon-sm";
+	disabled?: boolean;
+	ariaLabel: string;
+	title: string;
+	onClick: () => void;
+}) {
+	return (
+		<Button
+			type="button"
+			size={size}
+			variant="ghost"
+			disabled={disabled}
+			aria-label={ariaLabel}
+			title={title}
+			onClick={onClick}
+		>
+			<span className="iconify lucide--trash-2" aria-hidden="true" />
+		</Button>
+	);
+}
+
+export function DownloadHostPreview({ url }: { url: string }) {
+	const hostPreview = extractUrlHost(url);
+	return (
+		<div className="hidden size-8 items-center justify-center border border-input bg-transparent sm:flex dark:bg-input/30">
+			{hostPreview ? (
+				<DownloadHostIcon host={hostPreview} />
+			) : (
+				<span className="text-[10px] text-muted-foreground">?</span>
+			)}
+		</div>
+	);
+}
 
 function revokeStagedUrls(items: ImageDraftItem[]) {
 	for (const item of items) {
@@ -77,8 +200,8 @@ export function useSharingImageDrafts(initialImages: ImageDraftItem[] | (() => I
 		const nextItems: ImageDraftItem[] = [];
 		const incoming = Array.from(fileList);
 
-		if (images.length + incoming.length > MAX_SHARING_IMAGES) {
-			onError(`You can attach at most ${MAX_SHARING_IMAGES} cover images per release.`);
+		if (images.length + incoming.length > MAX_IMAGES_PER_RELEASE) {
+			onError(`You can attach at most ${MAX_IMAGES_PER_RELEASE} cover images per release.`);
 			return;
 		}
 

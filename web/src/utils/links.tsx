@@ -4,6 +4,15 @@ const URL_TOKEN_REGEX = /<?(https?:\/\/[^\s<>]+)>?/g;
 
 export const MANUAL_MESSAGE_ID_PREFIX = "manual-";
 
+export function isHttpUrl(value: string): boolean {
+	try {
+		const parsed = new URL(value);
+		return parsed.protocol === "http:" || parsed.protocol === "https:";
+	} catch {
+		return false;
+	}
+}
+
 export function isManualMessageId(messageId: string | null | undefined): boolean {
 	return Boolean(messageId && messageId.startsWith(MANUAL_MESSAGE_ID_PREFIX));
 }

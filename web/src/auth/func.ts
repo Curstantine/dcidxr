@@ -10,8 +10,6 @@ import { auth } from "@/auth";
 import { getOrLoadRequestSession } from "@/db";
 import { env } from "@/env";
 
-export { isAdminRole };
-
 export const getSession = createServerFn({ method: "GET" }).handler(async () => {
 	const headers = getRequestHeaders();
 	const session = await getOrLoadRequestSession(() => auth.api.getSession({ headers }));

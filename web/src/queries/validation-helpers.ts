@@ -2,18 +2,11 @@ import * as z from "zod/mini";
 
 import type { InfoLink } from "db/schema";
 
-import { extractUrlHost } from "@/utils/links";
-
-export function isHttpUrl(value: string): boolean {
-	try {
-		const parsed = new URL(value);
-		return parsed.protocol === "http:" || parsed.protocol === "https:";
-	} catch {
-		return false;
-	}
-}
+import { extractUrlHost, isHttpUrl } from "@/utils/links";
 
 export const positiveIdSchema = z.number().check(z.int(), z.gte(1));
+export const positiveCoercedIdSchema = z.optional(z.coerce.number().check(z.int(), z.positive()));
+export const idInputSchema = z.object({ id: positiveIdSchema });
 
 export const nullableTrimmedStringSchema = z.optional(z.nullable(z.string().check(z.trim())));
 
@@ -29,11 +22,16 @@ export const infoLinkMutationInput = z.object({
 	url: httpUrlSchema("Enter a valid info URL"),
 });
 
-export function normalizeInfoLinks(
-	links: Array<{ label?: string; url: string }>,
-): InfoLink[] {
+export function normalizeInfoLinks(links: Array<{ label?: string; url: string }>): InfoLink[] {
 	return links.map((link) => ({
 		label: link.label?.trim() || extractUrlHost(link.url) || link.url,
 		url: link.url,
 	}));
+}
+
+export function assertFormData(data: unknown): FormData {
+	if (!(data instanceof FormData)) {
+		throw new Error("Expected multipart FormData.");
+	}
+	return data;
 }

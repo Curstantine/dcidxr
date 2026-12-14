@@ -115,28 +115,17 @@ type Client struct {
 
 // NewClient constructs a Discord REST client configured with the given bot token.
 func NewClient(token string) *Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.MaxIdleConns = 64
-	transport.MaxIdleConnsPerHost = 16
-	transport.IdleConnTimeout = 90 * time.Second
-	transport.ForceAttemptHTTP2 = true
-
 	return &Client{
 		token: strings.TrimSpace(token),
-		http: &http.Client{
-			Timeout:   30 * time.Second,
-			Transport: transport,
-		},
+		http:  work.NewHTTPClient(30*time.Second, 64, 16),
 		// Stay safely under Discord's 50 req/s global rate limit across concurrent channels.
 		limiter: rate.NewLimiter(rate.Limit(45), 5),
 	}
 }
 
 func parseRetryAfter(resp *http.Response, body []byte) time.Duration {
-	if raw := strings.TrimSpace(resp.Header.Get("retry-after")); raw != "" {
-		if sec, err := strconv.ParseFloat(raw, 64); err == nil && sec > 0 {
-			return time.Duration(math.Ceil(sec*1000))*time.Millisecond + 100*time.Millisecond
-		}
+	if d, ok := work.ParseRetryAfterHeader(resp.Header.Get("retry-after")); ok && d > 0 {
+		return d + 100*time.Millisecond
 	}
 	var parsed struct {
 		RetryAfter *float64 `json:"retry_after"`
@@ -152,9 +141,15 @@ func requestJSON[T any](ctx context.Context, c *Client, endpoint string) (T, err
 		MaxAttempts: maxFetchAttempts,
 		BaseDelay:   time.Second,
 		IsRetryable: isRetryableDiscordError,
+		RetryDelay: func(err error, defaultDelay time.Duration) time.Duration {
+			if he, ok := errors.AsType[*httpError](err); ok && he.RetryAfter > 0 {
+				return he.RetryAfter
+			}
+			return defaultDelay
+		},
 		OnRetry: func(err error, nextAttempt int, delay time.Duration) {
 			if he, ok := errors.AsType[*httpError](err); ok && he.Status == http.StatusTooManyRequests {
-				slog.Warn("discord rate limited, retrying", "attempt", nextAttempt, "maxAttempts", maxFetchAttempts)
+				slog.Warn("discord rate limited, retrying", "delay", delay.Round(time.Millisecond), "attempt", nextAttempt, "maxAttempts", maxFetchAttempts)
 				return
 			}
 			slog.Warn("discord request failed, retrying", "err", err, "delay", delay.Round(time.Millisecond), "attempt", nextAttempt, "maxAttempts", maxFetchAttempts)
@@ -181,14 +176,10 @@ func requestJSON[T any](ctx context.Context, c *Client, endpoint string) (T, err
 		body, readErr := io.ReadAll(resp.Body)
 		if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 			if resp.StatusCode == http.StatusTooManyRequests {
-				retryAfter := parseRetryAfter(resp, body)
-				if err := work.Sleep(ctx, retryAfter); err != nil {
-					return zero, err
-				}
 				return zero, &httpError{
 					Status:     http.StatusTooManyRequests,
 					Message:    fmt.Sprintf("discord rate limit hit on %s", endpoint),
-					RetryAfter: retryAfter,
+					RetryAfter: parseRetryAfter(resp, body),
 				}
 			}
 			msg := cmp.Or(strings.TrimSpace(string(body)), resp.Status)
@@ -247,16 +238,20 @@ func resolveInlineMentions(content string, mentions []apiUser) string {
 	})
 }
 
+func extractUserNames(u apiUser) (name, nick string) {
+	name = strings.TrimSpace(u.Username)
+	if u.GlobalName != nil {
+		if gn := strings.TrimSpace(*u.GlobalName); gn != "" && gn != name {
+			nick = gn
+		}
+	}
+	return name, nick
+}
+
 func mapMessage(m apiMessage) model.DiscordMessage {
 	var mentions []model.DiscordMention
 	for _, u := range m.Mentions {
-		name := strings.TrimSpace(u.Username)
-		var nick string
-		if u.GlobalName != nil {
-			if gn := strings.TrimSpace(*u.GlobalName); gn != "" && gn != name {
-				nick = gn
-			}
-		}
+		name, nick := extractUserNames(u)
 		if name == "" && nick == "" {
 			continue
 		}
@@ -294,13 +289,7 @@ func mapMessage(m apiMessage) model.DiscordMessage {
 
 	var author *model.DiscordAuthor
 	if m.Author != nil {
-		name := strings.TrimSpace(m.Author.Username)
-		var nick string
-		if m.Author.GlobalName != nil {
-			if gn := strings.TrimSpace(*m.Author.GlobalName); gn != "" && gn != name {
-				nick = gn
-			}
-		}
+		name, nick := extractUserNames(*m.Author)
 		if name != "" || nick != "" || m.Author.Bot {
 			author = &model.DiscordAuthor{
 				Name:     name,

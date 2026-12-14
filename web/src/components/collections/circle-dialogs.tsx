@@ -1,4 +1,3 @@
-import { useStore } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
@@ -8,12 +7,16 @@ import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
-	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 } from "@/components/dialog";
-import { FieldLegend, FieldSet } from "@/components/field";
-import { Input } from "@/components/input";
+import {
+	FieldArraySection,
+	normalizeInfoLinkDrafts,
+	RemoveRowButton,
+	toInfoLinkDrafts,
+	validateInfoLinkUrl,
+} from "@/components/sharing/sharing-form-sections";
 import { Textarea } from "@/components/textarea";
 import { toast } from "@/components/toast";
 
@@ -27,12 +30,7 @@ import {
 	updateCircleInput,
 } from "@/queries/circle";
 
-import {
-	type InfoLinkDraft,
-	normalizeInfoLinkDrafts,
-} from "@/components/sharing/sharing-form-sections";
-
-import { FormFieldError, shouldShowFieldError, useAppForm } from "@/integrations/form";
+import { FormAlert, useAppForm } from "@/integrations/form";
 import { splitLines, validateHttpUrl, validateNonNegativeInt } from "@/utils/form-validators";
 import { CIRCLE_STATUS_ITEMS } from "@/utils/grammar";
 
@@ -153,13 +151,7 @@ function CircleFormInner({
 			status: (initial?.status ?? "incomplete") as string,
 			statusText: initial?.statusText ?? "",
 			megaLinksText: initial ? initial.megaLinks.join("\n") : "",
-			infoLinks: initial
-				? initial.infoLinks.map((l) => ({
-						key: crypto.randomUUID(),
-						label: l.label,
-						url: l.url,
-					}))
-				: ([] as InfoLinkDraft[]),
+			infoLinks: toInfoLinkDrafts(initial?.infoLinks),
 			messageId: initial?.messageId ?? "",
 			releases: initial
 				? initial.releases.map((rel) => ({
@@ -232,8 +224,6 @@ function CircleFormInner({
 		},
 	});
 
-	const submissionAttempts = useStore(form.store, (state) => state.submissionAttempts);
-
 	return (
 		<form
 			aria-labelledby={titleId}
@@ -246,14 +236,7 @@ function CircleFormInner({
 			className="flex min-h-0 flex-1 flex-col gap-3"
 		>
 			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-				{serverError && (
-					<div
-						role="alert"
-						className="border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-					>
-						{serverError}
-					</div>
-				)}
+				<FormAlert error={serverError} />
 
 				<form.AppField
 					name="name"
@@ -335,386 +318,194 @@ function CircleFormInner({
 
 				<form.Field name="infoLinks" mode="array">
 					{(infoField) => (
-						<FieldSet className="gap-1.5 border border-border p-2">
-							<div className="flex items-center justify-between gap-1.5">
-								<FieldLegend variant="label" className="mb-0">
-									Info links ({infoField.state.value.length})
-								</FieldLegend>
-								<Button
-									type="button"
-									size="sm"
-									variant="outline"
-									onClick={() =>
-										infoField.pushValue({
-											key: crypto.randomUUID(),
-											label: "",
-											url: "",
-										})
-									}
+						<FieldArraySection
+							legend={`Info links (${infoField.state.value.length})`}
+							addLabel="Add link"
+							onAdd={() =>
+								infoField.pushValue({
+									key: crypto.randomUUID(),
+									label: "",
+									url: "",
+								})
+							}
+							count={infoField.state.value.length}
+							emptyText="No info links."
+						>
+							{infoField.state.value.map((link, idx) => (
+								<div
+									key={link.key}
+									className="grid grid-cols-[1fr_auto] items-center gap-1.5 sm:grid-cols-[9rem_1fr_auto]"
 								>
-									<span
-										className="iconify size-3 lucide--plus"
-										aria-hidden="true"
+									<form.AppField name={`infoLinks[${idx}].label`}>
+										{(labelField) => (
+											<labelField.InlineTextField
+												placeholder="Label (e.g. VGMdb)"
+												ariaLabel={`Info link ${idx + 1} label`}
+											/>
+										)}
+									</form.AppField>
+
+									<form.AppField
+										name={`infoLinks[${idx}].url`}
+										validators={{
+											onChange: ({ value }) => validateInfoLinkUrl(value),
+										}}
+									>
+										{(urlField) => (
+											<urlField.InlineTextField
+												type="url"
+												placeholder="https://vgmdb.net/..."
+												ariaLabel={`Info link ${idx + 1} URL`}
+												autoCorrect="off"
+												autoCapitalize="none"
+												spellCheck={false}
+												required
+											/>
+										)}
+									</form.AppField>
+
+									<RemoveRowButton
+										ariaLabel={`Remove info link ${idx + 1}`}
+										title="Remove info link"
+										onClick={() => infoField.removeValue(idx)}
 									/>
-									Add link
-								</Button>
-							</div>
-
-							{infoField.state.value.length === 0 ? (
-								<p className="text-xs text-muted-foreground">No info links.</p>
-							) : (
-								<div className="flex flex-col gap-1.5">
-									{infoField.state.value.map((link, idx) => (
-										<div
-											key={link.key}
-											className="grid grid-cols-[1fr_auto] items-center gap-1.5 sm:grid-cols-[9rem_1fr_auto]"
-										>
-											<form.Field name={`infoLinks[${idx}].label`}>
-												{(labelField) => (
-													<Input
-														name={labelField.name}
-														value={labelField.state.value}
-														onBlur={labelField.handleBlur}
-														onChange={(e) =>
-															labelField.handleChange(e.target.value)
-														}
-														placeholder="Label (e.g. VGMdb)"
-														aria-label={`Info link ${idx + 1} label`}
-													/>
-												)}
-											</form.Field>
-
-											<form.Field
-												name={`infoLinks[${idx}].url`}
-												validators={{
-													onChange: ({ value }) =>
-														validateHttpUrl(
-															value,
-															"Enter an info URL or remove this row",
-														),
-												}}
-											>
-												{(urlField) => {
-													const showError = shouldShowFieldError(
-														urlField.state.meta.isBlurred,
-														submissionAttempts,
-														urlField.state.meta.isValid,
-													);
-													return (
-														<div className="flex flex-col gap-1">
-															<Input
-																name={urlField.name}
-																type="url"
-																value={urlField.state.value}
-																onBlur={urlField.handleBlur}
-																onChange={(e) =>
-																	urlField.handleChange(
-																		e.target.value,
-																	)
-																}
-																placeholder="https://vgmdb.net/..."
-																aria-label={`Info link ${idx + 1} URL`}
-																aria-invalid={
-																	showError || undefined
-																}
-																autoCorrect="off"
-																autoCapitalize="none"
-																spellCheck={false}
-																required
-															/>
-															<FormFieldError
-																errors={urlField.state.meta.errors}
-																show={showError}
-															/>
-														</div>
-													);
-												}}
-											</form.Field>
-
-											<Button
-												type="button"
-												size="icon-sm"
-												variant="ghost"
-												aria-label={`Remove info link ${idx + 1}`}
-												title="Remove info link"
-												onClick={() => infoField.removeValue(idx)}
-											>
-												<span
-													className="iconify lucide--trash-2"
-													aria-hidden="true"
-												/>
-											</Button>
-										</div>
-									))}
 								</div>
-							)}
-						</FieldSet>
+							))}
+						</FieldArraySection>
 					)}
 				</form.Field>
 
 				<form.Field name="releases" mode="array">
 					{(releasesField) => (
-						<FieldSet className="gap-1.5 border border-border p-2">
-							<div className="flex items-center justify-between gap-1.5">
-								<FieldLegend variant="label" className="mb-0">
-									Releases ({releasesField.state.value.length})
-								</FieldLegend>
-								<Button
-									type="button"
-									size="sm"
-									variant="outline"
-									onClick={() =>
-										releasesField.pushValue(createEmptyReleaseDraft())
-									}
-								>
-									<span
-										className="iconify size-3 lucide--plus"
-										aria-hidden="true"
-									/>
-									Add release
-								</Button>
-							</div>
+						<FieldArraySection
+							legend={`Releases (${releasesField.state.value.length})`}
+							addLabel="Add release"
+							onAdd={() => releasesField.pushValue(createEmptyReleaseDraft())}
+							count={releasesField.state.value.length}
+							emptyText="No releases added yet."
+						>
+							{releasesField.state.value.map((rel, idx) => {
+								const trackCount = splitLines(rel.tracksText).length;
+								return (
+									<div
+										key={rel.key}
+										className="flex flex-col gap-1 border border-border/80 bg-muted/20 p-1.5"
+									>
+										<div className="flex items-center justify-between gap-1.5">
+											<span className="text-[11px] leading-none font-medium text-muted-foreground">
+												Release #{idx + 1}
+											</span>
+											<RemoveRowButton
+												size="icon-xs"
+												ariaLabel={`Remove release ${idx + 1}`}
+												title="Remove release"
+												onClick={() => releasesField.removeValue(idx)}
+											/>
+										</div>
 
-							{releasesField.state.value.length === 0 ? (
-								<p className="text-xs text-muted-foreground">
-									No releases added yet.
-								</p>
-							) : (
-								<div className="flex flex-col gap-1.5">
-									{releasesField.state.value.map((rel, idx) => {
-										const trackCount = splitLines(rel.tracksText).length;
-										return (
-											<div
-												key={rel.key}
-												className="flex flex-col gap-1 border border-border/80 bg-muted/20 p-1.5"
+										<div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_6rem]">
+											<form.AppField
+												name={`releases[${idx}].name`}
+												validators={{
+													onChange: ({ value }) =>
+														value.trim().length === 0
+															? "Release name is required"
+															: undefined,
+												}}
 											>
-												<div className="flex items-center justify-between gap-1.5">
-													<span className="text-[11px] leading-none font-medium text-muted-foreground">
-														Release #{idx + 1}
-													</span>
-													<Button
-														type="button"
-														size="icon-xs"
-														variant="ghost"
-														aria-label={`Remove release ${idx + 1}`}
-														title="Remove release"
-														onClick={() =>
-															releasesField.removeValue(idx)
-														}
-													>
+												{(nameField) => (
+													<nameField.InlineTextField
+														placeholder="Release name"
+														ariaLabel={`Release ${idx + 1} name`}
+														required
+													/>
+												)}
+											</form.AppField>
+
+											<form.AppField
+												name={`releases[${idx}].sizeMb`}
+												validators={{
+													onChange: ({ value }) =>
+														validateNonNegativeInt(value),
+												}}
+											>
+												{(sizeField) => (
+													<sizeField.InlineTextField
+														placeholder="MB"
+														ariaLabel={`Release ${idx + 1} size in MB`}
+														inputMode="numeric"
+													/>
+												)}
+											</form.AppField>
+										</div>
+
+										<form.AppField
+											name={`releases[${idx}].megaLink`}
+											validators={{
+												onChange: ({ value }) =>
+													validateHttpUrl(
+														value,
+														"Release URL is required",
+													),
+											}}
+										>
+											{(linkField) => (
+												<linkField.InlineTextField
+													type="url"
+													placeholder="https://mega.nz/..."
+													ariaLabel={`Release ${idx + 1} MEGA link`}
+													autoCorrect="off"
+													autoCapitalize="none"
+													spellCheck={false}
+													required
+												/>
+											)}
+										</form.AppField>
+
+										<form.Field name={`releases[${idx}].tracksText`}>
+											{(tracksField) => (
+												<details className="group/tracks border border-border/60 px-1.5 py-0.5">
+													<summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
 														<span
-															className="iconify lucide--trash-2"
+															className="iconify size-3 transition-transform lucide--chevron-right group-open/tracks:rotate-90"
 															aria-hidden="true"
 														/>
-													</Button>
-												</div>
-
-												<div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_6rem]">
-													<form.Field
-														name={`releases[${idx}].name`}
-														validators={{
-															onChange: ({ value }) =>
-																value.trim().length === 0
-																	? "Release name is required"
-																	: undefined,
-														}}
-													>
-														{(nameField) => {
-															const showError = shouldShowFieldError(
-																nameField.state.meta.isBlurred,
-																submissionAttempts,
-																nameField.state.meta.isValid,
-															);
-															return (
-																<div className="flex flex-col gap-1">
-																	<Input
-																		name={nameField.name}
-																		value={
-																			nameField.state.value
-																		}
-																		onBlur={
-																			nameField.handleBlur
-																		}
-																		onChange={(e) =>
-																			nameField.handleChange(
-																				e.target.value,
-																			)
-																		}
-																		placeholder="Release name"
-																		aria-label={`Release ${idx + 1} name`}
-																		aria-invalid={
-																			showError || undefined
-																		}
-																		required
-																	/>
-																	<FormFieldError
-																		errors={
-																			nameField.state.meta
-																				.errors
-																		}
-																		show={showError}
-																	/>
-																</div>
-															);
-														}}
-													</form.Field>
-
-													<form.Field
-														name={`releases[${idx}].sizeMb`}
-														validators={{
-															onChange: ({ value }) =>
-																validateNonNegativeInt(value),
-														}}
-													>
-														{(sizeField) => {
-															const showError = shouldShowFieldError(
-																sizeField.state.meta.isBlurred,
-																submissionAttempts,
-																sizeField.state.meta.isValid,
-															);
-															return (
-																<div className="flex flex-col gap-1">
-																	<Input
-																		name={sizeField.name}
-																		value={
-																			sizeField.state.value
-																		}
-																		onBlur={
-																			sizeField.handleBlur
-																		}
-																		onChange={(e) =>
-																			sizeField.handleChange(
-																				e.target.value,
-																			)
-																		}
-																		placeholder="MB"
-																		aria-label={`Release ${idx + 1} size in MB`}
-																		aria-invalid={
-																			showError || undefined
-																		}
-																		inputMode="numeric"
-																	/>
-																	<FormFieldError
-																		errors={
-																			sizeField.state.meta
-																				.errors
-																		}
-																		show={showError}
-																	/>
-																</div>
-															);
-														}}
-													</form.Field>
-												</div>
-
-												<form.Field
-													name={`releases[${idx}].megaLink`}
-													validators={{
-														onChange: ({ value }) =>
-															validateHttpUrl(
-																value,
-																"Release URL is required",
-															),
-													}}
-												>
-													{(linkField) => {
-														const showError = shouldShowFieldError(
-															linkField.state.meta.isBlurred,
-															submissionAttempts,
-															linkField.state.meta.isValid,
-														);
-														return (
-															<div className="flex flex-col gap-1">
-																<Input
-																	name={linkField.name}
-																	type="url"
-																	value={linkField.state.value}
-																	onBlur={linkField.handleBlur}
-																	onChange={(e) =>
-																		linkField.handleChange(
-																			e.target.value,
-																		)
-																	}
-																	placeholder="https://mega.nz/..."
-																	aria-label={`Release ${idx + 1} MEGA link`}
-																	aria-invalid={
-																		showError || undefined
-																	}
-																	autoCorrect="off"
-																	autoCapitalize="none"
-																	spellCheck={false}
-																	required
-																/>
-																<FormFieldError
-																	errors={
-																		linkField.state.meta.errors
-																	}
-																	show={showError}
-																/>
-															</div>
-														);
-													}}
-												</form.Field>
-
-												<form.Field name={`releases[${idx}].tracksText`}>
-													{(tracksField) => (
-														<details className="group/tracks border border-border/60 px-1.5 py-0.5">
-															<summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
-																<span
-																	className="iconify size-3 transition-transform lucide--chevron-right group-open/tracks:rotate-90"
-																	aria-hidden="true"
-																/>
-																<span>Tracks ({trackCount})</span>
-															</summary>
-															<div className="pt-1 pb-0.5">
-																<Textarea
-																	name={tracksField.name}
-																	value={tracksField.state.value}
-																	onBlur={tracksField.handleBlur}
-																	onChange={(e) =>
-																		tracksField.handleChange(
-																			e.target.value,
-																		)
-																	}
-																	placeholder="One track name per line..."
-																	aria-label={`Release ${idx + 1} tracks`}
-																	rows={2}
-																	className="min-h-12 py-1"
-																/>
-															</div>
-														</details>
-													)}
-												</form.Field>
-											</div>
-										);
-									})}
-								</div>
-							)}
-						</FieldSet>
+														<span>Tracks ({trackCount})</span>
+													</summary>
+													<div className="pt-1 pb-0.5">
+														<Textarea
+															name={tracksField.name}
+															value={tracksField.state.value}
+															onBlur={tracksField.handleBlur}
+															onChange={(e) =>
+																tracksField.handleChange(
+																	e.target.value,
+																)
+															}
+															placeholder="One track name per line..."
+															aria-label={`Release ${idx + 1} tracks`}
+															rows={2}
+															className="min-h-12 py-1"
+														/>
+													</div>
+												</details>
+											)}
+										</form.Field>
+									</div>
+								);
+							})}
+						</FieldArraySection>
 					)}
 				</form.Field>
 			</div>
 
-			<DialogFooter className="border-t border-border/60 pt-3">
-				<form.Subscribe selector={(s) => s.isSubmitting}>
-					{(isSubmitting) => (
-						<Button
-							type="button"
-							variant="outline"
-							disabled={isSubmitting}
-							onClick={onClose}
-						>
-							Cancel
-						</Button>
-					)}
-				</form.Subscribe>
-				<form.AppForm>
-					<form.SubmitButton
-						label={isEdit ? "Save changes" : "Create circle"}
-						pendingLabel={isEdit ? "Saving..." : "Creating..."}
-					/>
-				</form.AppForm>
-			</DialogFooter>
+			<form.AppForm>
+				<form.FormDialogFooter
+					onClose={onClose}
+					label={isEdit ? "Save changes" : "Create circle"}
+					pendingLabel={isEdit ? "Saving..." : "Creating..."}
+				/>
+			</form.AppForm>
 		</form>
 	);
 }

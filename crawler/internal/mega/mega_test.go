@@ -5,7 +5,6 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/base64"
-	"errors"
 	"testing"
 )
 
@@ -74,10 +73,5 @@ func TestDecryptNodeAttributesAndUnmerge(t *testing.T) {
 	}
 	if !bytes.Equal(unmerged, bytes.Repeat([]byte{0xFF}, 16)) {
 		t.Errorf("unmergeKeyMac(32) = %x", unmerged)
-	}
-
-	var apiErr error = &APIError{Code: -3, Message: "EAGAIN"}
-	if matched, ok := errors.AsType[*APIError](apiErr); !ok || matched.Code != -3 {
-		t.Errorf("errors.AsType[*APIError] failed")
 	}
 }

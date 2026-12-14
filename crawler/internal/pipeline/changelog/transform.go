@@ -3,7 +3,6 @@ package changelog
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -20,7 +19,7 @@ import (
 )
 
 var (
-	collectionsChannelLinkRe = regexp.MustCompile(`(?i)https?://discord\.com/channels/\d+/701432222187782174/(\d+)`)
+	collectionsChannelLinkRe = regexp.MustCompile(`(?i)https?://discord\.com/channels/\d+/` + regexp.QuoteMeta(discord.DefaultChannelID(model.GroupCollections)) + `/(\d+)`)
 	discordChannelLinkOnlyRe = regexp.MustCompile(`(?i)^<?https?://discord\.com/channels/\d+/\d+/\d+>?$`)
 	bareAddedRe              = regexp.MustCompile(`(?i)^added\s*:?$`)
 	prevLineRe               = regexp.MustCompile(`(?i)^prev\s*=`)
@@ -277,12 +276,9 @@ func Transform(ctx context.Context, cfg config.Config, inputArg, outputArg strin
 	inputPath := cfg.ResolvePath(inputArg, "dist/change-log/input.json")
 	outputPath := cfg.ResolvePath(outputArg, "dist/change-log/transformed.json")
 
-	input, err := jsonfile.Read[model.DiscordExportPayload](inputPath)
+	input, err := discord.ReadExportPayload(inputPath, "changelog")
 	if err != nil {
 		return err
-	}
-	if input.Messages == nil {
-		return errors.New("changelog: invalid input JSON: expected top-level 'messages' array")
 	}
 
 	guildID, channelID := discord.ResolveDiscordIDs(input, discord.DefaultChannelID(model.GroupChangeLog))

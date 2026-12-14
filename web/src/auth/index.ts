@@ -5,7 +5,8 @@ import { betterAuth } from "better-auth/minimal";
 import { admin } from "better-auth/plugins/admin";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 
-import { checkDiscordAccess, isAdminRole } from "@/auth/func";
+import { checkDiscordAccess } from "@/auth/func";
+import { isAdminRole } from "@/auth/roles";
 
 import * as schema from "db/schema";
 

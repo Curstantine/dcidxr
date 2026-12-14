@@ -1,8 +1,10 @@
 import { createFormHook, createFormHookContexts, useStore } from "@tanstack/react-form";
+import { cn } from "cn";
 import { useId, type ComponentProps } from "react";
 
 import { Button } from "@/components/button";
 import { CircleCombobox } from "@/components/circle-combobox";
+import { DialogFooter } from "@/components/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/field";
 import { Input } from "@/components/input";
 import {
@@ -22,7 +24,7 @@ import type { SelectOption } from "@/utils/grammar";
 export const { fieldContext, formContext, useFieldContext, useFormContext } =
 	createFormHookContexts();
 
-export function getFieldErrorMessage(errors: readonly unknown[]): string | undefined {
+function getFieldErrorMessage(errors: readonly unknown[]): string | undefined {
 	for (const err of errors) {
 		if (typeof err === "string" && err.trim().length > 0) {
 			return err;
@@ -40,7 +42,7 @@ export function getFieldErrorMessage(errors: readonly unknown[]): string | undef
 	return undefined;
 }
 
-export function shouldShowFieldError(
+function shouldShowFieldError(
 	isBlurred: boolean,
 	submissionAttempts: number,
 	isValid: boolean,
@@ -48,7 +50,7 @@ export function shouldShowFieldError(
 	return (isBlurred || submissionAttempts > 0) && !isValid;
 }
 
-export function FormFieldError({ errors, show }: { errors: readonly unknown[]; show: boolean }) {
+function FormFieldError({ errors, show }: { errors: readonly unknown[]; show: boolean }) {
 	if (!show) return null;
 	const message = getFieldErrorMessage(errors);
 	if (!message) return null;
@@ -57,6 +59,28 @@ export function FormFieldError({ errors, show }: { errors: readonly unknown[]; s
 		<p role="alert" data-slot="field-error" className="text-xs font-normal text-destructive">
 			{message}
 		</p>
+	);
+}
+
+export function FormAlert({
+	error,
+	className,
+}: {
+	error: string | null | undefined;
+	className?: string;
+}) {
+	if (!error) return null;
+
+	return (
+		<div
+			role="alert"
+			className={cn(
+				"border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive",
+				className,
+			)}
+		>
+			{error}
+		</div>
 	);
 }
 
@@ -74,7 +98,6 @@ function useFormFieldState<T>() {
 
 type TextFieldProps = {
 	label: string;
-	srOnlyLabel?: boolean;
 	description?: string;
 	placeholder?: string;
 	type?: ComponentProps<typeof Input>["type"];
@@ -89,7 +112,6 @@ type TextFieldProps = {
 
 function TextField({
 	label,
-	srOnlyLabel = false,
 	description,
 	placeholder,
 	type = "text",
@@ -105,9 +127,7 @@ function TextField({
 
 	return (
 		<Field data-invalid={showError || undefined}>
-			<FieldLabel htmlFor={id} className={srOnlyLabel ? "sr-only" : undefined}>
-				{label}
-			</FieldLabel>
+			<FieldLabel htmlFor={id}>{label}</FieldLabel>
 			<Input
 				id={id}
 				name={field.name}
@@ -177,28 +197,66 @@ function TextareaField({
 	);
 }
 
+type InlineTextFieldProps = {
+	placeholder?: string;
+	ariaLabel: string;
+	type?: ComponentProps<typeof Input>["type"];
+	inputMode?: ComponentProps<typeof Input>["inputMode"];
+	required?: boolean;
+	autoCorrect?: ComponentProps<typeof Input>["autoCorrect"];
+	autoCapitalize?: ComponentProps<typeof Input>["autoCapitalize"];
+	spellCheck?: boolean;
+	className?: string;
+};
+
+function InlineTextField({
+	placeholder,
+	ariaLabel,
+	type = "text",
+	inputMode,
+	required,
+	autoCorrect,
+	autoCapitalize,
+	spellCheck,
+	className,
+}: InlineTextFieldProps) {
+	const { field, showError } = useFormFieldState<string>();
+
+	return (
+		<div className={cn("flex flex-col gap-1", className)}>
+			<Input
+				name={field.name}
+				type={type}
+				value={field.state.value}
+				onBlur={field.handleBlur}
+				onChange={(e) => field.handleChange(e.target.value)}
+				placeholder={placeholder}
+				aria-label={ariaLabel}
+				aria-invalid={showError || undefined}
+				inputMode={inputMode}
+				autoCorrect={autoCorrect}
+				autoCapitalize={autoCapitalize}
+				spellCheck={spellCheck}
+				required={required}
+			/>
+			<FormFieldError errors={field.state.meta.errors} show={showError} />
+		</div>
+	);
+}
+
 type SelectFieldProps = {
 	label: string;
-	srOnlyLabel?: boolean;
 	items: readonly SelectOption<string>[];
 	placeholder?: string;
 	description?: string;
 };
 
-function SelectField({
-	label,
-	srOnlyLabel = false,
-	items,
-	placeholder,
-	description,
-}: SelectFieldProps) {
+function SelectField({ label, items, placeholder, description }: SelectFieldProps) {
 	const { id, field, showError } = useFormFieldState<string>();
 
 	return (
 		<Field data-invalid={showError || undefined}>
-			<FieldLabel htmlFor={id} className={srOnlyLabel ? "sr-only" : undefined}>
-				{label}
-			</FieldLabel>
+			<FieldLabel htmlFor={id}>{label}</FieldLabel>
 			<Select<string>
 				name={field.name}
 				items={items}
@@ -294,16 +352,50 @@ function SubmitButton({
 	);
 }
 
+function FormDialogFooter({
+	onClose,
+	label,
+	pendingLabel,
+	isPending = false,
+}: {
+	onClose: () => void;
+	label: string;
+	pendingLabel: string;
+	isPending?: boolean;
+}) {
+	const form = useFormContext();
+
+	return (
+		<DialogFooter className="border-t border-border/60 pt-3">
+			<form.Subscribe selector={(s) => s.isSubmitting}>
+				{(isSubmitting) => (
+					<Button
+						type="button"
+						variant="outline"
+						disabled={isSubmitting || isPending}
+						onClick={onClose}
+					>
+						Cancel
+					</Button>
+				)}
+			</form.Subscribe>
+			<SubmitButton label={label} pendingLabel={pendingLabel} isPending={isPending} />
+		</DialogFooter>
+	);
+}
+
 export const { useAppForm } = createFormHook({
 	fieldContext,
 	formContext,
 	fieldComponents: {
 		TextField,
+		InlineTextField,
 		TextareaField,
 		SelectField,
 		CircleComboboxField,
 	},
 	formComponents: {
 		SubmitButton,
+		FormDialogFooter,
 	},
 });

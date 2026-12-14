@@ -3,7 +3,6 @@ package missing
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -23,7 +22,6 @@ var (
 	sectionHeaderRe    = regexp.MustCompile(`__([^_\n]+)__`)
 	codeBlockRe        = regexp.MustCompile("```([\\s\\S]*?)```")
 	backtickCodeRe     = regexp.MustCompile("`([^`]+)`")
-	multiSpaceRe       = regexp.MustCompile(`[\s\p{Zs}]+`)
 	parenHeaderTrailRe = regexp.MustCompile(`^(\([^)]+\))(.*)$`)
 	notesCommercialRe  = regexp.MustCompile(`(?i)^(?:notes?|missing\s+commercial\s+releases)\b`)
 	missingPrefixRe    = regexp.MustCompile(`(?i)^missin\w*\b`)
@@ -79,8 +77,7 @@ type messageSegment struct {
 func cleanCircleName(raw string) string {
 	s := discord.StripInvisible(raw)
 	s = backtickCodeRe.ReplaceAllString(s, "$1")
-	s = multiSpaceRe.ReplaceAllString(s, " ")
-	return strings.TrimSpace(s)
+	return discord.CollapseSpaces(s)
 }
 
 func inferHeaderFormat(headerInner string) formatState {
@@ -152,8 +149,7 @@ func parseCircleHeader(line string, allowPlainBold bool) *parsedHeader {
 }
 
 func classifyFormat(rawLabel string) formatState {
-	cleaned := strings.ReplaceAll(discord.StripInvisible(rawLabel), "*", "")
-	cleaned = strings.TrimSpace(multiSpaceRe.ReplaceAllString(cleaned, " "))
+	cleaned := discord.CollapseSpaces(strings.ReplaceAll(discord.StripInvisible(rawLabel), "*", ""))
 
 	if anyFormatRe.MatchString(cleaned) {
 		suffix := strings.TrimSpace(anyFormatPrefixRe.ReplaceAllString(cleaned, ""))
@@ -391,12 +387,9 @@ func Transform(_ context.Context, cfg config.Config, inputArg, outputArg string)
 	inputPath := cfg.ResolvePath(inputArg, "dist/missing/input.json")
 	outputPath := cfg.ResolvePath(outputArg, "dist/missing/transformed.json")
 
-	input, err := jsonfile.Read[model.DiscordExportPayload](inputPath)
+	input, err := discord.ReadExportPayload(inputPath, "missing")
 	if err != nil {
 		return err
-	}
-	if input.Messages == nil {
-		return errors.New("missing: invalid input JSON: expected top-level 'messages' array")
 	}
 
 	guildID, channelID := discord.ResolveDiscordIDs(input, discord.DefaultChannelID(model.GroupMissing))

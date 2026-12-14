@@ -12,23 +12,25 @@ import { loggingMiddleware } from "@/integrations/logging";
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
+	normalizeSharedReleaseMetadata,
 	parseCreatedAt,
 	resolveManualMessageId,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
 import {
-	buildFtsConfig,
-	buildFtsMatchSql,
-	buildSortConfig,
+	applySearchAndSort,
 	cursorInputFields,
 	getSortNextPageParam,
 	normalizeSearch,
+	type QueryTable,
 	resolveEffectiveSort,
 	type SortPageParam,
 	sortOptionSchema,
+	trimmedSearchSchema,
 } from "./search-helpers";
 import {
 	deleteUnreferencedR2Keys,
+	extractFormDataFiles,
 	normalizeSharingLinks,
 	resolveR2ImageUrls,
 	uploadOptimizedImagesToR2,
@@ -36,6 +38,7 @@ import {
 	validateImageKeys,
 } from "./sharing-images";
 import {
+	assertFormData,
 	httpUrlSchema,
 	infoLinkMutationInput,
 	nullableTrimmedStringSchema,
@@ -47,7 +50,7 @@ import { db, dbNoCache } from "@/db";
 const PAGE_SIZE = 50;
 
 const sharingRouteSearchFields = {
-	search: z.optional(z.string().check(z.trim())),
+	search: trimmedSearchSchema,
 	searchType: z._default(z.optional(z.enum(["all", "artist", "title", "event"])), "all"),
 	format: z._default(z.optional(z.enum(["all", ...shareFormatKindEnum.enumValues])), "all"),
 	sort: sortOptionSchema,
@@ -55,7 +58,7 @@ const sharingRouteSearchFields = {
 
 export const sharingRouteSearchInput = z.object(sharingRouteSearchFields);
 
-export const fetchSharingInput = z.object({
+const fetchSharingInput = z.object({
 	channel: z.enum(shareChannelEnum.enumValues),
 	...sharingRouteSearchFields,
 	...cursorInputFields,
@@ -72,67 +75,31 @@ export const fetchSharing = createServerFn({ method: "GET" })
 			const isFts = searchType === "all" && sv !== undefined;
 			const effectiveSort = resolveEffectiveSort(sort, isFts);
 
-			type SharingQueryArgs = NonNullable<
-				Parameters<typeof db.query.sharedRelease.findMany>["0"]
-			>;
-			type SharingTable = Parameters<
-				Extract<NonNullable<SharingQueryArgs["orderBy"]>, (...args: never[]) => unknown>
-			>[0];
+			type SharingTable = QueryTable<typeof db.query.sharedRelease.findMany>;
 
-			const clause: SharingQueryArgs = {
-				where: {
-					channel,
-					...(format !== "all" ? { formatKind: format } : {}),
-				},
+			const sortResult = applySearchAndSort<SharingTable>({
+				effectiveSort,
+				isFts,
+				sv,
+				cursor,
+				cursorValue,
+				cursorRank,
+				getColumns: (t) => ({
+					id: t.id,
+					name: t.title,
+					createdAt: t.createdAt,
+					updatedAt: sql`COALESCE(${t.modifiedAt}, ${t.createdAt})`,
+				}),
+			});
+
+			const where = {
+				channel,
+				...(format !== "all" ? { formatKind: format } : {}),
+				...(svs !== undefined && searchType === "artist" ? { artist: { ilike: svs } } : {}),
+				...(svs !== undefined && searchType === "title" ? { title: { ilike: svs } } : {}),
+				...(svs !== undefined && searchType === "event" ? { event: { ilike: svs } } : {}),
+				...(sortResult.rawWhere ? { RAW: sortResult.rawWhere } : {}),
 			};
-
-			if (svs !== undefined) {
-				if (searchType === "artist") {
-					clause.where = { ...clause.where, artist: { ilike: svs } };
-				} else if (searchType === "title") {
-					clause.where = { ...clause.where, title: { ilike: svs } };
-				} else if (searchType === "event") {
-					clause.where = { ...clause.where, event: { ilike: svs } };
-				}
-			}
-
-			if (effectiveSort === "relevance") {
-				const fts = buildFtsConfig(sv!, cursor, cursorRank);
-				clause.where = { ...clause.where, RAW: fts.rawWhere };
-				clause.extras = fts.extras;
-				clause.orderBy = fts.orderBy;
-			} else {
-				const sortConfig = buildSortConfig<SharingTable>(
-					effectiveSort,
-					(t) => ({
-						id: t.id,
-						name: t.title,
-						createdAt: t.createdAt,
-						updatedAt: sql`COALESCE(${t.modifiedAt}, ${t.createdAt})`,
-					}),
-					{ cursor, cursorValue },
-				);
-
-				const rawFilters: Array<(t: SharingTable) => ReturnType<typeof sql>> = [];
-				if (isFts) {
-					rawFilters.push(buildFtsMatchSql<SharingTable>(sv!));
-				}
-				if (sortConfig.cursorWhere) {
-					rawFilters.push(sortConfig.cursorWhere);
-				}
-				if (rawFilters.length > 0) {
-					clause.where = {
-						...clause.where,
-						RAW: (t) =>
-							sql.join(
-								rawFilters.map((fn) => fn(t)),
-								sql` AND `,
-							),
-					};
-				}
-				clause.extras = sortConfig.extras;
-				clause.orderBy = sortConfig.orderBy;
-			}
 
 			const releases = await db.query.sharedRelease.findMany({
 				limit: PAGE_SIZE,
@@ -155,9 +122,9 @@ export const fetchSharing = createServerFn({ method: "GET" })
 					images: true,
 					notes: true,
 				},
-				where: clause.where,
-				extras: clause.extras,
-				orderBy: clause.orderBy,
+				where,
+				extras: sortResult.extras,
+				orderBy: sortResult.orderBy,
 			});
 
 			return {
@@ -195,17 +162,12 @@ export const sharingInfiniteQueryOptions = ({
 					searchType,
 					format,
 					sort,
-					cursor: pageParam?.cursor,
-					cursorValue: pageParam?.cursorValue,
-					cursorIsNull: pageParam?.cursorIsNull,
-					cursorRank: pageParam?.cursorRank,
+					...pageParam,
 				},
 			}),
 		getNextPageParam: (lastPage) =>
 			getSortNextPageParam(
-				lastPage.releases as Array<
-					(typeof lastPage.releases)[number] & { rank?: number; sortCursor?: string }
-				>,
+				lastPage.releases,
 				PAGE_SIZE,
 				effectiveSort,
 				(release) => release.title,
@@ -214,12 +176,7 @@ export const sharingInfiniteQueryOptions = ({
 };
 
 export const uploadSharingImages = createServerFn({ method: "POST" })
-	.validator((data: unknown) => {
-		if (!(data instanceof FormData)) {
-			throw new Error("Expected multipart FormData.");
-		}
-		return data;
-	})
+	.validator(assertFormData)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: formData }) => {
 		const rawChannel = formData.get("channel");
@@ -230,10 +187,7 @@ export const uploadSharingImages = createServerFn({ method: "POST" })
 		}
 		const channel = parsedChannel.data;
 
-		const files = formData
-			.getAll("files")
-			.filter((entry): entry is File => entry instanceof File);
-
+		const files = extractFormDataFiles(formData);
 		validateImageFiles(files);
 
 		return await uploadOptimizedImagesToR2(
@@ -242,7 +196,7 @@ export const uploadSharingImages = createServerFn({ method: "POST" })
 		);
 	});
 
-export const cleanupSharingImagesInput = z.object({
+const cleanupSharingImagesInput = z.object({
 	channel: z.enum(shareChannelEnum.enumValues),
 	keys: z.array(z.string().check(z.trim())),
 });
@@ -258,16 +212,12 @@ export const cleanupSharingImages = createServerFn({ method: "POST" })
 		return { ok: true };
 	});
 
-const sharingIdSchema = positiveIdSchema;
-
 export const downloadLinkMutationInput = z.object({
 	label: nullableTrimmedStringSchema,
 	url: httpUrlSchema("Enter a valid download URL"),
 });
 
-export { infoLinkMutationInput };
-
-const sharingMutationFields = {
+export const sharedReleaseContentFields = {
 	channel: z.enum(shareChannelEnum.enumValues),
 	title: z.string().check(z.trim(), z.minLength(1, "Title is required")),
 	artist: nullableTrimmedStringSchema,
@@ -277,24 +227,28 @@ const sharingMutationFields = {
 	format: nullableTrimmedStringSchema,
 	formatKind: z.enum(shareFormatKindEnum.enumValues),
 	genre: nullableTrimmedStringSchema,
-	authorName: nullableTrimmedStringSchema,
-	createdAt: z.optional(z.string().check(z.trim())),
-	messageId: nullableTrimmedStringSchema,
 	downloadLinks: z.array(downloadLinkMutationInput),
 	infoLinks: z.array(infoLinkMutationInput),
 	imageKeys: z.array(z.string().check(z.trim())),
 	notes: nullableTrimmedStringSchema,
 };
 
+const sharingMutationFields = {
+	...sharedReleaseContentFields,
+	authorName: nullableTrimmedStringSchema,
+	createdAt: z.optional(z.string().check(z.trim())),
+	messageId: nullableTrimmedStringSchema,
+};
+
 export const createSharedReleaseInput = z.object(sharingMutationFields);
 
 export const updateSharedReleaseInput = z.object({
-	id: sharingIdSchema,
+	id: positiveIdSchema,
 	...sharingMutationFields,
 });
 
-export const deleteSharedReleaseInput = z.object({
-	id: sharingIdSchema,
+const deleteSharedReleaseInput = z.object({
+	id: positiveIdSchema,
 	channel: z.enum(shareChannelEnum.enumValues),
 });
 
@@ -306,17 +260,8 @@ function prepareSharingPayload(
 	const messageId = resolveManualMessageId(data.messageId, existingMessageId);
 	const images = validateImageKeys(data.channel, data.imageKeys);
 	const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
-
-	const artist = normalizeNullableText(data.artist);
-	const album = normalizeNullableText(data.album);
-	const event = normalizeNullableText(data.event);
-	const catalog = normalizeNullableText(data.catalog);
-	const format = normalizeNullableText(data.format);
-	const genre = normalizeNullableText(data.genre);
+	const meta = normalizeSharedReleaseMetadata(data);
 	const authorName = normalizeNullableText(data.authorName);
-	const notes = normalizeNullableText(data.notes);
-
-	const metaText = [artist, album, event, catalog, genre].filter(Boolean).join(" ");
 
 	return {
 		createdAt,
@@ -324,15 +269,8 @@ function prepareSharingPayload(
 		images,
 		downloadLinks,
 		infoLinks,
-		artist,
-		album,
-		event,
-		catalog,
-		format,
-		genre,
 		authorName,
-		notes,
-		metaText,
+		...meta,
 	};
 }
 

@@ -23,7 +23,7 @@ export const META_KEY_BY_CHANNEL: Record<ShareChannel, readonly [ServerMetaKey]>
 	upload: ["last_upload_indexed"],
 };
 
-export const fetchServerMetaInput = z.object({
+const fetchServerMetaInput = z.object({
 	keys: z.array(z.enum(serverMetaKeyEnum.enumValues)),
 });
 
@@ -36,8 +36,6 @@ export const fetchServerMeta = createServerFn({ method: "GET" })
 			where: { key: { in: keys } },
 		});
 	});
-
-export type FetchServerMetaShape = Awaited<ReturnType<typeof fetchServerMeta>>;
 
 export const serverMetaQueryOptions = (keys: readonly ServerMetaKey[]) =>
 	queryOptions({

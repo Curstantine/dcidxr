@@ -3,7 +3,7 @@ package sharing
 import (
 	"cmp"
 	"context"
-	"errors"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"path"
@@ -67,7 +67,6 @@ var (
 	emojiShortcodeRe     = regexp.MustCompile(`:[A-Za-z0-9_]+:$`)
 	extraNotesPrefixRe   = regexp.MustCompile(`(?i)^(?:extra\s+|additional\s+)?notes?\s*[:：]`)
 	sentencePunctSpaceRe = regexp.MustCompile(`[.!?]\s`)
-	multiSpaceRe         = regexp.MustCompile(`[\s\p{Zs}]+`)
 	multiSpace2Re        = regexp.MustCompile(`[\s\p{Zs}]{2,}`)
 	httpProtocolRe       = regexp.MustCompile(`(?i)https?://`)
 	httpOnlyLabelRe      = regexp.MustCompile(`(?i)^https?$`)
@@ -237,7 +236,7 @@ func stripTrailingLinkLabels(text string) string {
 }
 
 func normalizeDownloadLabel(rawLabel string) *string {
-	cleaned := strings.TrimSpace(multiSpaceRe.ReplaceAllString(rawLabel, " "))
+	cleaned := discord.CollapseSpaces(rawLabel)
 	if pm := parenAnyRe.FindStringSubmatch(cleaned); len(pm) > 1 {
 		inner := strings.TrimSpace(pm[1])
 		switch strings.ToLower(inner) {
@@ -274,7 +273,7 @@ func normalizeDownloadLabel(rawLabel string) *string {
 }
 
 func normalizeInfoLabel(rawLabel string) string {
-	cleaned := strings.TrimSpace(multiSpaceRe.ReplaceAllString(rawLabel, " "))
+	cleaned := discord.CollapseSpaces(rawLabel)
 	if mapped, ok := infoLabelMap[strings.ToLower(cleaned)]; ok {
 		return mapped
 	}
@@ -294,7 +293,7 @@ func isDownloadMarkdownLabel(label string) bool {
 
 func replaceURLSpans(line string, urls []discord.ExtractedURL, keepLabels bool) string {
 	if len(urls) == 0 {
-		return strings.TrimSpace(multiSpaceRe.ReplaceAllString(line, " "))
+		return discord.CollapseSpaces(line)
 	}
 
 	var b strings.Builder
@@ -316,7 +315,7 @@ func replaceURLSpans(line string, urls []discord.ExtractedURL, keepLabels bool) 
 	}
 	if !fallback {
 		b.WriteString(line[cursor:])
-		return strings.TrimSpace(multiSpaceRe.ReplaceAllString(b.String(), " "))
+		return discord.CollapseSpaces(b.String())
 	}
 
 	res := line
@@ -327,7 +326,7 @@ func replaceURLSpans(line string, urls []discord.ExtractedURL, keepLabels bool) 
 		}
 		res = strings.Replace(res, u.RawMatch, repl, 1)
 	}
-	return strings.TrimSpace(multiSpaceRe.ReplaceAllString(res, " "))
+	return discord.CollapseSpaces(res)
 }
 
 func stripURLsFromLine(line string, urls []discord.ExtractedURL) string {
@@ -384,8 +383,7 @@ func classifyFormatKind(format *string, title string, downloadLinks []model.Shar
 }
 
 func sliceOutLoc(value string, loc []int) string {
-	combined := value[:loc[0]] + " " + value[loc[1]:]
-	return strings.TrimSpace(multiSpaceRe.ReplaceAllString(combined, " "))
+	return discord.CollapseSpaces(value[:loc[0]] + " " + value[loc[1]:])
 }
 
 func parseHeadlineMetadata(
@@ -637,8 +635,9 @@ func (p *sharingMessageParser) parseLabeledLine(line string) bool {
 
 	for _, ext := range urls {
 		if isDL {
-			if linkKeywordRe.MatchString(labelCandidate) && discord.IsInfoOnlyHost(ext.URL) {
-				lbl := cmp.Or(discord.Hostname(ext.URL), "Link")
+			parts := discord.ParseURLParts(ext.URL)
+			if linkKeywordRe.MatchString(labelCandidate) && parts.IsInfoOnlyHost() {
+				lbl := cmp.Or(parts.Hostname, "Link")
 				if ext.Label != nil {
 					lbl = *ext.Label
 				}
@@ -905,15 +904,12 @@ func ParseSharingMessages(ctx context.Context, messages []model.DiscordMessage) 
 }
 
 func Transform(ctx context.Context, cfg config.Config, channel model.ShareChannel, inputArg, outputArg string) error {
-	inputPath := cfg.ResolvePath(inputArg, "dist/"+string(channel)+"/input.json")
-	outputPath := cfg.ResolvePath(outputArg, "dist/"+string(channel)+"/transformed.json")
+	inputPath := cfg.ResolvePath(inputArg, fmt.Sprintf("dist/%s/input.json", channel))
+	outputPath := cfg.ResolvePath(outputArg, fmt.Sprintf("dist/%s/transformed.json", channel))
 
-	input, err := jsonfile.Read[model.DiscordExportPayload](inputPath)
+	input, err := discord.ReadExportPayload(inputPath, "sharing")
 	if err != nil {
 		return err
-	}
-	if input.Messages == nil {
-		return errors.New("sharing: invalid input JSON: expected top-level 'messages' array")
 	}
 
 	guildID, channelID := discord.ResolveDiscordIDs(input, discord.DefaultChannelID(model.ChannelGroup(channel)))

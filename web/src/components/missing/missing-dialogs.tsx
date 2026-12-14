@@ -1,4 +1,3 @@
-import { useStore } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
@@ -8,12 +7,10 @@ import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
-	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 } from "@/components/dialog";
 import { FieldLegend, FieldSet } from "@/components/field";
-import { Input } from "@/components/input";
 import {
 	Select,
 	SelectContent,
@@ -35,7 +32,8 @@ import {
 	updateMissingInput,
 } from "@/queries/missing";
 
-import { FormFieldError, shouldShowFieldError, useAppForm } from "@/integrations/form";
+import { FormAlert, useAppForm } from "@/integrations/form";
+import { validateNonNegativeInt } from "@/utils/form-validators";
 import { getMissingFormatLabel, MISSING_FORMAT_VALUE_ITEMS } from "@/utils/grammar";
 import { isManualMessageId } from "@/utils/links";
 
@@ -226,8 +224,6 @@ function MissingFormInner({
 		},
 	});
 
-	const submissionAttempts = useStore(form.store, (state) => state.submissionAttempts);
-
 	return (
 		<form
 			aria-labelledby={titleId}
@@ -240,14 +236,7 @@ function MissingFormInner({
 			className="flex min-h-0 flex-1 flex-col gap-3"
 		>
 			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-				{serverError && (
-					<div
-						role="alert"
-						className="border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-					>
-						{serverError}
-					</div>
-				)}
+				<FormAlert error={serverError} />
 
 				<form.AppField
 					name="circle"
@@ -288,13 +277,7 @@ function MissingFormInner({
 					<form.AppField
 						name="messageIndex"
 						validators={{
-							onChange: ({ value }) => {
-								const trimmed = value.trim();
-								if (trimmed.length > 0 && !/^\d+$/.test(trimmed)) {
-									return "Must be >= 0";
-								}
-								return undefined;
-							},
+							onChange: ({ value }) => validateNonNegativeInt(value),
 						}}
 					>
 						{(field) => <field.TextField label="Index" inputMode="numeric" />}
@@ -460,7 +443,7 @@ function MissingFormInner({
 													)}
 												</form.Field>
 
-												<form.Field
+												<form.AppField
 													name={`releases[${idx}].formatLabel`}
 													validators={{
 														onChange: ({ value }) =>
@@ -469,43 +452,17 @@ function MissingFormInner({
 																: undefined,
 													}}
 												>
-													{(labelField) => {
-														const showError = shouldShowFieldError(
-															labelField.state.meta.isBlurred,
-															submissionAttempts,
-															labelField.state.meta.isValid,
-														);
-														return (
-															<div className="flex flex-col gap-1">
-																<Input
-																	name={labelField.name}
-																	value={labelField.state.value}
-																	onBlur={labelField.handleBlur}
-																	onChange={(e) =>
-																		labelField.handleChange(
-																			e.target.value,
-																		)
-																	}
-																	placeholder="Section label (e.g. Lossless)"
-																	aria-label={`Item ${idx + 1} format label`}
-																	aria-invalid={
-																		showError || undefined
-																	}
-																	required
-																/>
-																<FormFieldError
-																	errors={
-																		labelField.state.meta.errors
-																	}
-																	show={showError}
-																/>
-															</div>
-														);
-													}}
-												</form.Field>
+													{(labelField) => (
+														<labelField.InlineTextField
+															placeholder="Section label (e.g. Lossless)"
+															ariaLabel={`Item ${idx + 1} format label`}
+															required
+														/>
+													)}
+												</form.AppField>
 											</div>
 
-											<form.Field
+											<form.AppField
 												name={`releases[${idx}].content`}
 												validators={{
 													onChange: ({ value }) =>
@@ -514,40 +471,14 @@ function MissingFormInner({
 															: undefined,
 												}}
 											>
-												{(contentField) => {
-													const showError = shouldShowFieldError(
-														contentField.state.meta.isBlurred,
-														submissionAttempts,
-														contentField.state.meta.isValid,
-													);
-													return (
-														<div className="flex flex-col gap-1">
-															<Input
-																name={contentField.name}
-																value={contentField.state.value}
-																onBlur={contentField.handleBlur}
-																onChange={(e) =>
-																	contentField.handleChange(
-																		e.target.value,
-																	)
-																}
-																placeholder="Release name or catalog info"
-																aria-label={`Item ${idx + 1} content`}
-																aria-invalid={
-																	showError || undefined
-																}
-																required
-															/>
-															<FormFieldError
-																errors={
-																	contentField.state.meta.errors
-																}
-																show={showError}
-															/>
-														</div>
-													);
-												}}
-											</form.Field>
+												{(contentField) => (
+													<contentField.InlineTextField
+														placeholder="Release name or catalog info"
+														ariaLabel={`Item ${idx + 1} content`}
+														required
+													/>
+												)}
+											</form.AppField>
 										</div>
 									))}
 								</div>
@@ -567,26 +498,13 @@ function MissingFormInner({
 				</form.AppField>
 			</div>
 
-			<DialogFooter className="border-t border-border/60 pt-3">
-				<form.Subscribe selector={(s) => s.isSubmitting}>
-					{(isSubmitting) => (
-						<Button
-							type="button"
-							variant="outline"
-							disabled={isSubmitting}
-							onClick={onClose}
-						>
-							Cancel
-						</Button>
-					)}
-				</form.Subscribe>
-				<form.AppForm>
-					<form.SubmitButton
-						label={isEdit ? "Save changes" : "Create entry"}
-						pendingLabel={isEdit ? "Saving..." : "Creating..."}
-					/>
-				</form.AppForm>
-			</DialogFooter>
+			<form.AppForm>
+				<form.FormDialogFooter
+					onClose={onClose}
+					label={isEdit ? "Save changes" : "Create entry"}
+					pendingLabel={isEdit ? "Saving..." : "Creating..."}
+				/>
+			</form.AppForm>
 		</form>
 	);
 }

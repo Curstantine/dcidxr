@@ -24,21 +24,13 @@ import (
 )
 
 const (
-	MaxDimension         = 1200
-	MaxSizeBytes         = 500 * 1024
-	MaxAnimatedSizeBytes = 2 * 1024 * 1024
-	MaxInputPixels       = 100_000_000
+	maxDimension         = 1200
+	maxSizeBytes         = 500 * 1024
+	maxAnimatedSizeBytes = 2 * 1024 * 1024
+	maxInputPixels       = 100_000_000
 )
 
-// WebPEncoder abstracts WebP encoding so pure-Go or libwebp backends can be swapped cleanly.
-type WebPEncoder interface {
-	EncodeStatic(img image.Image, quality float32, method int) ([]byte, error)
-	EncodeAnimated(frames []image.Image, delays []time.Duration, width, height int, quality float32, loopCount uint16) ([]byte, error)
-}
-
-type pureGoWebPEncoder struct{}
-
-func (pureGoWebPEncoder) EncodeStatic(img image.Image, quality float32, method int) ([]byte, error) {
+func encodeStaticWebP(img image.Image, quality float32, method int) ([]byte, error) {
 	var buf bytes.Buffer
 	err := webp.Encode(&buf, img, &webp.EncoderOptions{
 		Quality: quality,
@@ -50,7 +42,7 @@ func (pureGoWebPEncoder) EncodeStatic(img image.Image, quality float32, method i
 	return buf.Bytes(), nil
 }
 
-func (pureGoWebPEncoder) EncodeAnimated(frames []image.Image, delays []time.Duration, width, height int, quality float32, loopCount uint16) ([]byte, error) {
+func encodeAnimatedWebP(frames []image.Image, delays []time.Duration, width, height int, quality float32, loopCount uint16) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := animation.NewEncoder(&buf, width, height, &animation.EncodeOptions{
 		Quality:   int(quality),
@@ -72,13 +64,7 @@ func (pureGoWebPEncoder) EncodeAnimated(frames []image.Image, delays []time.Dura
 	return buf.Bytes(), nil
 }
 
-var defaultEncoder WebPEncoder = pureGoWebPEncoder{}
-
 func OptimizeToWebP(raw []byte) ([]byte, error) {
-	return OptimizeToWebPWithEncoder(raw, defaultEncoder)
-}
-
-func OptimizeToWebPWithEncoder(raw []byte, enc WebPEncoder) ([]byte, error) {
 	if len(raw) == 0 {
 		return nil, errors.New("empty image buffer")
 	}
@@ -96,17 +82,20 @@ func OptimizeToWebPWithEncoder(raw []byte, enc WebPEncoder) ([]byte, error) {
 	if cfg.Width <= 0 || cfg.Height <= 0 {
 		return nil, errors.New("invalid image dimensions")
 	}
-	if int64(cfg.Width)*int64(cfg.Height) > MaxInputPixels {
+	if int64(cfg.Width)*int64(cfg.Height) > maxInputPixels {
 		return nil, errors.New("input image exceeds pixel limit")
 	}
 
-	orientation := readExifOrientation(raw)
+	orientation := 1
+	if format == "jpeg" || format == "tiff" {
+		orientation = readExifOrientation(raw)
+	}
 
 	// Check animated GIF
 	if format == "gif" {
 		g, err := gif.DecodeAll(bytes.NewReader(raw))
 		if err == nil && len(g.Image) > 1 {
-			return optimizeAnimatedGIF(g, enc)
+			return optimizeAnimatedGIF(g)
 		}
 	}
 
@@ -116,16 +105,16 @@ func OptimizeToWebPWithEncoder(raw []byte, enc WebPEncoder) ([]byte, error) {
 			if dec, err := animation.NewAnimDecoder(anim); err == nil {
 				frames, delays, err := decodeAnimatedWebP(dec)
 				if err == nil && len(frames) > 1 {
-					return optimizeAnimatedFrames(frames, delays, uint16(anim.LoopCount), enc)
+					return optimizeAnimatedFrames(frames, delays, uint16(anim.LoopCount))
 				}
 			}
 		}
 	}
 
-	needsResize := cfg.Width > MaxDimension || cfg.Height > MaxDimension
+	needsResize := cfg.Width > maxDimension || cfg.Height > maxDimension
 	needsRotate := orientation != 1
 
-	if format == "webp" && !needsResize && !needsRotate && len(raw) <= MaxSizeBytes {
+	if format == "webp" && !needsResize && !needsRotate && len(raw) <= maxSizeBytes {
 		return raw, nil
 	}
 
@@ -138,14 +127,14 @@ func OptimizeToWebPWithEncoder(raw []byte, enc WebPEncoder) ([]byte, error) {
 		img = applyOrientation(img, orientation)
 	}
 
-	img = resizeInside(img, MaxDimension, MaxDimension)
+	img = resizeInside(img, maxDimension, maxDimension)
 
-	out, err := enc.EncodeStatic(img, 82, 4)
+	out, err := encodeStaticWebP(img, 82, 4)
 	if err != nil {
 		return nil, err
 	}
-	if len(out) > MaxSizeBytes {
-		out, err = enc.EncodeStatic(img, 72, 4)
+	if len(out) > maxSizeBytes {
+		out, err = encodeStaticWebP(img, 72, 4)
 		if err != nil {
 			return nil, err
 		}
@@ -169,7 +158,7 @@ func decodeAnimatedWebP(dec *animation.AnimDecoder) ([]image.Image, []time.Durat
 	return frames, delays, nil
 }
 
-func optimizeAnimatedGIF(g *gif.GIF, enc WebPEncoder) ([]byte, error) {
+func optimizeAnimatedGIF(g *gif.GIF) ([]byte, error) {
 	bounds := g.Image[0].Bounds()
 	canvas := image.NewNRGBA(image.Rect(0, 0, g.Config.Width, g.Config.Height))
 	if canvas.Bounds().Empty() {
@@ -196,25 +185,25 @@ func optimizeAnimatedGIF(g *gif.GIF, enc WebPEncoder) ([]byte, error) {
 	if g.LoopCount > 0 {
 		loopCount = uint16(g.LoopCount)
 	}
-	return optimizeAnimatedFrames(frames, delays, loopCount, enc)
+	return optimizeAnimatedFrames(frames, delays, loopCount)
 }
 
-func optimizeAnimatedFrames(frames []image.Image, delays []time.Duration, loopCount uint16, enc WebPEncoder) ([]byte, error) {
+func optimizeAnimatedFrames(frames []image.Image, delays []time.Duration, loopCount uint16) ([]byte, error) {
 	resized := make([]image.Image, len(frames))
 	for i, f := range frames {
-		resized[i] = resizeInside(f, MaxDimension, MaxDimension)
+		resized[i] = resizeInside(f, maxDimension, maxDimension)
 	}
 	b := resized[0].Bounds()
-	out, err := enc.EncodeAnimated(resized, delays, b.Dx(), b.Dy(), 82, loopCount)
-	if err == nil && len(out) <= MaxSizeBytes {
+	out, err := encodeAnimatedWebP(resized, delays, b.Dx(), b.Dy(), 82, loopCount)
+	if err == nil && len(out) <= maxSizeBytes {
 		return out, nil
 	}
-	out72, err72 := enc.EncodeAnimated(resized, delays, b.Dx(), b.Dy(), 72, loopCount)
-	if err72 == nil && len(out72) <= MaxAnimatedSizeBytes {
+	out72, err72 := encodeAnimatedWebP(resized, delays, b.Dx(), b.Dy(), 72, loopCount)
+	if err72 == nil && len(out72) <= maxAnimatedSizeBytes {
 		return out72, nil
 	}
 	// Fallback to static first frame if animated WebP exceeds 2 MB
-	return enc.EncodeStatic(resized[0], 75, 4)
+	return encodeStaticWebP(resized[0], 75, 4)
 }
 
 func resizeInside(img image.Image, maxW, maxH int) image.Image {

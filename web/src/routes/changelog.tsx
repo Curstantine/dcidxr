@@ -9,7 +9,7 @@ import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
-import { InfiniteResultsSection, ResultListItem } from "@/components/results-list";
+import { InfiniteResultsSection, ResultListItem, ResultsFallback } from "@/components/results-list";
 import { AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 import { SortSelect } from "@/components/sort-select";
@@ -25,8 +25,8 @@ import { resolveEffectiveSort } from "@/queries/search-helpers";
 import { formatDateDisplay } from "@/utils/date";
 import {
 	CHANGE_LOG_ACTION_ITEMS,
-	CHANGE_LOG_SEARCH_TYPE_ITEMS,
 	getChangeLogActionLabel,
+	SEARCH_TYPE_ITEMS,
 } from "@/utils/grammar";
 import { renderTextWithLinks } from "@/utils/links";
 
@@ -54,12 +54,7 @@ export const Route = createFileRoute("/changelog")({
 		meta: [{ title: "#change-log | Doujin Cafe Indexer" }],
 	}),
 	validateSearch: changeLogRouteSearchInput,
-	loaderDeps: ({ search }) => ({
-		search: search.search,
-		searchType: search.searchType,
-		action: search.action,
-		sort: search.sort,
-	}),
+	loaderDeps: ({ search }) => search,
 	loader: async ({ context, deps }) => {
 		context.queryClient.query(serverMetaQueryOptions(CHANGELOG_META_KEYS)).catch(noop);
 		return context.queryClient
@@ -100,17 +95,7 @@ function RouteComponent() {
 		>
 			<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />
 
-			<Suspense
-				fallback={
-					<div
-						role="status"
-						aria-live="polite"
-						className="py-8 text-center text-sm text-muted-foreground"
-					>
-						Loading...
-					</div>
-				}
-			>
+			<Suspense fallback={<ResultsFallback />}>
 				<Results
 					isAdmin={isAdmin}
 					onEdit={(item) => setEditTarget(item)}
@@ -144,14 +129,7 @@ function RouteComponent() {
 }
 
 function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
-	const { search, searchType, action, sort } = Route.useSearch({
-		select: ({ search, searchType, action, sort }) => ({
-			search,
-			searchType,
-			action,
-			sort,
-		}),
-	});
+	const { search, searchType, action, sort } = Route.useSearch();
 
 	const isFts = searchType === "all" && Boolean(search?.trim());
 	const effectiveSort = resolveEffectiveSort(sort, isFts);
@@ -159,18 +137,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
 		to: "/changelog",
 		debouncerKey: "HandleChangeLogSearchChange",
-		buildPreloadSearch: (searchValue) => ({
-			search: searchValue || undefined,
-			searchType,
-			action,
-			sort,
-		}),
-		buildNavigateSearch: (searchValue) => ({
-			search: searchValue || undefined,
-			searchType,
-			action,
-			sort,
-		}),
+		currentSearch: { search, searchType, action, sort },
 	});
 
 	return (
@@ -185,18 +152,11 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 		>
 			<FilterSelect<ChangeLogSearchType>
 				name="searchType"
-				items={CHANGE_LOG_SEARCH_TYPE_ITEMS}
+				items={SEARCH_TYPE_ITEMS}
 				value={searchType}
 				ariaLabel="Search type"
 				placeholder="Query"
-				onValueChange={(value) => {
-					navigateWithSearch(inputRef.current?.value, {
-						search: inputRef.current?.value || undefined,
-						searchType: value,
-						action,
-						sort,
-					});
-				}}
+				onValueChange={(value) => navigateWithSearch({ searchType: value })}
 			/>
 
 			<SearchInput
@@ -215,27 +175,13 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				value={action}
 				ariaLabel="Action filter"
 				placeholder="Action"
-				onValueChange={(value) => {
-					navigateWithSearch(inputRef.current?.value, {
-						search: inputRef.current?.value || undefined,
-						searchType,
-						action: value,
-						sort,
-					});
-				}}
+				onValueChange={(value) => navigateWithSearch({ action: value })}
 			/>
 
 			<SortSelect
 				value={effectiveSort}
 				showRelevance={isFts}
-				onValueChange={(value) => {
-					navigateWithSearch(inputRef.current?.value, {
-						search: inputRef.current?.value || undefined,
-						searchType,
-						action,
-						sort: value,
-					});
-				}}
+				onValueChange={(value) => navigateWithSearch({ sort: value })}
 			/>
 
 			{isAdmin && (
@@ -262,14 +208,7 @@ function Results({
 	onEdit: (item: FetchChangeLogShape["entries"][number]) => void;
 	onDelete: (item: FetchChangeLogShape["entries"][number]) => void;
 }) {
-	const { search, searchType, action, sort } = Route.useSearch({
-		select: ({ search, searchType, action, sort }) => ({
-			search,
-			searchType,
-			action,
-			sort,
-		}),
-	});
+	const { search, searchType, action, sort } = Route.useSearch();
 
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
 		changeLogInfiniteQueryOptions({ search, searchType, action, sort }),
@@ -338,7 +277,7 @@ function ChangeLogCard({
 							{item.circle ? (
 								<Link
 									to="/"
-									search={{ search: item.circle.name, searchType: "circle" }}
+									search={{ circleId: item.circle.id }}
 									className="underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
 								>
 									{item.circleName}

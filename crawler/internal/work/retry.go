@@ -27,6 +27,7 @@ type RetryOptions struct {
 	BaseDelay   time.Duration
 	MaxDelay    time.Duration
 	IsRetryable func(error) bool
+	RetryDelay  func(err error, defaultDelay time.Duration) time.Duration
 	OnRetry     func(err error, nextAttempt int, delay time.Duration)
 }
 
@@ -60,6 +61,9 @@ func DoValue[T any](ctx context.Context, opts RetryOptions, fn func(context.Cont
 			delay = min(delay, opts.MaxDelay)
 		}
 		delay += time.Duration(rand.IntN(250)) * time.Millisecond
+		if opts.RetryDelay != nil {
+			delay = opts.RetryDelay(err, delay)
+		}
 
 		if opts.OnRetry != nil {
 			opts.OnRetry(err, attempt+1, delay)
