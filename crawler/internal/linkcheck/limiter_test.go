@@ -52,20 +52,26 @@ func TestHostLimiterCircuitBreaker(t *testing.T) {
 	}
 
 	// 2 rate limits then a reset should not trip.
-	if tripped := lim.RecordOutcome("pixeldrain", true); tripped {
+	if _, tripped := lim.RecordOutcome("pixeldrain", true, 0); tripped {
 		t.Fatal("unexpected trip on 1st rate limit")
 	}
-	if tripped := lim.RecordOutcome("pixeldrain", true); tripped {
+	if _, tripped := lim.RecordOutcome("pixeldrain", true, 0); tripped {
 		t.Fatal("unexpected trip on 2nd rate limit")
 	}
-	if tripped := lim.RecordOutcome("pixeldrain", false); tripped {
+	if _, tripped := lim.RecordOutcome("pixeldrain", false, 0); tripped {
 		t.Fatal("unexpected trip on reset")
 	}
 
+	// Clear cooldown applied by the test above so Acquire below doesn't sleep 4s.
+	b := lim.bucketFor("pixeldrain")
+	b.mu.Lock()
+	b.cooldownUntil = time.Time{}
+	b.mu.Unlock()
+
 	// 3 consecutive rate limits trips the breaker.
-	lim.RecordOutcome("pixeldrain", true)
-	lim.RecordOutcome("pixeldrain", true)
-	if tripped := lim.RecordOutcome("pixeldrain", true); !tripped {
+	lim.RecordOutcome("pixeldrain", true, 0)
+	lim.RecordOutcome("pixeldrain", true, 0)
+	if _, tripped := lim.RecordOutcome("pixeldrain", true, 0); !tripped {
 		t.Fatal("expected breaker to trip on 3rd consecutive rate limit")
 	}
 	if !lim.IsOpen("pixeldrain.com") {
@@ -92,5 +98,59 @@ func TestHostLimiterCircuitBreaker(t *testing.T) {
 	<-cancelCtx.Done()
 	if _, _, err := lim.Acquire(cancelCtx, "example.com"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Acquire(canceled) = %v, want DeadlineExceeded", err)
+	}
+}
+
+func TestHostLimiterSharedCooldownAndAdaptiveRPS(t *testing.T) {
+	lim := &HostLimiter{
+		buckets:   make(map[string]*hostBucket),
+		threshold: 5,
+		overrides: map[string]hostLimitConfig{
+			"mediafire": {concurrency: 4, rps: 4, burst: 4},
+		},
+	}
+
+	// Recording a rate limit halves RPS (4 -> 2) and enforces at least 1s cooldown.
+	cooldown, tripped := lim.RecordOutcome("mediafire", true, 50*time.Millisecond)
+	if tripped {
+		t.Fatal("did not expect trip on first rate limit")
+	}
+	if cooldown != time.Second {
+		t.Errorf("cooldown = %v, want 1s minimum", cooldown)
+	}
+	b := lim.bucketFor("mediafire")
+	b.mu.Lock()
+	if b.currentRPS != 2 {
+		t.Errorf("currentRPS = %v, want 2", b.currentRPS)
+	}
+	// Shorten cooldown for fast Acquire test.
+	b.cooldownUntil = time.Now().Add(40 * time.Millisecond)
+	b.mu.Unlock()
+
+	start := time.Now()
+	rel, _, err := lim.Acquire(t.Context(), "mediafire.com")
+	if err != nil {
+		t.Fatalf("Acquire after cooldown error: %v", err)
+	}
+	rel()
+	if elapsed := time.Since(start); elapsed < 30*time.Millisecond {
+		t.Errorf("Acquire returned too early (%v), expected cooldown sleep", elapsed)
+	}
+
+	// 20 consecutive successes step RPS back up (2 -> 3).
+	for range recoverySuccessThreshold {
+		lim.RecordOutcome("mediafire", false, 0)
+	}
+	b.mu.Lock()
+	gotRPS := b.currentRPS
+	b.mu.Unlock()
+	if gotRPS != 3 {
+		t.Errorf("currentRPS after recovery = %v, want 3", gotRPS)
+	}
+
+	// Long Retry-After (> maxRetryAfterWait) immediately trips the breaker.
+	_, tripped = lim.RecordOutcome("mediafire", true, 2*time.Minute)
+	if !tripped || !lim.IsOpen("mediafire.com") {
+		t.Fatal("expected immediate circuit breaker trip for long Retry-After")
 	}
 }

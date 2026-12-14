@@ -27,6 +27,7 @@ const (
 	linkLogInterval     = 100
 	linkUpdateBatchSize = 500
 	shutdownFlushGrace  = 10 * time.Second
+	maxRateLimitRetries = 1
 )
 
 var linksCheckedMetaKeyByChannel = map[model.ShareChannel]model.ServerMetaKey{
@@ -364,23 +365,42 @@ func CheckLinks(
 			}
 
 			runErr := work.ForEach(ctx, planner.tasks, opts.Concurrency, func(ctx context.Context, task urlCheckTask) error {
-				release, family, err := limiter.Acquire(ctx, task.host)
-				if err != nil {
-					if errors.Is(err, linkcheck.ErrHostCircuitOpen) {
+				var res linkcheck.Result
+				var family string
+
+				for attempt := 0; attempt <= maxRateLimitRetries; attempt++ {
+					release, fam, err := limiter.Acquire(ctx, task.host)
+					if err != nil {
+						if errors.Is(err, linkcheck.ErrHostCircuitOpen) {
+							breakerSkipped.Add(1)
+							return nil
+						}
+						return err
+					}
+					family = fam
+
+					res = checker.Check(ctx, task.url)
+					release()
+
+					cooldown, tripped := limiter.RecordOutcome(family, res.RateLimited, res.RetryAfter)
+					if tripped {
+						slog.Warn("host circuit breaker tripped due to rate limits; skipping URL and remaining host checks",
+							"hostFamily", family,
+							"lastReason", res.Reason,
+							"retryAfter", res.RetryAfter,
+						)
 						breakerSkipped.Add(1)
 						return nil
 					}
-					return err
-				}
-
-				res := checker.Check(ctx, task.url)
-				release()
-
-				if tripped := limiter.RecordOutcome(family, res.RateLimited); tripped {
-					slog.Warn("host circuit breaker tripped due to repeated rate limits; skipping remaining URLs for host",
-						"hostFamily", family,
-						"lastReason", res.Reason,
-					)
+					if res.RateLimited && attempt < maxRateLimitRetries {
+						slog.Info("host rate-limited; waiting cooldown before retry",
+							"hostFamily", family,
+							"cooldown", cooldown.Round(time.Millisecond),
+							"url", task.url,
+						)
+						continue
+					}
+					break
 				}
 
 				if ctx.Err() != nil {

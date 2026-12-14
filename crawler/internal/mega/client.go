@@ -46,6 +46,7 @@ func (e *APIError) Error() string {
 // HTTPError represents a non-2xx HTTP status code from MEGA.
 type HTTPError struct {
 	StatusCode int
+	RetryAfter time.Duration
 }
 
 func (e *HTTPError) Error() string {
@@ -174,6 +175,7 @@ func (c *Client) apiRequest(ctx context.Context, payload any, qs map[string]stri
 		}
 
 		hashcash := resp.Header.Get("X-Hashcash")
+		retryAfterRaw := resp.Header.Get("Retry-After")
 		respBody, readErr := io.ReadAll(resp.Body)
 		resp.Body.Close()
 
@@ -181,7 +183,11 @@ func (c *Client) apiRequest(ctx context.Context, payload any, qs map[string]stri
 			return nil, ErrHashcash
 		}
 		if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-			return nil, &HTTPError{StatusCode: resp.StatusCode}
+			var retryAfter time.Duration
+			if d, ok := work.ParseRetryAfterHeader(retryAfterRaw); ok && d > 0 {
+				retryAfter = d
+			}
+			return nil, &HTTPError{StatusCode: resp.StatusCode, RetryAfter: retryAfter}
 		}
 		if readErr != nil {
 			return nil, readErr

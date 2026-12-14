@@ -5,11 +5,18 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/Curstantine/dcidxr/crawler/internal/work"
 	"golang.org/x/time/rate"
 )
 
-const circuitBreakerThreshold = 5
+const (
+	circuitBreakerThreshold  = 5
+	minHostRPS               = rate.Limit(0.25)
+	maxRetryAfterWait        = 60 * time.Second
+	recoverySuccessThreshold = 20
+)
 
 // ErrHostCircuitOpen indicates a host family tripped its consecutive rate-limit breaker.
 var ErrHostCircuitOpen = errors.New("linkcheck: host circuit breaker open")
@@ -67,8 +74,12 @@ func HostFamily(host string) string {
 type hostBucket struct {
 	sem               chan struct{}
 	limiter           *rate.Limiter
+	baseRPS           rate.Limit
+	currentRPS        rate.Limit
 	mu                sync.Mutex
+	cooldownUntil     time.Time
 	consecutiveLimits int
+	consecutiveOK     int
 	tripped           bool
 }
 
@@ -109,8 +120,10 @@ func (l *HostLimiter) bucketFor(family string) *hostBucket {
 		cfg.burst = 1
 	}
 	b := &hostBucket{
-		sem:     make(chan struct{}, cfg.concurrency),
-		limiter: rate.NewLimiter(cfg.rps, cfg.burst),
+		sem:        make(chan struct{}, cfg.concurrency),
+		limiter:    rate.NewLimiter(cfg.rps, cfg.burst),
+		baseRPS:    cfg.rps,
+		currentRPS: cfg.rps,
 	}
 	l.buckets[family] = b
 	return b
@@ -124,51 +137,107 @@ func (l *HostLimiter) IsOpen(host string) bool {
 	return b.tripped
 }
 
-// Acquire waits for both the host concurrency slot and rate-limit token.
+// Acquire waits for any active host cooldown, the host concurrency slot, and a rate-limit token.
 // It returns ErrHostCircuitOpen if the host family's circuit breaker is open.
 func (l *HostLimiter) Acquire(ctx context.Context, host string) (release func(), family string, err error) {
 	family = HostFamily(host)
 	b := l.bucketFor(family)
 
-	b.mu.Lock()
-	tripped := b.tripped
-	b.mu.Unlock()
-	if tripped {
-		return nil, family, ErrHostCircuitOpen
-	}
+	for {
+		b.mu.Lock()
+		tripped := b.tripped
+		cooldownUntil := b.cooldownUntil
+		b.mu.Unlock()
+		if tripped {
+			return nil, family, ErrHostCircuitOpen
+		}
 
-	select {
-	case b.sem <- struct{}{}:
-	case <-ctx.Done():
-		return nil, family, ctx.Err()
-	}
+		if wait := time.Until(cooldownUntil); wait > 0 {
+			if err := work.Sleep(ctx, wait); err != nil {
+				return nil, family, err
+			}
+			continue
+		}
 
-	if err := b.limiter.Wait(ctx); err != nil {
-		<-b.sem
-		return nil, family, err
-	}
+		select {
+		case b.sem <- struct{}{}:
+		case <-ctx.Done():
+			return nil, family, ctx.Err()
+		}
 
-	var once sync.Once
-	return func() {
-		once.Do(func() { <-b.sem })
-	}, family, nil
+		if err := b.limiter.Wait(ctx); err != nil {
+			<-b.sem
+			return nil, family, err
+		}
+
+		b.mu.Lock()
+		tripped = b.tripped
+		cooldownUntil = b.cooldownUntil
+		b.mu.Unlock()
+		if tripped {
+			<-b.sem
+			return nil, family, ErrHostCircuitOpen
+		}
+		if time.Until(cooldownUntil) > 0 {
+			<-b.sem
+			continue
+		}
+
+		var once sync.Once
+		return func() {
+			once.Do(func() { <-b.sem })
+		}, family, nil
+	}
 }
 
-// RecordOutcome updates the consecutive rate-limit counter for family,
-// returning true on the call that trips the breaker.
-func (l *HostLimiter) RecordOutcome(family string, rateLimited bool) bool {
+// RecordOutcome updates the shared cooldown, adaptive RPS, and circuit breaker for family.
+// It returns any newly applied cooldown duration and true if this call tripped the breaker.
+func (l *HostLimiter) RecordOutcome(family string, rateLimited bool, retryAfter time.Duration) (cooldown time.Duration, tripped bool) {
 	b := l.bucketFor(family)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	if !rateLimited {
 		b.consecutiveLimits = 0
-		return false
+		b.consecutiveOK++
+		if b.consecutiveOK >= recoverySuccessThreshold && b.currentRPS < b.baseRPS {
+			nextRPS := min(b.baseRPS, b.currentRPS*1.5)
+			b.currentRPS = nextRPS
+			b.limiter.SetLimit(nextRPS)
+			b.consecutiveOK = 0
+		}
+		return 0, false
 	}
+
+	b.consecutiveOK = 0
 	b.consecutiveLimits++
+
+	nextRPS := max(minHostRPS, b.currentRPS/2)
+	if nextRPS != b.currentRPS {
+		b.currentRPS = nextRPS
+		b.limiter.SetLimit(nextRPS)
+	}
+
+	if retryAfter > maxRetryAfterWait {
+		b.tripped = true
+		return retryAfter, true
+	}
+
+	delay := retryAfter
+	if delay > 0 {
+		delay = max(time.Second, delay)
+	} else {
+		delay = min(30*time.Second, (2*time.Second)<<min(b.consecutiveLimits-1, 4))
+	}
+
+	until := time.Now().Add(delay)
+	if until.After(b.cooldownUntil) {
+		b.cooldownUntil = until
+	}
+
 	if !b.tripped && b.consecutiveLimits >= l.threshold {
 		b.tripped = true
-		return true
+		return delay, true
 	}
-	return false
+	return delay, false
 }

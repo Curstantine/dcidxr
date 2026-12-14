@@ -286,3 +286,43 @@ func TestCheckerHostParsersAndGenericHTTP(t *testing.T) {
 		t.Errorf("generic 404 = %+v", r)
 	}
 }
+
+func TestCheckerRateLimitHeaders(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/file/rl-delta/info":
+			w.Header().Set("Retry-After", "12")
+			w.WriteHeader(http.StatusTooManyRequests)
+		case "/api/file/rl-date/info":
+			w.Header().Set("Retry-After", time.Now().UTC().Add(15*time.Second).Format(http.TimeFormat))
+			w.WriteHeader(http.StatusTooManyRequests)
+		case "/rl-xreset":
+			w.Header().Set("X-RateLimit-Reset", "9")
+			w.WriteHeader(http.StatusTooManyRequests)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client := &http.Client{
+		Transport: hostRewriteRoundTripper{
+			targetBase: srv.URL,
+			inner:      srv.Client().Transport,
+		},
+	}
+	c := NewChecker(CheckerOptions{
+		HTTPClient:       client,
+		PixeldrainAPIURL: srv.URL,
+	})
+
+	if r := c.Check(t.Context(), "https://pixeldrain.com/u/rl-delta"); !r.RateLimited || r.RetryAfter != 12*time.Second {
+		t.Errorf("Retry-After delta = %+v, want RateLimited=true RetryAfter=12s", r)
+	}
+	if r := c.Check(t.Context(), "https://pixeldrain.com/u/rl-date"); !r.RateLimited || r.RetryAfter < 10*time.Second || r.RetryAfter > 16*time.Second {
+		t.Errorf("Retry-After HTTP-date = %+v, want ~15s", r)
+	}
+	if r := c.Check(t.Context(), "https://example.org/rl-xreset"); !r.RateLimited || r.RetryAfter != 9*time.Second {
+		t.Errorf("X-RateLimit-Reset = %+v, want RateLimited=true RetryAfter=9s", r)
+	}
+}

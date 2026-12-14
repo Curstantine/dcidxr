@@ -18,6 +18,7 @@ type Result struct {
 	Reason      string
 	CheckedAt   time.Time
 	RateLimited bool
+	RetryAfter  time.Duration
 }
 
 // Options configures link-checking TTLs, concurrency, and run limits.
