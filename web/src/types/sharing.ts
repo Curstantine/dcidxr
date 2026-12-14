@@ -1,10 +1,21 @@
-import type { shareChannelEnum, shareFormatKindEnum } from "db/schema";
+import type {
+	shareChannelEnum,
+	SharedLinkCheckStatus,
+	shareFormatKindEnum,
+	shareLinkStatusEnum,
+} from "db/schema";
 
 export type ShareChannel = (typeof shareChannelEnum.enumValues)[number];
 
 export type ShareFormatKind = (typeof shareFormatKindEnum.enumValues)[number];
 
 export type ShareFormatFilter = "all" | ShareFormatKind;
+
+export type ShareLinkStatus = (typeof shareLinkStatusEnum.enumValues)[number];
+
+export type ShareLinkStatusFilter = "all" | "available" | "alive" | "dead";
+
+export type { SharedLinkCheckStatus };
 
 export type ShareSearchType = "all" | "artist" | "title" | "event";
 

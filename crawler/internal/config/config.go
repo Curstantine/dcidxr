@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Curstantine/dcidxr/crawler/internal/linkcheck"
 	"github.com/joho/godotenv"
 )
 
@@ -55,6 +56,8 @@ type Config struct {
 	DiscordBotToken string
 	R2              R2Config
 	ForceFull       bool
+	SkipLinkCheck   bool
+	LinkCheck       linkcheck.Options
 }
 
 // HasDiscord reports whether a Discord bot token is configured.
@@ -86,6 +89,7 @@ func Load(baseDir string) Config {
 			SecretAccessKey: strings.TrimSpace(os.Getenv("R2_SECRET_ACCESS_KEY")),
 			Bucket:          strings.TrimSpace(os.Getenv("R2_BUCKET_NAME")),
 		},
+		LinkCheck: linkcheck.DefaultOptions(),
 	}
 }
 

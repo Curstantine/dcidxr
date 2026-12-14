@@ -5,6 +5,10 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -73,5 +77,102 @@ func TestDecryptNodeAttributesAndUnmerge(t *testing.T) {
 	}
 	if !bytes.Equal(unmerged, bytes.Repeat([]byte{0xFF}, 16)) {
 		t.Errorf("unmergeKeyMac(32) = %x", unmerged)
+	}
+}
+
+func encryptTestAttrs(t *testing.T, aesKey []byte, name string) string {
+	t.Helper()
+	plain := make([]byte, 32)
+	copy(plain, `MEGA{"n":"`+name+`"}`)
+	block, err := aes.NewCipher(aesKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	iv := make([]byte, aes.BlockSize)
+	enc := make([]byte, len(plain))
+	cipher.NewCBCEncrypter(block, iv).CryptBlocks(enc, plain)
+	return base64.RawURLEncoding.EncodeToString(enc)
+}
+
+func encryptECBTest(t *testing.T, aesKey, plain []byte) string {
+	t.Helper()
+	block, err := aes.NewCipher(aesKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := make([]byte, len(plain))
+	for i := 0; i < len(plain); i += aes.BlockSize {
+		block.Encrypt(enc[i:i+aes.BlockSize], plain[i:i+aes.BlockSize])
+	}
+	return base64.RawURLEncoding.EncodeToString(enc)
+}
+
+func TestCheckPublicLink(t *testing.T) {
+	fileKey := []byte("0123456789abcdef")
+	fileKeyB64 := base64.RawURLEncoding.EncodeToString(fileKey)
+	wrongKeyB64 := base64.RawURLEncoding.EncodeToString([]byte("fedcba9876543210"))
+	fileAT := encryptTestAttrs(t, fileKey, "Track.flac")
+
+	folderKey := []byte("foldersecretkey1")
+	folderKeyB64 := base64.RawURLEncoding.EncodeToString(folderKey)
+	nodeKey := []byte("nodekey123456789")
+	encNodeKey := encryptECBTest(t, folderKey, nodeKey)
+	rootAT := encryptTestAttrs(t, nodeKey, "Album Folder")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var reqs []map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&reqs); err != nil || len(reqs) == 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch reqs[0]["a"] {
+		case "g":
+			switch reqs[0]["p"] {
+			case "aliveFile":
+				_ = json.NewEncoder(w).Encode([]any{map[string]any{"s": 1024, "at": fileAT}})
+			case "missingFile":
+				_ = json.NewEncoder(w).Encode([]any{-9})
+			case "hashcashFile":
+				w.Header().Set("X-Hashcash", "1:1:deadbeef")
+				w.WriteHeader(http.StatusPaymentRequired)
+			}
+		case "f":
+			if r.URL.Query().Get("n") == "aliveFolder" {
+				_ = json.NewEncoder(w).Encode([]any{map[string]any{
+					"f": []map[string]any{
+						{"h": "rootH", "p": "", "t": 1, "a": rootAT, "k": "rootH:" + encNodeKey},
+						{"h": "child1", "p": "rootH", "t": 0, "s": 512, "a": "ignored", "k": ""},
+					},
+				}})
+				return
+			}
+			_ = json.NewEncoder(w).Encode([]any{-9})
+		}
+	}))
+	defer srv.Close()
+
+	client := NewClientWithGateway(srv.Client(), srv.URL)
+
+	if err := client.CheckPublicLink(t.Context(), "https://mega.nz/file/aliveFile#"+fileKeyB64); err != nil {
+		t.Errorf("alive file CheckPublicLink error: %v", err)
+	}
+	if err := client.CheckPublicLink(t.Context(), "https://mega.nz/file/aliveFile#"+wrongKeyB64); !errors.Is(err, ErrBadKey) {
+		t.Errorf("wrong key err = %v, want ErrBadKey", err)
+	}
+	err := client.CheckPublicLink(t.Context(), "https://mega.nz/file/missingFile#"+fileKeyB64)
+	if apiErr, ok := errors.AsType[*APIError](err); !ok || apiErr.Code != -9 {
+		t.Errorf("missing file err = %v, want APIError -9", err)
+	}
+	if err := client.CheckPublicLink(t.Context(), "https://mega.nz/file/hashcashFile#"+fileKeyB64); !errors.Is(err, ErrHashcash) {
+		t.Errorf("hashcash err = %v, want ErrHashcash", err)
+	}
+	if err := client.CheckPublicLink(t.Context(), "https://mega.nz/folder/aliveFolder#"+folderKeyB64); err != nil {
+		t.Errorf("alive folder CheckPublicLink error: %v", err)
+	}
+	if err := client.CheckPublicLink(t.Context(), "https://mega.nz/folder/aliveFolder#"+folderKeyB64+"/file/child1"); err != nil {
+		t.Errorf("alive folder child CheckPublicLink error: %v", err)
+	}
+	if err := client.CheckPublicLink(t.Context(), "https://mega.nz/folder/aliveFolder#"+folderKeyB64+"/file/missingChild"); !errors.Is(err, ErrNodeNotFound) {
+		t.Errorf("missing child err = %v, want ErrNodeNotFound", err)
 	}
 }

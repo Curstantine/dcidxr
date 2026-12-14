@@ -1,12 +1,14 @@
 import { cn } from "cn";
 
-import { Badge } from "@/components/badge";
+import { Badge, badgeVariants } from "@/components/badge";
 import { Button } from "@/components/button";
 import { DownloadHostIcon } from "@/components/download-host-icon";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/tooltip";
 
-import type { InfoLink } from "db/schema";
+import type { InfoLink, SharedDownloadLink } from "db/schema";
 
 import { copyToClipboard } from "@/utils/clipboard";
+import { formatDateDisplay } from "@/utils/date";
 import { getShareFormatLabel } from "@/utils/grammar";
 
 import type { ShareFormatKind } from "@/types/sharing";
@@ -54,24 +56,127 @@ export function CopyLinksButton({
 	);
 }
 
-export function ReleaseDownloadLinks({
-	links,
-}: {
-	links: readonly { label: string | null; host: string; url: string }[];
-}) {
+function formatCheckedTooltip(link: SharedDownloadLink): {
+	heading: string;
+	detail?: string;
+	checkedLabel?: string;
+} {
+	const checked = link.checkedAt ? formatDateDisplay(link.checkedAt) : null;
+	const checkedLabel = checked?.label ? `Checked ${checked.label}` : undefined;
+
+	switch (link.status) {
+		case "dead":
+			return {
+				heading: "Dead link",
+				detail: link.reason,
+				checkedLabel,
+			};
+		case "alive":
+			return {
+				heading: "Verified alive",
+				checkedLabel,
+			};
+		case "unknown":
+			return {
+				heading: "Could not verify",
+				detail: link.reason,
+				checkedLabel,
+			};
+		default:
+			return { heading: "" };
+	}
+}
+
+export function ReleaseDownloadLinks({ links }: { links: readonly SharedDownloadLink[] }) {
 	return (
 		<ul className="mb-3 flex flex-wrap items-center gap-1.5">
-			{links.map((link, idx) => (
-				<li key={`${link.url}-${idx}`}>
-					<Badge
-						variant="outline"
-						render={<a href={link.url} target="_blank" rel="noopener noreferrer" />}
-					>
-						<DownloadHostIcon host={link.host} />
-						{link.label ?? link.host}
-					</Badge>
-				</li>
-			))}
+			{links.map((link, idx) => {
+				const label = link.label ?? link.host;
+
+				if (!link.status) {
+					return (
+						<li key={`${link.url}-${idx}`}>
+							<Badge
+								variant="outline"
+								render={
+									<a href={link.url} target="_blank" rel="noopener noreferrer" />
+								}
+							>
+								<DownloadHostIcon host={link.host} />
+								{label}
+							</Badge>
+						</li>
+					);
+				}
+
+				const isDead = link.status === "dead";
+				const isAlive = link.status === "alive";
+				const isUnknown = link.status === "unknown";
+				const tip = formatCheckedTooltip(link);
+
+				return (
+					<li key={`${link.url}-${idx}`}>
+						<Tooltip>
+							<TooltipTrigger
+								render={
+									<a
+										href={link.url}
+										target="_blank"
+										rel="noopener noreferrer"
+										className={cn(
+											badgeVariants({
+												variant: isDead ? "destructive" : "outline",
+											}),
+										)}
+									>
+										<DownloadHostIcon host={link.host} />
+										<span
+											className={
+												isDead ? "line-through opacity-80" : undefined
+											}
+										>
+											{label}
+										</span>
+										{isAlive && (
+											<span
+												aria-hidden="true"
+												className="size-1.5 shrink-0 rounded-full bg-emerald-500"
+											/>
+										)}
+										{isDead && (
+											<span
+												aria-hidden="true"
+												data-icon="inline-end"
+												className="iconify size-3 shrink-0 lucide--link-2-off"
+											/>
+										)}
+										{isUnknown && (
+											<span
+												aria-hidden="true"
+												data-icon="inline-end"
+												className="iconify size-3 shrink-0 text-amber-500 lucide--circle-help"
+											/>
+										)}
+									</a>
+								}
+							/>
+							<TooltipContent>
+								<div className="flex flex-col gap-0.5">
+									<span className="font-medium">{tip.heading}</span>
+									{tip.detail && (
+										<span className="text-muted-foreground">{tip.detail}</span>
+									)}
+									{tip.checkedLabel && (
+										<span className="text-[11px] text-muted-foreground">
+											{tip.checkedLabel}
+										</span>
+									)}
+								</div>
+							</TooltipContent>
+						</Tooltip>
+					</li>
+				);
+			})}
 		</ul>
 	);
 }

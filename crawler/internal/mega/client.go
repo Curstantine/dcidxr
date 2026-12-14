@@ -27,6 +27,12 @@ const (
 // ErrHashcash indicates MEGA responded with an unsupported X-Hashcash challenge.
 var ErrHashcash = errors.New("mega: X-Hashcash challenge not supported")
 
+// ErrBadKey indicates the MEGA URL decryption key is invalid or failed to decrypt node attributes.
+var ErrBadKey = errors.New("mega: invalid or mismatched decryption key")
+
+// ErrNodeNotFound indicates a referenced child node was not found inside the public folder.
+var ErrNodeNotFound = errors.New("mega: node (file or folder) not found in folder")
+
 // APIError represents a negative numeric error code returned by MEGA's API.
 type APIError struct {
 	Code    int
@@ -114,12 +120,28 @@ type fileResponse struct {
 
 type Client struct {
 	http      *http.Client
+	gateway   string
 	counterID atomic.Int64
 }
 
 func NewClient() *Client {
+	return NewClientWithGateway(work.NewHTTPClient(30*time.Second, 128, 64), defaultGateway)
+}
+
+// NewClientWithGateway constructs a Client using a custom HTTP client and MEGA API gateway URL.
+func NewClientWithGateway(httpClient *http.Client, gateway string) *Client {
+	if httpClient == nil {
+		httpClient = work.NewHTTPClient(30*time.Second, 128, 64)
+	}
+	if gateway == "" {
+		gateway = defaultGateway
+	}
+	if !strings.HasSuffix(gateway, "/") {
+		gateway += "/"
+	}
 	c := &Client{
-		http: work.NewHTTPClient(30*time.Second, 128, 64),
+		http:    httpClient,
+		gateway: gateway,
 	}
 	c.counterID.Store(rand.Int64N(10_000_000_000))
 	return c
@@ -139,7 +161,7 @@ func (c *Client) apiRequest(ctx context.Context, payload any, qs map[string]stri
 			q.Set(k, v)
 		}
 
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, defaultGateway+"cs?"+q.Encode(), bytes.NewReader(bodyBytes))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.gateway+"cs?"+q.Encode(), bytes.NewReader(bodyBytes))
 		if err != nil {
 			return nil, err
 		}
@@ -364,10 +386,104 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 	if parsed.LoadedFile != "" {
 		target, ok := nodesByHandle[parsed.LoadedFile]
 		if !ok {
-			return nil, errors.New("mega: node (file or folder) not found in folder")
+			return nil, ErrNodeNotFound
 		}
 		return target, nil
 	}
 
 	return rootNode, nil
+}
+
+func findRootFolderNode(nodes []apiNode) *apiNode {
+	for i := range nodes {
+		n := &nodes[i]
+		if n.K == "" {
+			continue
+		}
+		for part := range strings.SplitSeq(n.K, "/") {
+			if handle, _, ok := strings.Cut(part, ":"); ok && handle == n.H {
+				return n
+			}
+		}
+	}
+	return nil
+}
+
+// CheckPublicLink verifies that a public MEGA file or folder link exists and its root
+// attributes decrypt with the URL key, without constructing or decrypting full folder trees.
+func (c *Client) CheckPublicLink(ctx context.Context, rawLink string) error {
+	parsed, err := ParseURL(rawLink)
+	if err != nil {
+		return err
+	}
+
+	rootKey, err := DecodeBase64(parsed.Key)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBadKey, err)
+	}
+
+	if !parsed.Directory {
+		rawResp, err := c.apiRequest(ctx, fileRequest{
+			Action: "g",
+			Public: parsed.DownloadID,
+		}, nil)
+		if err != nil {
+			return err
+		}
+		var fr fileResponse
+		if err := json.Unmarshal(rawResp, &fr); err != nil {
+			return err
+		}
+		if _, ok := decryptNodeAttributes(rootKey, fr.AT); !ok {
+			return ErrBadKey
+		}
+		return nil
+	}
+
+	rawResp, err := c.apiRequest(ctx, folderRequest{
+		Action: "f",
+		C:      1,
+		CA:     1,
+		R:      1,
+	}, map[string]string{
+		"n": parsed.DownloadID,
+	})
+	if err != nil {
+		return err
+	}
+
+	var fr folderResponse
+	if err := json.Unmarshal(rawResp, &fr); err != nil {
+		return err
+	}
+	if len(fr.F) == 0 {
+		return errors.New("mega: empty folder response")
+	}
+
+	rootFolder := findRootFolderNode(fr.F)
+	if rootFolder == nil {
+		return errors.New("mega: root folder node not found in response")
+	}
+
+	if len(rootKey) < 16 {
+		return fmt.Errorf("%w: invalid folder key length", ErrBadKey)
+	}
+	if _, ok := decryptNodeName(rootKey[:16], rootFolder.K, rootFolder.A); !ok {
+		return ErrBadKey
+	}
+
+	if parsed.LoadedFile != "" {
+		found := false
+		for i := range fr.F {
+			if fr.F[i].H == parsed.LoadedFile {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return ErrNodeNotFound
+		}
+	}
+
+	return nil
 }

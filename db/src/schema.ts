@@ -19,6 +19,13 @@ export const circleStatusEnum = pgEnum("circle_status", ["missing", "incomplete"
 export const missingFormatEnum = pgEnum("missing_format", ["any", "lossless", "log100", "other"]);
 export const shareChannelEnum = pgEnum("share_channel", ["misc", "ost", "upload"]);
 export const shareFormatKindEnum = pgEnum("share_format_kind", ["lossless", "lossy", "other"]);
+export const shareLinkStatusEnum = pgEnum("share_link_status", [
+	"unchecked",
+	"alive",
+	"partial",
+	"dead",
+	"unknown",
+]);
 export const submissionStatusEnum = pgEnum("submission_status", [
 	"pending",
 	"approved",
@@ -39,14 +46,22 @@ export const serverMetaKeyEnum = pgEnum("server_meta_key", [
 	"last_misc_indexed",
 	"last_ost_indexed",
 	"last_upload_indexed",
+	"last_misc_links_checked",
+	"last_ost_links_checked",
+	"last_upload_links_checked",
 	"last_change_log_indexed",
 	"status_announcement",
 ]);
+
+export type SharedLinkCheckStatus = "alive" | "dead" | "unknown";
 
 export type SharedDownloadLink = {
 	label: string | null;
 	url: string;
 	host: string;
+	status?: SharedLinkCheckStatus;
+	checkedAt?: string;
+	reason?: string;
 };
 
 export type InfoLink = {
@@ -222,6 +237,7 @@ export const sharedRelease = pgTable(
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		authorName: text("author_name"),
 		...sharedReleaseContentColumns(),
+		linkStatus: shareLinkStatusEnum("link_status").notNull().default("unchecked"),
 		modifiedAt: timestamp("modified_at", { withTimezone: true }),
 		searchVector: tsvector("search_vector")
 			.notNull()
@@ -254,6 +270,18 @@ export const sharedRelease = pgTable(
 		index("shared_releases_channel_updated_at_id_idx").on(
 			table.channel,
 			sql`COALESCE(${table.modifiedAt}, ${table.createdAt})`,
+			table.id,
+		),
+		index("shared_releases_channel_link_status_created_at_idx").on(
+			table.channel,
+			table.linkStatus,
+			table.createdAt.desc(),
+			table.id.desc(),
+		),
+		index("shared_releases_channel_link_status_lower_title_id_idx").on(
+			table.channel,
+			table.linkStatus,
+			sql`lower(${table.title})`,
 			table.id,
 		),
 		index("shared_releases_title_trgm_idx").using("gin", table.title.op("gin_trgm_ops")),

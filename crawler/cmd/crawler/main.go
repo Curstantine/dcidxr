@@ -15,6 +15,7 @@ import (
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
 	"github.com/Curstantine/dcidxr/crawler/internal/db"
 	"github.com/Curstantine/dcidxr/crawler/internal/discord"
+	"github.com/Curstantine/dcidxr/crawler/internal/linkcheck"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/changelog"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/collections"
@@ -30,7 +31,8 @@ func isHelpToken(s string) bool {
 
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, `Usage:
-  crawler [--dir <path>] [--force-full] all
+  crawler [--dir <path>] [--force-full] [--skip-link-check] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] all
+  crawler [--dir <path>] [--force-full] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] check-links
   crawler [--dir <path>] [--force-full] collections all
   crawler [--dir <path>] collections fetch [outputPath] [channelId]
   crawler [--dir <path>] collections transform [inputPath] [outputPath]
@@ -40,13 +42,14 @@ func printUsage(w io.Writer) {
   crawler [--dir <path>] missing fetch [outputPath] [channelId]
   crawler [--dir <path>] missing transform [inputPath] [outputPath]
   crawler [--dir <path>] [--force-full] missing push [inputPath]
-  crawler [--dir <path>] [--force-full] <misc|ost|upload> all
+  crawler [--dir <path>] [--force-full] [--skip-link-check] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] <misc|ost|upload> all
   crawler [--dir <path>] <misc|ost|upload> fetch [outputPath] [channelId]
   crawler [--dir <path>] <misc|ost|upload> transform [inputPath] [outputPath]
   crawler [--dir <path>] <misc|ost|upload> download-images [inputPath] [manifestPath]
   crawler [--dir <path>] <misc|ost|upload> upload-images [inputPath] [outputPath]
   crawler [--dir <path>] <misc|ost|upload> images [inputPath] [outputPath]
   crawler [--dir <path>] [--force-full] <misc|ost|upload> push [inputPath]
+  crawler [--dir <path>] [--force-full] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] <misc|ost|upload> check-links
   crawler [--dir <path>] [--force-full] change-log all
   crawler [--dir <path>] change-log fetch [outputPath] [channelId]
   crawler [--dir <path>] change-log transform [inputPath] [outputPath]
@@ -54,10 +57,15 @@ func printUsage(w io.Writer) {
 }
 
 type cliOptions struct {
-	baseDir    string
-	forceFull  bool
-	positional []string
-	showHelp   bool
+	baseDir       string
+	forceFull     bool
+	skipLinkCheck bool
+	recheckDead   bool
+	aliveTTL      time.Duration
+	unknownTTL    time.Duration
+	limit         int
+	positional    []string
+	showHelp      bool
 }
 
 func parseCLIArgs(args []string) (cliOptions, error) {
@@ -73,6 +81,11 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 	fs.SetOutput(io.Discard)
 	dirFlag := fs.String("dir", ".", "working directory for .env.local and dist/")
 	forceFullFlag := fs.Bool("force-full", false, "ignore modified_at timestamps and perform a full sync")
+	skipLinkCheckFlag := fs.Bool("skip-link-check", false, "skip incremental link checking in 'all' runs")
+	recheckDeadFlag := fs.Bool("recheck-dead", false, "re-check links previously marked dead")
+	aliveTTLFlag := fs.Duration("alive-ttl", linkcheck.DefaultAliveTTL, "TTL before re-checking alive links")
+	unknownTTLFlag := fs.Duration("unknown-ttl", linkcheck.DefaultUnknownTTL, "TTL before re-checking unknown links")
+	limitFlag := fs.Int("limit", 0, "maximum number of unique URLs to check per run (0 = unlimited)")
 
 	var positional []string
 	rem := cleaned
@@ -80,9 +93,14 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 		if err := fs.Parse(rem); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				return cliOptions{
-					baseDir:   *dirFlag,
-					forceFull: *forceFullFlag,
-					showHelp:  true,
+					baseDir:       *dirFlag,
+					forceFull:     *forceFullFlag,
+					skipLinkCheck: *skipLinkCheckFlag,
+					recheckDead:   *recheckDeadFlag,
+					aliveTTL:      *aliveTTLFlag,
+					unknownTTL:    *unknownTTLFlag,
+					limit:         *limitFlag,
+					showHelp:      true,
 				}, nil
 			}
 			return cliOptions{}, err
@@ -96,9 +114,14 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 	}
 
 	return cliOptions{
-		baseDir:    *dirFlag,
-		forceFull:  *forceFullFlag,
-		positional: positional,
+		baseDir:       *dirFlag,
+		forceFull:     *forceFullFlag,
+		skipLinkCheck: *skipLinkCheckFlag,
+		recheckDead:   *recheckDeadFlag,
+		aliveTTL:      *aliveTTLFlag,
+		unknownTTL:    *unknownTTLFlag,
+		limit:         *limitFlag,
+		positional:    positional,
 	}, nil
 }
 
@@ -162,7 +185,16 @@ func runGroupAll(ctx context.Context, cfg config.Config, group model.ChannelGrou
 				slog.Info("skipping image download/upload (R2 env vars not configured)", "channel", ch)
 			}
 			slog.Info("running sharing push", "channel", ch)
-			return sharing.Push(ctx, cfg, ch, "", pool)
+			if err := sharing.Push(ctx, cfg, ch, "", pool); err != nil {
+				return err
+			}
+			if cfg.SkipLinkCheck {
+				slog.Info("skipping sharing link check (--skip-link-check)", "channel", ch)
+				return nil
+			}
+			linkOpts := cfg.LinkCheck
+			linkOpts.Force = false
+			return sharing.CheckLinks(ctx, cfg, []model.ShareChannel{ch}, pool, linkOpts)
 
 		case model.GroupChangeLog:
 			slog.Info("running change-log transform")
@@ -237,7 +269,18 @@ func runAllDAG(ctx context.Context, cfg config.Config) error {
 			g3.Go(func() error { return sharing.Push(ctx3, cfg, ch, "", pool) })
 		}
 		g3.Go(func() error { return changelog.Push(ctx3, cfg, "", pool) })
-		return g3.Wait()
+		if err := g3.Wait(); err != nil {
+			return err
+		}
+
+		if cfg.SkipLinkCheck {
+			slog.Info("skipping phase 4 sharing link check (--skip-link-check)")
+			return nil
+		}
+		slog.Info("phase 4: sharing download link verification")
+		linkOpts := cfg.LinkCheck
+		linkOpts.Force = false
+		return sharing.CheckLinks(ctx, cfg, model.ShareChannels(), pool, linkOpts)
 	})
 }
 
@@ -254,6 +297,11 @@ func run(ctx context.Context, args []string) error {
 
 	cfg := config.Load(opts.baseDir)
 	cfg.ForceFull = opts.forceFull
+	cfg.SkipLinkCheck = opts.skipLinkCheck
+	cfg.LinkCheck.RecheckDead = opts.recheckDead
+	cfg.LinkCheck.AliveTTL = opts.aliveTTL
+	cfg.LinkCheck.UnknownTTL = opts.unknownTTL
+	cfg.LinkCheck.Limit = opts.limit
 	positional := opts.positional
 
 	var subcommand, action, inputArg, outputArg string
@@ -284,6 +332,16 @@ func run(ctx context.Context, args []string) error {
 			return nil
 		}
 		return runAllDAG(ctx, cfg)
+	}
+
+	if subcommand == "check-links" {
+		if isHelpToken(action) {
+			printUsage(os.Stderr)
+			return nil
+		}
+		linkOpts := cfg.LinkCheck
+		linkOpts.Force = cfg.ForceFull
+		return sharing.CheckLinks(ctx, cfg, model.ShareChannels(), nil, linkOpts)
 	}
 
 	if isHelpToken(action) {
@@ -338,6 +396,10 @@ func run(ctx context.Context, args []string) error {
 			return runSharingImages(ctx, cfg, ch, inputArg, outputArg)
 		case "push":
 			return sharing.Push(ctx, cfg, ch, inputArg, nil)
+		case "check-links":
+			linkOpts := cfg.LinkCheck
+			linkOpts.Force = cfg.ForceFull
+			return sharing.CheckLinks(ctx, cfg, []model.ShareChannel{ch}, nil, linkOpts)
 		}
 	case model.GroupChangeLog:
 		switch action {

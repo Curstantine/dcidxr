@@ -6,7 +6,7 @@ High-concurrency, zero-CGO Go CLI pipeline for fetching Discord channel messages
 
 - **collections** - Main circle discographies (`fetch` Discord → `transform` → `crawl` MEGA release metadata → `push`)
 - **missing** - Missing discographies and releases (`fetch` Discord → `transform` → `push`)
-- **misc**, **ost**, **upload** - Shared release channels (`fetch` Discord → `transform` → `download-images` → `upload-images` → `push`)
+- **misc**, **ost**, **upload** - Shared release channels (`fetch` Discord → `transform` → `download-images` → `upload-images` → `push` → `check-links`)
 - **change-log** - Changelog entries (`fetch` Discord → `transform` → `push`)
 
 ## Prerequisites
@@ -41,10 +41,13 @@ go test ./...
 ./bin/crawler <misc|ost|upload> download-images [inputPath] [manifestPath]
 ./bin/crawler <misc|ost|upload> upload-images [inputPath] [outputPath]
 ./bin/crawler <misc|ost|upload> images [inputPath] [outputPath]
+./bin/crawler check-links
+./bin/crawler <misc|ost|upload> check-links
 ```
 
 Pass `--dir <path>` to override the working directory for `.env.local` and `dist/`.
-Pass `--force-full` to ignore `modified_at` timestamps and perform a full crawl/push sync.
+Pass `--force-full` to ignore `modified_at` timestamps and perform a full crawl/push sync (and force re-check on explicit `check-links`).
+Link checking supports `--skip-link-check`, `--recheck-dead`, `--alive-ttl <dur>`, `--unknown-ttl <dur>`, and `--limit <n>`.
 
 ## Environment Variables
 
@@ -65,6 +68,7 @@ internal/
 ├── discord/                # HTTP/2 Discord fetcher, shared rate limiter, mention/URL helpers
 ├── imaging/                # Pure-Go WebP / animated WebP optimizer
 ├── jsonfile/               # Atomic JSON and byte file I/O
+├── linkcheck/              # Host-aware download link verification, rate limiters & circuit breakers
 ├── mega/                   # Native public MEGA folder/file metadata client
 ├── model/                  # JSON & domain structs
 ├── pipeline/               # collections, missing, sharing, and change-log pipelines + tests

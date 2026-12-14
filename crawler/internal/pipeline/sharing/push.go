@@ -37,7 +37,7 @@ func buildBulkUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 		INSERT INTO shared_release (
 			channel, message_id, created_at, author_name, title,
 			event, artist, album, catalog, format, format_kind, genre,
-			download_links, info_links, images, notes, modified_at, search_vector
+			download_links, link_status, info_links, images, notes, modified_at, search_vector
 		)
 		SELECT
 			$1::share_channel,
@@ -53,6 +53,7 @@ func buildBulkUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 			v.format_kind::share_format_kind,
 			v.genre,
 			v.download_links::jsonb,
+			v.link_status::share_link_status,
 			v.info_links::jsonb,
 			ARRAY(SELECT jsonb_array_elements_text(v.images::jsonb)),
 			v.notes,
@@ -74,17 +75,18 @@ func buildBulkUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 			$14::text[],
 			$15::text[],
 			$16::text[],
-			$17::timestamptz[],
-			$18::text[],
+			$17::text[],
+			$18::timestamptz[],
 			$19::text[],
 			$20::text[],
 			$21::text[],
 			$22::text[],
-			$23::text[]
+			$23::text[],
+			$24::text[]
 		) AS v(
 			message_id, created_at, author_name, title,
 			event, artist, album, catalog, format, format_kind, genre,
-			download_links, info_links, images, notes, modified_at,
+			download_links, link_status, info_links, images, notes, modified_at,
 			a_text, a_romaji, b_text, b_romaji, c_text, c_romaji
 		)
 		ON CONFLICT (channel, message_id) DO UPDATE SET
@@ -99,6 +101,7 @@ func buildBulkUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 			format_kind = EXCLUDED.format_kind,
 			genre = EXCLUDED.genre,
 			download_links = EXCLUDED.download_links,
+			link_status = EXCLUDED.link_status,
 			info_links = EXCLUDED.info_links,
 			%s
 			notes = EXCLUDED.notes,
@@ -138,9 +141,34 @@ func equalDownloadLinks(a, b []model.SharedDownloadLinkEntry) bool {
 	})
 }
 
+func mergePreservedLinkStatuses(incoming, existing []model.SharedDownloadLinkEntry) []model.SharedDownloadLinkEntry {
+	if len(incoming) == 0 {
+		return []model.SharedDownloadLinkEntry{}
+	}
+	byURL := make(map[string]model.SharedDownloadLinkEntry, len(existing))
+	for _, ex := range existing {
+		if ex.Status != "" {
+			byURL[ex.URL] = ex
+		}
+	}
+	merged := make([]model.SharedDownloadLinkEntry, len(incoming))
+	for i, link := range incoming {
+		merged[i] = link
+		if link.Status == "" {
+			if prev, ok := byURL[link.URL]; ok {
+				merged[i].Status = prev.Status
+				merged[i].CheckedAt = prev.CheckedAt
+				merged[i].Reason = prev.Reason
+			}
+		}
+	}
+	return merged
+}
+
 type changedEntry struct {
 	entry      model.SharedReleaseEntry
 	dlJSON     []byte
+	linkStatus model.ShareLinkStatus
 	inJSON     []byte
 	images     []string
 	modifiedAt *time.Time
@@ -196,7 +224,13 @@ func diffSharedEntries(
 			continue
 		}
 
-		dlJSON, err := json.Marshal(entry.DownloadLinks)
+		mergedLinks := entry.DownloadLinks
+		if ok {
+			mergedLinks = mergePreservedLinkStatuses(entry.DownloadLinks, existing.downloadLinks)
+		}
+		linkStatus := model.DeriveReleaseLinkStatus(mergedLinks)
+
+		dlJSON, err := json.Marshal(mergedLinks)
 		if err != nil {
 			return nil, nil, 0, err
 		}
@@ -218,7 +252,7 @@ func diffSharedEntries(
 			if nextImages == nil {
 				nextImages = []string{}
 			}
-			changed = append(changed, changedEntry{entry: entry, dlJSON: dlJSON, inJSON: inJSON, images: nextImages, modifiedAt: nextModAt})
+			changed = append(changed, changedEntry{entry: entry, dlJSON: dlJSON, linkStatus: linkStatus, inJSON: inJSON, images: nextImages, modifiedAt: nextModAt})
 			continue
 		}
 
@@ -244,7 +278,7 @@ func diffSharedEntries(
 			!equalDownloadLinks(existing.downloadLinks, entry.DownloadLinks) ||
 			!slices.Equal(existing.infoLinks, entry.InfoLinks) ||
 			!slices.Equal(existing.images, nextImages) {
-			changed = append(changed, changedEntry{entry: entry, dlJSON: dlJSON, inJSON: inJSON, images: nextImages, modifiedAt: nextModAt})
+			changed = append(changed, changedEntry{entry: entry, dlJSON: dlJSON, linkStatus: linkStatus, inJSON: inJSON, images: nextImages, modifiedAt: nextModAt})
 		} else if db.NeedsModifiedAtUpdate(existing.modifiedAt, nextModAt) {
 			modAtOnly = append(modAtOnly, db.TimestampUpdate{ID: existing.id, Time: *nextModAt})
 		}
@@ -297,6 +331,7 @@ func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.Shar
 	formatKinds := make([]string, n)
 	genres := make([]*string, n)
 	dlJSONs := make([]string, n)
+	linkStatuses := make([]string, n)
 	inJSONs := make([]string, n)
 	imagesJSONs := make([]string, n)
 	notes := make([]*string, n)
@@ -320,6 +355,7 @@ func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.Shar
 		formatKinds[i] = string(p.item.entry.FormatKind)
 		genres[i] = p.item.entry.Genre
 		dlJSONs[i] = string(p.item.dlJSON)
+		linkStatuses[i] = string(p.item.linkStatus)
 		inJSONs[i] = string(p.item.inJSON)
 		imagesJSONs[i] = imgJSON
 		notes[i] = p.item.entry.Notes
@@ -342,6 +378,7 @@ func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.Shar
 			formatKinds,
 			genres,
 			dlJSONs,
+			linkStatuses,
 			inJSONs,
 			imagesJSONs,
 			notes,

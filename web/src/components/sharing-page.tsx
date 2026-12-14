@@ -17,6 +17,7 @@ import {
 } from "@/components/sharing/release-card-parts";
 import { SortSelect } from "@/components/sort-select";
 import { Toggle } from "@/components/toggle";
+import { TooltipProvider } from "@/components/tooltip";
 
 import { META_KEY_BY_CHANNEL, serverMetaQueryOptions } from "@/queries/meta";
 import { resolveEffectiveSort } from "@/queries/search-helpers";
@@ -28,11 +29,17 @@ import {
 	getShareChannelTag,
 	getShareFormatLabel,
 	SHARE_FORMAT_ITEMS,
+	SHARE_LINK_STATUS_ITEMS,
 	SHARE_SEARCH_TYPE_ITEMS,
 } from "@/utils/grammar";
 import { renderTextWithLinks } from "@/utils/links";
 
-import type { ShareChannel, ShareFormatFilter, ShareSearchType } from "@/types/sharing";
+import type {
+	ShareChannel,
+	ShareFormatFilter,
+	ShareLinkStatusFilter,
+	ShareSearchType,
+} from "@/types/sharing";
 import type { SortOption } from "@/types/sort";
 
 import { useSearchNavigation } from "@/hooks/use-search-navigation";
@@ -66,6 +73,7 @@ export function loadSharingRoute(
 		search?: string;
 		searchType: ShareSearchType;
 		format: ShareFormatFilter;
+		linkStatus: ShareLinkStatusFilter;
 		sort?: SortOption;
 	},
 ) {
@@ -77,6 +85,7 @@ export function loadSharingRoute(
 				search: deps.search,
 				searchType: deps.searchType,
 				format: deps.format,
+				linkStatus: deps.linkStatus,
 				sort: deps.sort,
 			}),
 		)
@@ -139,6 +148,7 @@ type SharingPageProps = {
 	search?: string;
 	searchType: ShareSearchType;
 	format: ShareFormatFilter;
+	linkStatus: ShareLinkStatusFilter;
 	sort?: SortOption;
 };
 
@@ -149,6 +159,7 @@ export function SharingPage({
 	search,
 	searchType,
 	format,
+	linkStatus,
 	sort,
 }: SharingPageProps) {
 	const channelTag = getShareChannelTag(channel);
@@ -188,6 +199,7 @@ export function SharingPage({
 				search={search}
 				searchType={searchType}
 				format={format}
+				linkStatus={linkStatus}
 				sort={sort}
 				showCovers={showCovers}
 				onShowCoversChange={setShowCovers}
@@ -201,6 +213,7 @@ export function SharingPage({
 					search={search}
 					searchType={searchType}
 					format={format}
+					linkStatus={linkStatus}
 					sort={sort}
 					showCovers={showCovers}
 					onEdit={setEditTarget}
@@ -268,6 +281,7 @@ function SharingForm({
 	search,
 	searchType,
 	format,
+	linkStatus,
 	sort,
 	showCovers,
 	onShowCoversChange,
@@ -278,6 +292,7 @@ function SharingForm({
 	search?: string;
 	searchType: ShareSearchType;
 	format: ShareFormatFilter;
+	linkStatus: ShareLinkStatusFilter;
 	sort?: SortOption;
 	showCovers: boolean;
 	onShowCoversChange: (next: boolean) => void;
@@ -290,13 +305,13 @@ function SharingForm({
 	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
 		to: routePath,
 		debouncerKey: `HandleSharingSearchChange_${channel}`,
-		currentSearch: { search, searchType, format, sort },
+		currentSearch: { search, searchType, format, linkStatus, sort },
 	});
 
 	return (
 		<SearchBar
 			onSubmit={handleSubmit}
-			className="grid-cols-[7rem_1fr_auto] items-center gap-1 sm:grid-cols-[7rem_1fr_auto_auto] md:grid-cols-[7rem_1fr_7rem_9.5rem_auto_auto]"
+			className="grid-cols-[7rem_1fr_auto] items-center gap-1 sm:grid-cols-[7rem_1fr_1fr_auto_auto] lg:grid-cols-[6.5rem_1fr_6.5rem_7rem_9rem_auto_auto]"
 		>
 			<FilterSelect<ShareSearchType>
 				name="searchType"
@@ -313,7 +328,7 @@ function SharingForm({
 				inputRef={inputRef}
 				placeholder={`Search ${getShareChannelTag(channel)}...`}
 				defaultValue={search}
-				className="col-span-2 sm:col-span-3 md:col-span-1"
+				className="col-span-2 sm:col-span-4 lg:col-span-1"
 				onChange={(value) => queueSearchPreload.maybeExecute(value)}
 			/>
 
@@ -326,10 +341,19 @@ function SharingForm({
 				onValueChange={(value) => navigateWithSearch({ format: value })}
 			/>
 
+			<FilterSelect<ShareLinkStatusFilter>
+				name="linkStatus"
+				items={SHARE_LINK_STATUS_ITEMS}
+				value={linkStatus}
+				ariaLabel="Link status"
+				placeholder="Links"
+				triggerClassName="col-span-2 sm:col-span-1"
+				onValueChange={(value) => navigateWithSearch({ linkStatus: value })}
+			/>
+
 			<SortSelect
 				value={effectiveSort}
 				showRelevance={isFts}
-				triggerClassName="col-span-2 sm:col-span-1"
 				onValueChange={(value) => navigateWithSearch({ sort: value })}
 			/>
 
@@ -337,7 +361,6 @@ function SharingForm({
 				variant="outline"
 				title="Show covers"
 				pressed={showCovers}
-				className="col-span-2 sm:col-span-1"
 				onPressedChange={onShowCoversChange}
 			>
 				<span className="iconify lucide--images" aria-hidden="true" />
@@ -367,6 +390,7 @@ function SharingResults({
 	search,
 	searchType,
 	format,
+	linkStatus,
 	sort,
 	showCovers,
 	onEdit,
@@ -378,6 +402,7 @@ function SharingResults({
 	search?: string;
 	searchType: ShareSearchType;
 	format: ShareFormatFilter;
+	linkStatus: ShareLinkStatusFilter;
 	sort?: SortOption;
 	showCovers: boolean;
 	onEdit: (item: FetchSharingShape["releases"][number]) => void;
@@ -385,33 +410,35 @@ function SharingResults({
 	onOpenLightbox: (images: string[], title: string) => void;
 }) {
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
-		sharingInfiniteQueryOptions({ channel, search, searchType, format, sort }),
+		sharingInfiniteQueryOptions({ channel, search, searchType, format, linkStatus, sort }),
 	);
 
 	const releases = data.pages.flatMap((p) => p.releases);
 
 	return (
-		<InfiniteResultsSection
-			isEmpty={releases.length === 0}
-			emptyMessage="No releases found"
-			hasNextPage={hasNextPage}
-			isFetchingNextPage={isFetchingNextPage}
-			onFetchNextPage={() => fetchNextPage()}
-		>
-			{releases.map((item, index) => (
-				<SharedReleaseCard
-					key={item.id}
-					item={item}
-					index={index}
-					deferred={index >= 6}
-					showCovers={showCovers}
-					isAdmin={isAdmin}
-					onEdit={onEdit}
-					onDelete={onDelete}
-					onOpenLightbox={onOpenLightbox}
-				/>
-			))}
-		</InfiniteResultsSection>
+		<TooltipProvider delay={250}>
+			<InfiniteResultsSection
+				isEmpty={releases.length === 0}
+				emptyMessage="No releases found"
+				hasNextPage={hasNextPage}
+				isFetchingNextPage={isFetchingNextPage}
+				onFetchNextPage={() => fetchNextPage()}
+			>
+				{releases.map((item, index) => (
+					<SharedReleaseCard
+						key={item.id}
+						item={item}
+						index={index}
+						deferred={index >= 6}
+						showCovers={showCovers}
+						isAdmin={isAdmin}
+						onEdit={onEdit}
+						onDelete={onDelete}
+						onOpenLightbox={onOpenLightbox}
+					/>
+				))}
+			</InfiniteResultsSection>
+		</TooltipProvider>
 	);
 }
 
@@ -437,6 +464,8 @@ function SharedReleaseCard({
 	const created = formatDateDisplay(item.createdAt);
 	const displayTitle = formatDisplayTitle(item);
 	const hasCover = showCovers && item.images.length > 0;
+	const liveUrls = item.downloadLinks.filter((l) => l.status !== "dead").map((l) => l.url);
+	const copyUrls = liveUrls.length > 0 ? liveUrls : item.downloadLinks.map((l) => l.url);
 
 	const cardContent = (
 		<>
@@ -454,10 +483,15 @@ function SharedReleaseCard({
 						</Badge>
 					)}
 					<ReleaseFormatBadge format={item.format} formatKind={item.formatKind} />
+					{item.linkStatus === "dead" && (
+						<Badge variant="destructive" className="cursor-default">
+							Dead links
+						</Badge>
+					)}
 				</div>
 
 				<div className="flex shrink-0 items-center gap-1">
-					<CopyLinksButton urls={item.downloadLinks.map((l) => l.url)} />
+					<CopyLinksButton urls={copyUrls} />
 					{isAdmin && (
 						<AdminCardActions
 							onEdit={() => onEdit(item)}

@@ -8,6 +8,9 @@ import { shareChannelEnum, sharedRelease, shareFormatKindEnum } from "db/schema"
 
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
+import { deriveReleaseLinkStatus } from "@/utils/links";
+
+import type { ShareLinkStatus } from "@/types/sharing";
 
 import {
 	buildWeightedSearchVector,
@@ -53,6 +56,7 @@ const sharingRouteSearchFields = {
 	search: trimmedSearchSchema,
 	searchType: z._default(z.optional(z.enum(["all", "artist", "title", "event"])), "all"),
 	format: z._default(z.optional(z.enum(["all", ...shareFormatKindEnum.enumValues])), "all"),
+	linkStatus: z._default(z.optional(z.enum(["all", "available", "alive", "dead"])), "all"),
 	sort: sortOptionSchema,
 };
 
@@ -69,7 +73,17 @@ export const fetchSharing = createServerFn({ method: "GET" })
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(
 		async ({
-			data: { channel, search, cursor, cursorValue, cursorRank, searchType, format, sort },
+			data: {
+				channel,
+				search,
+				cursor,
+				cursorValue,
+				cursorRank,
+				searchType,
+				format,
+				linkStatus,
+				sort,
+			},
 		}) => {
 			const { sv, svs } = normalizeSearch(search);
 			const isFts = searchType === "all" && sv !== undefined;
@@ -95,6 +109,13 @@ export const fetchSharing = createServerFn({ method: "GET" })
 			const where = {
 				channel,
 				...(format !== "all" ? { formatKind: format } : {}),
+				...(linkStatus === "available"
+					? { linkStatus: { ne: "dead" as ShareLinkStatus } }
+					: {}),
+				...(linkStatus === "alive"
+					? { linkStatus: { in: ["alive", "partial"] as ShareLinkStatus[] } }
+					: {}),
+				...(linkStatus === "dead" ? { linkStatus: "dead" as ShareLinkStatus } : {}),
 				...(svs !== undefined && searchType === "artist" ? { artist: { ilike: svs } } : {}),
 				...(svs !== undefined && searchType === "title" ? { title: { ilike: svs } } : {}),
 				...(svs !== undefined && searchType === "event" ? { event: { ilike: svs } } : {}),
@@ -118,6 +139,7 @@ export const fetchSharing = createServerFn({ method: "GET" })
 					formatKind: true,
 					genre: true,
 					downloadLinks: true,
+					linkStatus: true,
 					infoLinks: true,
 					images: true,
 					notes: true,
@@ -144,6 +166,7 @@ export const sharingInfiniteQueryOptions = ({
 	search,
 	searchType,
 	format,
+	linkStatus,
 	sort,
 }: {
 	channel: z.input<typeof fetchSharingInput>["channel"];
@@ -152,7 +175,7 @@ export const sharingInfiniteQueryOptions = ({
 	const effectiveSort = resolveEffectiveSort(sort, isFts);
 
 	return infiniteQueryOptions({
-		queryKey: ["sharedReleases", channel, search, searchType, format, sort],
+		queryKey: ["sharedReleases", channel, search, searchType, format, linkStatus, sort],
 		initialPageParam: undefined as SortPageParam,
 		queryFn: ({ pageParam }) =>
 			fetchSharing({
@@ -161,6 +184,7 @@ export const sharingInfiniteQueryOptions = ({
 					search,
 					searchType,
 					format,
+					linkStatus,
 					sort,
 					...pageParam,
 				},
@@ -327,6 +351,7 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 			.select({
 				id: sharedRelease.id,
 				messageId: sharedRelease.messageId,
+				downloadLinks: sharedRelease.downloadLinks,
 				images: sharedRelease.images,
 				title: sharedRelease.title,
 				artist: sharedRelease.artist,
@@ -346,6 +371,19 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 		}
 
 		const prepared = prepareSharingPayload(data, existing.messageId);
+		const existingLinksByUrl = new Map(existing.downloadLinks.map((link) => [link.url, link]));
+		const mergedDownloadLinks = prepared.downloadLinks.map((link) => {
+			const prev = existingLinksByUrl.get(link.url);
+			if (!prev?.status) return link;
+			return {
+				...link,
+				status: prev.status,
+				...(prev.checkedAt ? { checkedAt: prev.checkedAt } : {}),
+				...(prev.reason ? { reason: prev.reason } : {}),
+			};
+		});
+		const nextLinkStatus = deriveReleaseLinkStatus(mergedDownloadLinks);
+
 		const searchChanged =
 			existing.title !== data.title ||
 			(existing.artist ?? null) !== prepared.artist ||
@@ -378,7 +416,8 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 					format: prepared.format,
 					formatKind: data.formatKind,
 					genre: prepared.genre,
-					downloadLinks: prepared.downloadLinks,
+					downloadLinks: mergedDownloadLinks,
+					linkStatus: nextLinkStatus,
 					infoLinks: prepared.infoLinks,
 					images: prepared.images,
 					notes: prepared.notes,

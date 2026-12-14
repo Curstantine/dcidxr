@@ -1,6 +1,8 @@
 package sharing
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,5 +97,88 @@ func TestDiffSharedEntriesModifiedAt(t *testing.T) {
 	}
 	if len(changedFull) != 4 {
 		t.Errorf("forceFull changed = %d, want 4", len(changedFull))
+	}
+}
+
+func TestDiffSharedEntriesPreservesLinkStatus(t *testing.T) {
+	createdAt := time.Date(2025, 3, 1, 12, 0, 0, 0, time.UTC)
+	dbOld := time.Date(2025, 3, 1, 12, 0, 0, 0, time.UTC)
+	checkedAt := "2026-06-01T12:00:00Z"
+	reason := "HTTP 404"
+	label := "MEGA"
+	mirrorLabel := "Mirror"
+
+	existing := map[string]existingSharedRow{
+		"rel-1": {
+			id:        10,
+			messageID: "rel-1",
+			createdAt: createdAt,
+			title:     "Old Title",
+			formatKind: model.FormatLossless,
+			downloadLinks: []model.SharedDownloadLinkEntry{
+				{
+					Label:     &label,
+					URL:       "https://mega.nz/file/dead#key",
+					Host:      "mega.nz",
+					Status:    model.LinkStatusDead,
+					CheckedAt: &checkedAt,
+					Reason:    &reason,
+				},
+			},
+			infoLinks:  []model.SharedInfoLinkEntry{},
+			images:     []string{},
+			modifiedAt: &dbOld,
+		},
+	}
+
+	modNew := "2025-04-01T12:00:00Z"
+	entries := []model.SharedReleaseEntry{
+		{
+			MessageID:  "rel-1",
+			CreatedAt:  createdAt.Format(time.RFC3339Nano),
+			ModifiedAt: &modNew,
+			Title:      "Updated Title",
+			FormatKind: model.FormatLossless,
+			DownloadLinks: []model.SharedDownloadLinkEntry{
+				{Label: &label, URL: "https://mega.nz/file/dead#key", Host: "mega.nz"},
+				{Label: &mirrorLabel, URL: "https://pixeldrain.com/u/new", Host: "pixeldrain.com"},
+			},
+			InfoLinks: []model.SharedInfoLinkEntry{},
+		},
+	}
+
+	changed, _, _, err := diffSharedEntries(entries, existing, false, nil, false)
+	if err != nil {
+		t.Fatalf("diffSharedEntries error: %v", err)
+	}
+	if len(changed) != 1 {
+		t.Fatalf("changed len = %d, want 1", len(changed))
+	}
+	if changed[0].linkStatus != model.ReleaseLinksUnknown {
+		t.Errorf("linkStatus = %s, want unknown (dead + unchecked)", changed[0].linkStatus)
+	}
+	var merged []model.SharedDownloadLinkEntry
+	if err := json.Unmarshal(changed[0].dlJSON, &merged); err != nil {
+		t.Fatal(err)
+	}
+	if len(merged) != 2 || merged[0].Status != model.LinkStatusDead || merged[1].Status != "" {
+		t.Errorf("merged links = %+v, expected preserved dead status on link 0 and empty on link 1", merged)
+	}
+}
+
+func TestBuildBulkUpsertSharedReleaseSQLParams(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sql  string
+	}{
+		{"withImages", upsertSharedWithImagesSQL},
+		{"withoutImages", upsertSharedWithoutImagesSQL},
+	} {
+		if !strings.Contains(tc.sql, "$24::text[]") {
+			t.Errorf("%s SQL missing $24::text[]", tc.name)
+		}
+		if strings.Contains(tc.sql, "$25") {
+			t.Errorf("%s SQL unexpectedly references $25", tc.name)
+		}
 	}
 }

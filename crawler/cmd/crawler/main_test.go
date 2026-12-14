@@ -3,6 +3,7 @@ package main
 import (
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestParseCLIArgs(t *testing.T) {
@@ -37,6 +38,16 @@ func TestParseCLIArgs(t *testing.T) {
 
 	if _, err := parseCLIArgs([]string{"collections", "push", "--unknown-flag"}); err == nil {
 		t.Error("expected unknown flag after positional error")
+	}
+
+	opts, err = parseCLIArgs([]string{"check-links", "--recheck-dead", "--skip-link-check", "--alive-ttl", "24h", "--unknown-ttl", "6h", "--limit", "50"})
+	if err != nil || !opts.recheckDead || !opts.skipLinkCheck || opts.aliveTTL != 24*time.Hour || opts.unknownTTL != 6*time.Hour || opts.limit != 50 || !slices.Equal(opts.positional, []string{"check-links"}) {
+		t.Fatalf("parseCLIArgs(check-links flags) = (%+v, %v)", opts, err)
+	}
+
+	opts, err = parseCLIArgs([]string{"ost", "check-links", "--force-full"})
+	if err != nil || !opts.forceFull || !slices.Equal(opts.positional, []string{"ost", "check-links"}) {
+		t.Fatalf("parseCLIArgs(ost check-links) = (%+v, %v)", opts, err)
 	}
 }
 

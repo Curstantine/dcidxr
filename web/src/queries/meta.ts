@@ -17,10 +17,10 @@ export const COLLECTIONS_META_KEYS = ["last_crawled", "last_indexed"] as const;
 export const MISSING_META_KEYS = ["last_missing_indexed"] as const;
 export const CHANGELOG_META_KEYS = ["last_change_log_indexed"] as const;
 
-export const META_KEY_BY_CHANNEL: Record<ShareChannel, readonly [ServerMetaKey]> = {
-	misc: ["last_misc_indexed"],
-	ost: ["last_ost_indexed"],
-	upload: ["last_upload_indexed"],
+export const META_KEY_BY_CHANNEL: Record<ShareChannel, readonly ServerMetaKey[]> = {
+	misc: ["last_misc_indexed", "last_misc_links_checked"],
+	ost: ["last_ost_indexed", "last_ost_links_checked"],
+	upload: ["last_upload_indexed", "last_upload_links_checked"],
 };
 
 const fetchServerMetaInput = z.object({

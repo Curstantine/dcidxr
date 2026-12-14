@@ -61,6 +61,24 @@ const (
 	FormatOther    ShareFormatKind = "other"
 )
 
+type LinkCheckStatus string
+
+const (
+	LinkStatusAlive   LinkCheckStatus = "alive"
+	LinkStatusDead    LinkCheckStatus = "dead"
+	LinkStatusUnknown LinkCheckStatus = "unknown"
+)
+
+type ShareLinkStatus string
+
+const (
+	ReleaseLinksUnchecked ShareLinkStatus = "unchecked"
+	ReleaseLinksAlive     ShareLinkStatus = "alive"
+	ReleaseLinksPartial   ShareLinkStatus = "partial"
+	ReleaseLinksDead      ShareLinkStatus = "dead"
+	ReleaseLinksUnknown   ShareLinkStatus = "unknown"
+)
+
 type ChangeLogAction string
 
 const (
@@ -78,10 +96,13 @@ const (
 	MetaLastCrawled          ServerMetaKey = "last_crawled"
 	MetaLastIndexed          ServerMetaKey = "last_indexed"
 	MetaLastMissingIndexed   ServerMetaKey = "last_missing_indexed"
-	MetaLastMiscIndexed      ServerMetaKey = "last_misc_indexed"
-	MetaLastOSTIndexed       ServerMetaKey = "last_ost_indexed"
-	MetaLastUploadIndexed    ServerMetaKey = "last_upload_indexed"
-	MetaLastChangeLogIndexed ServerMetaKey = "last_change_log_indexed"
+	MetaLastMiscIndexed        ServerMetaKey = "last_misc_indexed"
+	MetaLastOSTIndexed         ServerMetaKey = "last_ost_indexed"
+	MetaLastUploadIndexed      ServerMetaKey = "last_upload_indexed"
+	MetaLastMiscLinksChecked   ServerMetaKey = "last_misc_links_checked"
+	MetaLastOSTLinksChecked    ServerMetaKey = "last_ost_links_checked"
+	MetaLastUploadLinksChecked ServerMetaKey = "last_upload_links_checked"
+	MetaLastChangeLogIndexed   ServerMetaKey = "last_change_log_indexed"
 	MetaStatusAnnouncement   ServerMetaKey = "status_announcement"
 )
 
@@ -205,9 +226,42 @@ type MissingTransformOutputPayload struct {
 // Sharing pipeline types
 
 type SharedDownloadLinkEntry struct {
-	Label *string `json:"label"`
-	URL   string  `json:"url"`
-	Host  string  `json:"host"`
+	Label     *string         `json:"label"`
+	URL       string          `json:"url"`
+	Host      string          `json:"host"`
+	Status    LinkCheckStatus `json:"status,omitempty"`
+	CheckedAt *string         `json:"checkedAt,omitempty"`
+	Reason    *string         `json:"reason,omitempty"`
+}
+
+// DeriveReleaseLinkStatus computes the aggregate link_status for a release's download links.
+func DeriveReleaseLinkStatus(links []SharedDownloadLinkEntry) ShareLinkStatus {
+	if len(links) == 0 {
+		return ReleaseLinksUnchecked
+	}
+	var aliveCount, deadCount, unknownCount int
+	for _, link := range links {
+		switch link.Status {
+		case LinkStatusAlive:
+			aliveCount++
+		case LinkStatusDead:
+			deadCount++
+		case LinkStatusUnknown:
+			unknownCount++
+		}
+	}
+	switch {
+	case aliveCount > 0 && deadCount == 0:
+		return ReleaseLinksAlive
+	case aliveCount > 0 && deadCount > 0:
+		return ReleaseLinksPartial
+	case deadCount == len(links):
+		return ReleaseLinksDead
+	case deadCount > 0 || unknownCount > 0:
+		return ReleaseLinksUnknown
+	default:
+		return ReleaseLinksUnchecked
+	}
 }
 
 type SharedInfoLinkEntry struct {

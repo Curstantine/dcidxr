@@ -6,6 +6,7 @@ import type {
 	ShareChannel,
 	ShareFormatFilter,
 	ShareFormatKind,
+	ShareLinkStatusFilter,
 	ShareSearchType,
 } from "@/types/sharing";
 import type { EffectiveSortOption, SortOption } from "@/types/sort";
@@ -96,6 +97,13 @@ export function getShareFormatLabel(format: ShareFormatKind): string {
 	return SHARE_FORMAT_LABELS[format] ?? "";
 }
 
+export const SHARE_LINK_STATUS_ITEMS: readonly SelectOption<ShareLinkStatusFilter>[] = [
+	{ value: "all", label: "All links" },
+	{ value: "available", label: "Hide dead" },
+	{ value: "alive", label: "Verified alive" },
+	{ value: "dead", label: "Dead only" },
+];
+
 const CHANGE_LOG_ACTION_LABELS: Record<ChangeLogAction, string> = {
 	added: "Added",
 	retagged: "Re-tagged",
@@ -160,6 +168,9 @@ const SERVER_META_LABELS: Record<ServerMetaKey, string> = {
 	last_misc_indexed: "Last Indexed",
 	last_ost_indexed: "Last Indexed",
 	last_upload_indexed: "Last Indexed",
+	last_misc_links_checked: "Links Checked",
+	last_ost_links_checked: "Links Checked",
+	last_upload_links_checked: "Links Checked",
 	last_change_log_indexed: "Last Indexed",
 	status_announcement: "Status Announcement",
 };

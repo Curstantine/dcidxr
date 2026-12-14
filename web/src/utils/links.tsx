@@ -1,8 +1,31 @@
+import type { SharedDownloadLink } from "db/schema";
+
+import type { ShareLinkStatus } from "@/types/sharing";
 import type { ReactNode } from "react";
 
 const URL_TOKEN_REGEX = /<?(https?:\/\/[^\s<>]+)>?/g;
 
 export const MANUAL_MESSAGE_ID_PREFIX = "manual-";
+
+export function deriveReleaseLinkStatus(links: readonly SharedDownloadLink[]): ShareLinkStatus {
+	if (links.length === 0) return "unchecked";
+
+	let aliveCount = 0;
+	let deadCount = 0;
+	let unknownCount = 0;
+
+	for (const link of links) {
+		if (link.status === "alive") aliveCount += 1;
+		else if (link.status === "dead") deadCount += 1;
+		else if (link.status === "unknown") unknownCount += 1;
+	}
+
+	if (aliveCount > 0 && deadCount === 0) return "alive";
+	if (aliveCount > 0 && deadCount > 0) return "partial";
+	if (deadCount === links.length) return "dead";
+	if (deadCount > 0 || unknownCount > 0) return "unknown";
+	return "unchecked";
+}
 
 export function isHttpUrl(value: string): boolean {
 	try {
