@@ -39,8 +39,21 @@ var linksCheckedMetaKeyByChannel = map[model.ShareChannel]model.ServerMetaKey{
 type sharedLinkRow struct {
 	id         int32
 	channel    model.ShareChannel
+	createdAt  time.Time
+	modifiedAt *time.Time
 	links      []model.SharedDownloadLinkEntry
 	linkStatus model.ShareLinkStatus
+}
+
+func (r sharedLinkRow) latestActivity() time.Time {
+	latest := r.createdAt.UTC()
+	if r.modifiedAt != nil && !r.modifiedAt.IsZero() {
+		mod := r.modifiedAt.UTC()
+		if latest.IsZero() || mod.After(latest) {
+			latest = mod
+		}
+	}
+	return latest
 }
 
 type rowLinkRef struct {
@@ -60,12 +73,13 @@ type dirtyRowUpdate struct {
 }
 
 type linkCheckPlanner struct {
-	mu      sync.Mutex
-	rows    []sharedLinkRow
-	byURL   map[string][]rowLinkRef
-	dirty   map[int]struct{}
-	tasks   []urlCheckTask
-	skipped int
+	mu           sync.Mutex
+	rows         []sharedLinkRow
+	byURL        map[string][]rowLinkRef
+	dirty        map[int]struct{}
+	tasks        []urlCheckTask
+	skipped      int
+	expiredByAge int
 }
 
 func newerLinkEntry(a, b model.SharedDownloadLinkEntry) model.SharedDownloadLinkEntry {
@@ -108,8 +122,10 @@ func buildLinkCheckPlanner(rows []sharedLinkRow, now time.Time, opts linkcheck.O
 
 	var orderedURLs []string
 	bestByURL := make(map[string]model.SharedDownloadLinkEntry)
+	latestActivityByURL := make(map[string]time.Time)
 
 	for rIdx := range rows {
+		rowActivity := rows[rIdx].latestActivity()
 		for lIdx := range rows[rIdx].links {
 			link := rows[rIdx].links[lIdx]
 			if link.URL == "" {
@@ -120,6 +136,11 @@ func buildLinkCheckPlanner(rows []sharedLinkRow, now time.Time, opts linkcheck.O
 				bestByURL[link.URL] = link
 			} else {
 				bestByURL[link.URL] = newerLinkEntry(bestByURL[link.URL], link)
+			}
+			if !rowActivity.IsZero() {
+				if prev, ok := latestActivityByURL[link.URL]; !ok || rowActivity.After(prev) {
+					latestActivityByURL[link.URL] = rowActivity
+				}
 			}
 			p.byURL[link.URL] = append(p.byURL[link.URL], rowLinkRef{rowIdx: rIdx, linkIdx: lIdx})
 		}
@@ -147,7 +168,27 @@ func buildLinkCheckPlanner(rows []sharedLinkRow, now time.Time, opts linkcheck.O
 		}
 	}
 
+	candidateURLs := make([]string, 0, len(orderedURLs))
 	for _, rawURL := range orderedURLs {
+		best := bestByURL[rawURL]
+		host := best.Host
+		if host == "" {
+			host = discord.Hostname(rawURL)
+		}
+		if expiredRes, expired := linkcheck.ExpiredByAgeResult(host, latestActivityByURL[rawURL], now); expired {
+			_, hasCheckedAt := linkcheck.ParseCheckedAt(best.CheckedAt)
+			if best.Status != model.LinkStatusDead || !hasCheckedAt || opts.Force || opts.RecheckDead {
+				p.applyResult(rawURL, expiredRes)
+				p.expiredByAge++
+			} else {
+				p.skipped++
+			}
+			continue
+		}
+		candidateURLs = append(candidateURLs, rawURL)
+	}
+
+	for _, rawURL := range candidateURLs {
 		best := bestByURL[rawURL]
 		if !linkcheck.ShouldCheck(best, now, opts) {
 			p.skipped++
@@ -236,7 +277,7 @@ func loadRowsForLinkCheck(ctx context.Context, pool *pgxpool.Pool, channels []mo
 	}
 
 	rows, err := pool.Query(ctx, `
-		SELECT id, channel::text, download_links, link_status::text
+		SELECT id, channel::text, created_at, modified_at, download_links, link_status::text
 		FROM shared_release
 		WHERE channel = ANY($1::share_channel[])
 		ORDER BY created_at DESC, id DESC
@@ -248,7 +289,7 @@ func loadRowsForLinkCheck(ctx context.Context, pool *pgxpool.Pool, channels []mo
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (sharedLinkRow, error) {
 		var r sharedLinkRow
 		var ch, ls string
-		err := row.Scan(&r.id, &ch, &r.links, &ls)
+		err := row.Scan(&r.id, &ch, &r.createdAt, &r.modifiedAt, &r.links, &ls)
 		r.channel = model.ShareChannel(ch)
 		r.linkStatus = model.ShareLinkStatus(ls)
 		if r.links == nil {
@@ -328,6 +369,7 @@ func CheckLinks(
 			"releases", len(rows),
 			"uniqueURLs", len(planner.byURL),
 			"toCheck", totalTasks,
+			"expiredByAge", planner.expiredByAge,
 			"skippedByTTL", planner.skipped,
 			"recheckDead", opts.RecheckDead,
 			"force", opts.Force,
@@ -458,6 +500,7 @@ func CheckLinks(
 				"alive", aliveCount.Load(),
 				"dead", deadCount.Load(),
 				"unknown", unknownCount.Load(),
+				"expiredByAge", planner.expiredByAge,
 				"breakerSkipped", breakerSkipped.Load(),
 				"rowsUpdated", flushedRows.Load(),
 			)
@@ -465,7 +508,10 @@ func CheckLinks(
 			if err := doFlush(ctx); err != nil {
 				return err
 			}
-			slog.Info("no sharing links due for check", "rowsUpdated", flushedRows.Load())
+			slog.Info("no sharing links due for check",
+				"expiredByAge", planner.expiredByAge,
+				"rowsUpdated", flushedRows.Load(),
+			)
 		}
 
 		for _, ch := range channels {

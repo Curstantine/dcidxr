@@ -58,9 +58,9 @@ func HostFamily(host string) string {
 		return "gdrive"
 	case h == "1drv.ms" || strings.HasSuffix(h, ".sharepoint.com") || h == "sharepoint.com":
 		return "sharepoint"
-	case h == "we.tl" || h == "wetransfer.com" || h == "go.wetransfer.com":
+	case h == "we.tl" || h == "wetransfer.com" || strings.HasSuffix(h, ".wetransfer.com"):
 		return "wetransfer"
-	case h == "gofile.io":
+	case h == "gofile.io" || strings.HasSuffix(h, ".gofile.io"):
 		return "gofile"
 	case h == "vk.com" || h == "vk.ru":
 		return "vk"

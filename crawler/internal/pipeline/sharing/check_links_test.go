@@ -105,3 +105,169 @@ func TestBuildLinkCheckPlannerLimit(t *testing.T) {
 		t.Fatalf("tasks len = %d, want 2", len(p.tasks))
 	}
 }
+
+func TestBuildLinkCheckPlannerEphemeralAgeExpiry(t *testing.T) {
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	older16d := now.Add(-16 * 24 * time.Hour)
+	older20d := now.Add(-20 * 24 * time.Hour)
+	recent5d := now.Add(-5 * 24 * time.Hour)
+	freshChecked := now.Add(-2 * time.Hour).Format(time.RFC3339)
+
+	rows := []sharedLinkRow{
+		{
+			id:         1,
+			channel:    model.ShareMisc,
+			createdAt:  older20d,
+			linkStatus: model.ReleaseLinksAlive,
+			links: []model.SharedDownloadLinkEntry{
+				{URL: "https://gofile.io/d/old-unchecked", Host: "gofile.io"},
+				{URL: "https://we.tl/t-old-alive", Host: "we.tl", Status: model.LinkStatusAlive, CheckedAt: &freshChecked},
+				{URL: "https://wetransfer.com/downloads/old-unknown", Host: "wetransfer.com", Status: model.LinkStatusUnknown, CheckedAt: &freshChecked},
+				{URL: "https://pixeldrain.com/u/old-pd", Host: "pixeldrain.com"},
+			},
+		},
+		{
+			id:         2,
+			channel:    model.ShareUpload,
+			createdAt:  older20d,
+			modifiedAt: &recent5d,
+			linkStatus: model.ReleaseLinksUnchecked,
+			links: []model.SharedDownloadLinkEntry{
+				// Modified 5d ago (<15d) -> should NOT expire, should be queued.
+				{URL: "https://gofile.io/d/edited-recently", Host: "gofile.io"},
+			},
+		},
+		{
+			id:         3,
+			channel:    model.ShareOST,
+			createdAt:  recent5d,
+			modifiedAt: &older16d,
+			linkStatus: model.ReleaseLinksUnchecked,
+			links: []model.SharedDownloadLinkEntry{
+				// Created 5d ago (newer than modifiedAt) -> should NOT expire, should be queued.
+				{URL: "https://we.tl/t-created-recently", Host: "we.tl"},
+			},
+		},
+		{
+			id:         4,
+			channel:    model.ShareMisc,
+			createdAt:  older20d,
+			linkStatus: model.ReleaseLinksDead,
+			links: []model.SharedDownloadLinkEntry{
+				// Already dead with valid CheckedAt -> should be skipped without dirtying row 4.
+				{URL: "https://gofile.io/d/already-dead", Host: "gofile.io", Status: model.LinkStatusDead, CheckedAt: &freshChecked},
+			},
+		},
+		{
+			id:         5,
+			channel:    model.ShareMisc,
+			createdAt:  older20d,
+			linkStatus: model.ReleaseLinksUnchecked,
+			links: []model.SharedDownloadLinkEntry{
+				// Duplicate URL also present in row 6 (created 5d ago) -> newer row's timestamp wins.
+				{URL: "https://gofile.io/d/shared-repost", Host: "gofile.io"},
+			},
+		},
+		{
+			id:         6,
+			channel:    model.ShareUpload,
+			createdAt:  recent5d,
+			linkStatus: model.ReleaseLinksUnchecked,
+			links: []model.SharedDownloadLinkEntry{
+				{URL: "https://gofile.io/d/shared-repost", Host: "gofile.io"},
+			},
+		},
+	}
+
+	p := buildLinkCheckPlanner(rows, now, linkcheck.DefaultOptions())
+
+	if p.expiredByAge != 3 {
+		t.Errorf("expiredByAge = %d, want 3", p.expiredByAge)
+	}
+	if p.skipped != 1 {
+		t.Errorf("skipped = %d, want 1", p.skipped)
+	}
+	for i := range 3 {
+		if p.rows[0].links[i].Status != model.LinkStatusDead {
+			t.Errorf("row 1 link %d status = %s, want dead", i, p.rows[0].links[i].Status)
+		}
+	}
+	if p.rows[0].linkStatus != model.ReleaseLinksUnknown {
+		t.Errorf("row 1 linkStatus = %s, want unknown (3 dead + 1 unchecked)", p.rows[0].linkStatus)
+	}
+
+	wantTasks := map[string]bool{
+		"https://pixeldrain.com/u/old-pd":       false,
+		"https://gofile.io/d/edited-recently":   false,
+		"https://we.tl/t-created-recently":      false,
+		"https://gofile.io/d/shared-repost":     false,
+	}
+	if len(p.tasks) != len(wantTasks) {
+		t.Fatalf("tasks = %+v, want %d tasks", p.tasks, len(wantTasks))
+	}
+	for _, task := range p.tasks {
+		if _, ok := wantTasks[task.url]; !ok {
+			t.Errorf("unexpected task %q", task.url)
+		}
+		wantTasks[task.url] = true
+	}
+	for url, seen := range wantTasks {
+		if !seen {
+			t.Errorf("missing expected task %q", url)
+		}
+	}
+
+	indices, updates, err := p.drainDirtyUpdates()
+	if err != nil {
+		t.Fatalf("drainDirtyUpdates error: %v", err)
+	}
+	if len(indices) != 1 || updates[0].id != 1 {
+		t.Errorf("dirty updates = %+v, want only row id=1", updates)
+	}
+}
+
+func TestBuildLinkCheckPlannerEphemeralAgeExpiryFlagsAndLimit(t *testing.T) {
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	older20d := now.Add(-20 * 24 * time.Hour)
+	freshChecked := now.Add(-2 * time.Hour).Format(time.RFC3339)
+
+	makeRows := func() []sharedLinkRow {
+		return []sharedLinkRow{
+			{
+				id:         1,
+				channel:    model.ShareMisc,
+				createdAt:  older20d,
+				linkStatus: model.ReleaseLinksDead,
+				links: []model.SharedDownloadLinkEntry{
+					{URL: "https://gofile.io/d/already-dead", Host: "gofile.io", Status: model.LinkStatusDead, CheckedAt: &freshChecked},
+					{URL: "https://pixeldrain.com/u/1", Host: "pixeldrain.com"},
+					{URL: "https://pixeldrain.com/u/2", Host: "pixeldrain.com"},
+				},
+			},
+		}
+	}
+
+	// RecheckDead should refresh already-dead >15d GoFile locally without queueing it,
+	// while Limit=1 still only caps network tasks.
+	opts := linkcheck.DefaultOptions()
+	opts.RecheckDead = true
+	opts.Limit = 1
+	p := buildLinkCheckPlanner(makeRows(), now, opts)
+	if p.expiredByAge != 1 {
+		t.Errorf("RecheckDead expiredByAge = %d, want 1", p.expiredByAge)
+	}
+	if len(p.tasks) != 1 || p.tasks[0].url != "https://pixeldrain.com/u/1" {
+		t.Errorf("RecheckDead tasks = %+v, want only pixeldrain /u/1", p.tasks)
+	}
+
+	// Force should also refresh already-dead >15d GoFile locally without queueing it.
+	forceOpts := linkcheck.DefaultOptions()
+	forceOpts.Force = true
+	pForce := buildLinkCheckPlanner(makeRows(), now, forceOpts)
+	if pForce.expiredByAge != 1 {
+		t.Errorf("Force expiredByAge = %d, want 1", pForce.expiredByAge)
+	}
+	if len(pForce.tasks) != 2 {
+		t.Errorf("Force tasks len = %d, want 2 pixeldrain tasks", len(pForce.tasks))
+	}
+}

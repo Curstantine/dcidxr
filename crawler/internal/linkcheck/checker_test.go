@@ -326,3 +326,40 @@ func TestCheckerRateLimitHeaders(t *testing.T) {
 		t.Errorf("X-RateLimit-Reset = %+v, want RateLimited=true RetryAfter=9s", r)
 	}
 }
+
+func TestExpiredByAgeResult(t *testing.T) {
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	olderThan15d := now.Add(-(EphemeralHostMaxAge + time.Second))
+	exact15d := now.Add(-EphemeralHostMaxAge)
+	within15d := now.Add(-14 * 24 * time.Hour)
+
+	for _, host := range []string{"gofile.io", "www.gofile.io", "store1.gofile.io"} {
+		res, ok := ExpiredByAgeResult(host, olderThan15d, now)
+		if !ok || res.Status != model.LinkStatusDead || res.Reason != "GoFile: link older than 15 days" {
+			t.Errorf("ExpiredByAgeResult(%q, >15d) = (%+v, %v), want dead GoFile", host, res, ok)
+		}
+	}
+
+	for _, host := range []string{"we.tl", "wetransfer.com", "go.wetransfer.com"} {
+		res, ok := ExpiredByAgeResult(host, olderThan15d, now)
+		if !ok || res.Status != model.LinkStatusDead || res.Reason != "WeTransfer: link older than 15 days" {
+			t.Errorf("ExpiredByAgeResult(%q, >15d) = (%+v, %v), want dead WeTransfer", host, res, ok)
+		}
+	}
+
+	if res, ok := ExpiredByAgeResult("gofile.io", exact15d, now); ok {
+		t.Errorf("exact 15d boundary should not expire, got (%+v, %v)", res, ok)
+	}
+	if res, ok := ExpiredByAgeResult("wetransfer.com", within15d, now); ok {
+		t.Errorf("<15d should not expire, got (%+v, %v)", res, ok)
+	}
+	if res, ok := ExpiredByAgeResult("gofile.io", time.Time{}, now); ok {
+		t.Errorf("zero timestamp should not expire, got (%+v, %v)", res, ok)
+	}
+
+	for _, host := range []string{"mega.nz", "pixeldrain.com", "mediafire.com"} {
+		if res, ok := ExpiredByAgeResult(host, now.Add(-30*24*time.Hour), now); ok {
+			t.Errorf("non-ephemeral host %q should not expire, got (%+v, %v)", host, res, ok)
+		}
+	}
+}

@@ -7,9 +7,10 @@ import (
 )
 
 const (
-	DefaultAliveTTL    = 7 * 24 * time.Hour
-	DefaultUnknownTTL  = 24 * time.Hour
-	DefaultConcurrency = 32
+	DefaultAliveTTL     = 7 * 24 * time.Hour
+	DefaultUnknownTTL   = 24 * time.Hour
+	DefaultConcurrency  = 32
+	EphemeralHostMaxAge = 15 * 24 * time.Hour
 )
 
 // Result holds the outcome of probing a single download link.
@@ -91,5 +92,32 @@ func ShouldCheck(link model.SharedDownloadLinkEntry, now time.Time, opts Options
 		return now.Sub(checkedAt) >= opts.UnknownTTL
 	default:
 		return true
+	}
+}
+
+// ExpiredByAgeResult returns a synthetic dead Result when host is an ephemeral
+// file host (GoFile or WeTransfer) whose latest message activity is older than
+// EphemeralHostMaxAge (15 days).
+func ExpiredByAgeResult(host string, latestActivity, now time.Time) (Result, bool) {
+	if latestActivity.IsZero() || now.Sub(latestActivity) <= EphemeralHostMaxAge {
+		return Result{}, false
+	}
+
+	checkedAt := now.UTC()
+	switch HostFamily(host) {
+	case "gofile":
+		return Result{
+			Status:    model.LinkStatusDead,
+			Reason:    "GoFile: link older than 15 days",
+			CheckedAt: checkedAt,
+		}, true
+	case "wetransfer":
+		return Result{
+			Status:    model.LinkStatusDead,
+			Reason:    "WeTransfer: link older than 15 days",
+			CheckedAt: checkedAt,
+		}, true
+	default:
+		return Result{}, false
 	}
 }

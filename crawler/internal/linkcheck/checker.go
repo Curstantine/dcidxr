@@ -134,9 +134,9 @@ func (c *Checker) Check(ctx context.Context, rawURL string) Result {
 		res = c.checkMediaFire(ctx, rawURL, parsed)
 	case host == "drive.google.com" || host == "drive.usercontent.google.com" || host == "docs.google.com":
 		res = c.checkGDrive(ctx, rawURL)
-	case host == "we.tl" || host == "wetransfer.com" || host == "go.wetransfer.com":
+	case host == "we.tl" || host == "wetransfer.com" || strings.HasSuffix(host, ".wetransfer.com"):
 		res = c.checkWeTransfer(ctx, rawURL)
-	case host == "gofile.io":
+	case host == "gofile.io" || strings.HasSuffix(host, ".gofile.io"):
 		res = c.checkGoFile(ctx, rawURL, parsed)
 	case host == "1drv.ms" || strings.HasSuffix(host, ".sharepoint.com") || host == "sharepoint.com":
 		res = c.checkSharePoint(ctx, rawURL, parsed)
