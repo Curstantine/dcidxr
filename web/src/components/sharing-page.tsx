@@ -118,6 +118,39 @@ function stripBracketedToken(text: string, token: string): string {
 	return out;
 }
 
+function normalizeForTitleMatch(text: string): string {
+	return text.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function isAsciiWordChar(ch: string | undefined): boolean {
+	return Boolean(ch && ((ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9")));
+}
+
+function containsArtistName(haystack: string, artist: string): boolean {
+	const normalizedArtist = normalizeForTitleMatch(artist);
+	if (!normalizedArtist) return true;
+
+	const normalizedHaystack = normalizeForTitleMatch(haystack);
+	const checkStart = isAsciiWordChar(normalizedArtist[0]);
+	const checkEnd = isAsciiWordChar(normalizedArtist[normalizedArtist.length - 1]);
+
+	let idx = normalizedHaystack.indexOf(normalizedArtist);
+	while (idx !== -1) {
+		const startOk = !checkStart || idx === 0 || !isAsciiWordChar(normalizedHaystack[idx - 1]);
+		const endIdx = idx + normalizedArtist.length;
+		const endOk =
+			!checkEnd ||
+			endIdx === normalizedHaystack.length ||
+			!isAsciiWordChar(normalizedHaystack[endIdx]);
+		if (startOk && endOk) {
+			return true;
+		}
+		idx = normalizedHaystack.indexOf(normalizedArtist, idx + 1);
+	}
+
+	return false;
+}
+
 function formatDisplayTitle(item: FetchSharingShape["releases"][number]): string {
 	let result = item.title;
 
@@ -138,7 +171,18 @@ function formatDisplayTitle(item: FetchSharingShape["releases"][number]): string
 	}
 
 	const cleaned = result.replace(/\s+/g, " ").trim();
-	return cleaned || item.title;
+	const baseTitle = cleaned || item.title.trim() || item.title;
+	const artist = item.artist?.trim();
+
+	if (
+		artist &&
+		!containsArtistName(baseTitle, artist) &&
+		!containsArtistName(item.title, artist)
+	) {
+		return `${artist} - ${baseTitle}`;
+	}
+
+	return baseTitle;
 }
 
 type SharingPageProps = {
