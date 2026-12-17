@@ -1,4 +1,5 @@
 import { noop, type QueryClient, useSuspenseInfiniteQuery } from "@tanstack/react-query";
+import { cn } from "cn";
 import { lazy, Suspense, useCallback, useState } from "react";
 
 import { Badge } from "@/components/badge";
@@ -355,7 +356,10 @@ function SharingForm({
 	return (
 		<SearchBar
 			onSubmit={handleSubmit}
-			className="grid-cols-[7rem_1fr_auto] items-center gap-1 sm:grid-cols-[7rem_1fr_1fr_auto_auto] lg:grid-cols-[6.5rem_1fr_6.5rem_7rem_9rem_auto_auto]"
+			className={cn(
+				"grid items-center gap-1",
+				"grid-cols-[7rem_1fr_1fr_auto] sm:grid-cols-[7rem_1fr_1fr_auto_auto] lg:grid-cols-[6.5rem_1fr_6.5rem_7rem_9rem_auto_auto]",
+			)}
 		>
 			<FilterSelect<ShareSearchType>
 				name="searchType"
@@ -372,7 +376,8 @@ function SharingForm({
 				inputRef={inputRef}
 				placeholder={`Search ${getShareChannelTag(channel)}...`}
 				defaultValue={search}
-				className="col-span-2 sm:col-span-4 lg:col-span-1"
+				// className="col-span-2 sm:col-span-4 lg:col-span-1"
+				className="order-998 col-span-3 md:col-span-1 md:order-[unset]"
 				onChange={(value) => queueSearchPreload.maybeExecute(value)}
 			/>
 
@@ -391,13 +396,14 @@ function SharingForm({
 				value={linkStatus}
 				ariaLabel="Link status"
 				placeholder="Links"
-				triggerClassName="col-span-2 sm:col-span-1"
+				triggerClassName="col-span-2 md:col-span-1"
 				onValueChange={(value) => navigateWithSearch({ linkStatus: value })}
 			/>
 
 			<SortSelect
 				value={effectiveSort}
 				showRelevance={isFts}
+				triggerClassName="col-span-2 md:col-span-1"
 				onValueChange={(value) => navigateWithSearch({ sort: value })}
 			/>
 
@@ -405,6 +411,7 @@ function SharingForm({
 				variant="outline"
 				title="Show covers"
 				pressed={showCovers}
+				className="col-span-2 md:col-span-1"
 				onPressedChange={onShowCoversChange}
 			>
 				<span className="iconify lucide--images" aria-hidden="true" />
@@ -420,6 +427,7 @@ function SharingForm({
 						: `Submit release to ${getShareChannelTag(channel)}`
 				}
 				title={isAdmin ? "Add release" : "Submit release for approval"}
+				className="order-last"
 				onClick={onOpenCreate}
 			>
 				<span className="iconify lucide--plus" aria-hidden="true" />

@@ -146,8 +146,8 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 			className={cn(
 				"items-center gap-1",
 				isAdmin
-					? "grid-cols-[7rem_1fr_auto] md:grid-cols-[7rem_1fr_7rem_9.5rem_auto]"
-					: "grid-cols-[7rem_1fr] md:grid-cols-[7rem_1fr_7rem_9.5rem]",
+					? "grid-cols-[7rem_1fr_1fr_auto] md:grid-cols-[7rem_1fr_7rem_9.5rem_auto]"
+					: "grid-cols-[7rem_1fr_1fr] md:grid-cols-[7rem_1fr_7rem_9.5rem]",
 			)}
 		>
 			<FilterSelect<ChangeLogSearchType>
@@ -165,7 +165,10 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				inputRef={inputRef}
 				placeholder="Search changelog..."
 				defaultValue={search}
-				className={cn("md:col-span-1", isAdmin ? "col-span-2" : "col-span-1")}
+				className={cn(
+					"order-998 md:col-span-1 md:order-[unset]",
+					isAdmin ? "col-span-3" : "col-span-full",
+				)}
 				onChange={(value) => queueSearchPreload.maybeExecute(value)}
 			/>
 
@@ -182,6 +185,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				value={effectiveSort}
 				showRelevance={isFts}
 				onValueChange={(value) => navigateWithSearch({ sort: value })}
+				triggerClassName={isAdmin ? "col-span-2 md:col-span-1" : undefined}
 			/>
 
 			{isAdmin && (
@@ -190,6 +194,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					size="icon"
 					aria-label="Add changelog entry"
 					title="Add changelog entry"
+					className="order-last"
 					onClick={onOpenCreate}
 				>
 					<span className="iconify lucide--plus" aria-hidden="true" />
