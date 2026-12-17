@@ -10,6 +10,9 @@ import { extractUrlHost } from "@/utils/links";
 
 import { ALLOWED_IMAGE_MIME_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES_PER_RELEASE } from "@/types/sharing";
 
+export const SHARE_TITLE_TOOLTIP =
+	"Primary display heading for the release. Usually the release name.\n\nBracketed event, catalog, and format tags matching the fields below are stripped on display, and Artist / Circle is prepended automatically if omitted.";
+
 export type DownloadLinkDraft = {
 	key: string;
 	label: string;

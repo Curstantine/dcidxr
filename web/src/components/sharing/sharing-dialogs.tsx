@@ -16,6 +16,7 @@ import {
 	normalizeDownloadLinkDrafts,
 	normalizeInfoLinkDrafts,
 	RemoveRowButton,
+	SHARE_TITLE_TOOLTIP,
 	toDownloadLinkDrafts,
 	toExistingImageDrafts,
 	toInfoLinkDrafts,
@@ -239,6 +240,7 @@ function SharedReleaseFormInner({
 					{(field) => (
 						<field.TextField
 							label="Title"
+							tooltip={SHARE_TITLE_TOOLTIP}
 							placeholder="Release title"
 							autoFocus
 							required

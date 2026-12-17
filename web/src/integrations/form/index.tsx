@@ -1,6 +1,6 @@
 import { createFormHook, createFormHookContexts, useStore } from "@tanstack/react-form";
 import { cn } from "cn";
-import { useId, type ComponentProps } from "react";
+import { useId, type ComponentProps, type ReactNode } from "react";
 
 import { Button } from "@/components/button";
 import { CircleCombobox } from "@/components/circle-combobox";
@@ -16,6 +16,7 @@ import {
 	SelectValue,
 } from "@/components/select";
 import { Textarea } from "@/components/textarea";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/tooltip";
 
 import type { CircleOption } from "@/queries/circle";
 
@@ -98,6 +99,7 @@ function useFormFieldState<T>() {
 
 type TextFieldProps = {
 	label: string;
+	tooltip?: ReactNode;
 	description?: string;
 	placeholder?: string;
 	type?: ComponentProps<typeof Input>["type"];
@@ -113,6 +115,7 @@ type TextFieldProps = {
 
 function TextField({
 	label,
+	tooltip,
 	description,
 	placeholder,
 	type = "text",
@@ -129,7 +132,29 @@ function TextField({
 
 	return (
 		<Field data-invalid={showError || undefined}>
-			<FieldLabel htmlFor={id}>{label}</FieldLabel>
+			{tooltip ? (
+				<div className="flex items-center gap-1">
+					<FieldLabel htmlFor={id}>{label}</FieldLabel>
+					<TooltipProvider>
+						<Tooltip>
+							<TooltipTrigger
+								type="button"
+								closeOnClick={false}
+								aria-label={`More about ${label}`}
+								className="inline-flex size-4 shrink-0 cursor-help items-center justify-center text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+							>
+								<span
+									aria-hidden="true"
+									className="iconify size-3.5 lucide--circle-help"
+								/>
+							</TooltipTrigger>
+							<TooltipContent>{tooltip}</TooltipContent>
+						</Tooltip>
+					</TooltipProvider>
+				</div>
+			) : (
+				<FieldLabel htmlFor={id}>{label}</FieldLabel>
+			)}
 			<Input
 				id={id}
 				name={field.name}

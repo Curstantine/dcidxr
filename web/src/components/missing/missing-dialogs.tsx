@@ -280,7 +280,13 @@ function MissingFormInner({
 							onChange: ({ value }) => validateNonNegativeInt(value),
 						}}
 					>
-						{(field) => <field.TextField label="Index" inputMode="numeric" />}
+						{(field) => (
+							<field.TextField
+								label="Index"
+								tooltip="0-based position of this entry within a Discord message. Leave as 0 for manual entries, or increment (1, 2, …) when multiple entries share the same Discord message ID."
+								inputMode="numeric"
+							/>
+						)}
 					</form.AppField>
 				</div>
 
