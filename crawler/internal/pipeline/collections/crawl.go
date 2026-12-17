@@ -1,7 +1,6 @@
 package collections
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,9 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"path/filepath"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -35,22 +32,6 @@ const (
 	megaRetryMaxDelay   = 5 * time.Second
 )
 
-var audioExtensions = map[string]struct{}{
-	".aac":  {},
-	".aif":  {},
-	".aiff": {},
-	".alac": {},
-	".ape":  {},
-	".dsf":  {},
-	".flac": {},
-	".m4a":  {},
-	".mp3":  {},
-	".ogg":  {},
-	".opus": {},
-	".wav":  {},
-	".wma":  {},
-}
-
 func isRetryableMegaLoadError(err error) bool {
 	if err == nil || errors.Is(err, mega.ErrHashcash) || errors.Is(err, context.Canceled) {
 		return false
@@ -70,59 +51,6 @@ func isRetryableMegaLoadError(err error) bool {
 		return true
 	}
 	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
-}
-
-func isAudioFileName(name string) bool {
-	_, ok := audioExtensions[strings.ToLower(filepath.Ext(name))]
-	return ok
-}
-
-func collectLeafFilesInto(node *mega.Node, out *[]model.ReleaseFile) {
-	name := cmp.Or(strings.TrimSpace(node.Name), "Unknown")
-	if !node.Directory && isAudioFileName(name) {
-		*out = append(*out, model.ReleaseFile{
-			Name:      name,
-			SizeBytes: max(0, node.Size),
-		})
-		return
-	}
-	for _, child := range node.Children {
-		collectLeafFilesInto(child, out)
-	}
-}
-
-func buildRelease(node *mega.Node, rootLink string, isSingleFileRoot bool) model.Release {
-	name := cmp.Or(strings.TrimSpace(node.Name), "Unknown")
-	var files []model.ReleaseFile
-	if node.Directory {
-		files = make([]model.ReleaseFile, 0)
-		collectLeafFilesInto(node, &files)
-	} else {
-		files = []model.ReleaseFile{{Name: name, SizeBytes: max(0, node.Size)}}
-	}
-
-	var sizeBytes int64
-	for _, f := range files {
-		sizeBytes += f.SizeBytes
-	}
-
-	normRoot := strings.TrimRight(rootLink, "/")
-	link := normRoot
-	if !isSingleFileRoot {
-		kind := "file"
-		if node.Directory {
-			kind = "folder"
-		}
-		link = fmt.Sprintf("%s/%s/%s", normRoot, kind, node.DownloadID[1])
-	}
-
-	return model.Release{
-		Name:      name,
-		Link:      link,
-		Directory: node.Directory,
-		SizeBytes: sizeBytes,
-		Files:     files,
-	}
 }
 
 func fetchReleasesFromLink(ctx context.Context, client *mega.Client, link string) ([]model.Release, error) {
@@ -147,25 +75,7 @@ func fetchReleasesFromLink(ctx context.Context, client *mega.Client, link string
 		return nil, fmt.Errorf("failed to load MEGA folder after %d attempt%s (%s): %w", attempts, plural, link, err)
 	}
 
-	name := cmp.Or(strings.TrimSpace(root.Name), "Root")
-	if !root.Directory {
-		return []model.Release{buildRelease(root, link, true)}, nil
-	}
-	if len(root.Children) == 0 {
-		return []model.Release{{
-			Name:      name,
-			Link:      link,
-			Directory: true,
-			SizeBytes: 0,
-			Files:     []model.ReleaseFile{},
-		}}, nil
-	}
-
-	releases := make([]model.Release, 0, len(root.Children))
-	for _, child := range root.Children {
-		releases = append(releases, buildRelease(child, link, false))
-	}
-	return releases, nil
+	return extractReleasesFromNode(root, link), nil
 }
 
 type linkTask struct {
