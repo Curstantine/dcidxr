@@ -358,7 +358,7 @@ function SharingForm({
 			onSubmit={handleSubmit}
 			className={cn(
 				"grid items-center gap-1",
-				"grid-cols-[7rem_1fr_1fr_auto] sm:grid-cols-[7rem_1fr_1fr_auto_auto] lg:grid-cols-[6.5rem_1fr_6.5rem_7rem_9rem_auto_auto]",
+				"grid-cols-[7rem_1fr_1fr_auto] sm:grid-cols-[repeat(5,1fr)_auto] lg:grid-cols-[6.5rem_1fr_6.5rem_7rem_9rem_auto_auto]",
 			)}
 		>
 			<FilterSelect<ShareSearchType>
@@ -377,7 +377,7 @@ function SharingForm({
 				placeholder={`Search ${getShareChannelTag(channel)}...`}
 				defaultValue={search}
 				// className="col-span-2 sm:col-span-4 lg:col-span-1"
-				className="order-998 col-span-3 md:order-[unset] md:col-span-1"
+				className="order-998 col-span-3 sm:col-span-5 lg:order-[unset] lg:col-span-1"
 				onChange={(value) => queueSearchPreload.maybeExecute(value)}
 			/>
 
@@ -396,14 +396,14 @@ function SharingForm({
 				value={linkStatus}
 				ariaLabel="Link status"
 				placeholder="Links"
-				triggerClassName="col-span-2 md:col-span-1"
+				triggerClassName="col-span-2 sm:col-span-1"
 				onValueChange={(value) => navigateWithSearch({ linkStatus: value })}
 			/>
 
 			<SortSelect
 				value={effectiveSort}
 				showRelevance={isFts}
-				triggerClassName="col-span-2 md:col-span-1"
+				triggerClassName="col-span-2 sm:col-span-1"
 				onValueChange={(value) => navigateWithSearch({ sort: value })}
 			/>
 
@@ -411,7 +411,7 @@ function SharingForm({
 				variant="outline"
 				title="Show covers"
 				pressed={showCovers}
-				className="col-span-2 md:col-span-1"
+				className="col-span-2 lg:col-span-1"
 				onPressedChange={onShowCoversChange}
 			>
 				<span className="iconify lucide--images" aria-hidden="true" />
