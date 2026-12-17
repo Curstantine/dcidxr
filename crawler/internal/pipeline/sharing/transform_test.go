@@ -45,9 +45,6 @@ func TestParseSharingMessages(t *testing.T) {
 	if r.Artist == nil || *r.Artist != "Circle Z" {
 		t.Errorf("Artist = %v, want Circle Z", r.Artist)
 	}
-	if r.Album == nil || *r.Album != "Best Album" {
-		t.Errorf("Album = %v, want Best Album", r.Album)
-	}
 	if r.Catalog == nil || *r.Catalog != "CZ-001" {
 		t.Errorf("Catalog = %v, want CZ-001", r.Catalog)
 	}
@@ -129,9 +126,6 @@ func TestParseSharingMessagesMarkdownHyperlinks(t *testing.T) {
 	}
 	if r0.Artist == nil || *r0.Artist != "Circle A" {
 		t.Errorf("r0.Artist = %v, want Circle A", r0.Artist)
-	}
-	if r0.Album == nil || *r0.Album != "Hyper Album" {
-		t.Errorf("r0.Album = %v, want Hyper Album", r0.Album)
 	}
 	if r0.Catalog == nil || *r0.Catalog != "CA-001" {
 		t.Errorf("r0.Catalog = %v, want CA-001", r0.Catalog)

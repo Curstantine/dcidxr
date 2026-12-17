@@ -388,9 +388,9 @@ func sliceOutLoc(value string, loc []int) string {
 
 func parseHeadlineMetadata(
 	title string,
-	legacyArtist, legacyName, legacyFormat *string,
+	legacyArtist, legacyFormat *string,
 	downloadLinks []model.SharedDownloadLinkEntry,
-) (event, artist, album, catalog, format *string, formatKind model.ShareFormatKind) {
+) (event, artist, catalog, format *string, formatKind model.ShareFormatKind) {
 	working := strings.TrimSpace(title)
 
 	if loc := catalogRe.FindStringSubmatchIndex(working); loc != nil {
@@ -433,9 +433,6 @@ func parseHeadlineMetadata(
 		if s := strings.TrimSpace(dm[2]); s != "" {
 			artist = new(s)
 		}
-		if s := strings.TrimSpace(dm[3]); s != "" {
-			album = new(s)
-		}
 	} else if sm := singleBracketRe.FindStringSubmatch(working); len(sm) > 2 {
 		if s := strings.TrimSpace(sm[1]); s != "" {
 			event = new(s)
@@ -448,19 +445,11 @@ func parseHeadlineMetadata(
 			if s := strings.TrimSpace(dm[1]); s != "" {
 				artist = new(s)
 			}
-			if s := strings.TrimSpace(dm[2]); s != "" {
-				album = new(s)
-			}
-		} else if working != "" {
-			album = new(working)
 		}
 	}
 
 	if artist == nil && legacyArtist != nil {
 		artist = legacyArtist
-	}
-	if album == nil && legacyName != nil {
-		album = legacyName
 	}
 
 	formatKind = classifyFormatKind(format, title, downloadLinks)
@@ -518,7 +507,6 @@ type parsedMessageCandidate struct {
 	needsReplyRef bool
 	refID         string
 	legacyArtist  *string
-	legacyName    *string
 	legacyFormat  *string
 	genre         *string
 	downloadLinks []model.SharedDownloadLinkEntry
@@ -836,7 +824,6 @@ func parseSingleSharingMessage(msg model.DiscordMessage) *parsedMessageCandidate
 		needsReplyRef: needsReplyRef,
 		refID:         refID,
 		legacyArtist:  p.legacyArtist,
-		legacyName:    p.legacyName,
 		legacyFormat:  p.legacyFormat,
 		genre:         p.genre,
 		downloadLinks: p.downloadLinks,
@@ -877,8 +864,8 @@ func ParseSharingMessages(ctx context.Context, messages []model.DiscordMessage) 
 		titleByMsgID[c.messageID] = title
 		modAtByMsgID[c.messageID] = modAt
 
-		event, artist, album, catalog, format, formatKind := parseHeadlineMetadata(
-			title, c.legacyArtist, c.legacyName, c.legacyFormat, c.downloadLinks,
+		event, artist, catalog, format, formatKind := parseHeadlineMetadata(
+			title, c.legacyArtist, c.legacyFormat, c.downloadLinks,
 		)
 
 		releases = append(releases, model.SharedReleaseEntry{
@@ -888,7 +875,6 @@ func ParseSharingMessages(ctx context.Context, messages []model.DiscordMessage) 
 			Title:         title,
 			Event:         event,
 			Artist:        artist,
-			Album:         album,
 			Catalog:       catalog,
 			Format:        format,
 			FormatKind:    formatKind,

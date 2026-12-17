@@ -120,7 +120,6 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 					title: true,
 					event: true,
 					artist: true,
-					album: true,
 					catalog: true,
 					format: true,
 					formatKind: true,
@@ -192,7 +191,6 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 				title: row.title,
 				event: row.event,
 				artist: row.artist,
-				album: row.album,
 				catalog: row.catalog,
 				format: row.format,
 				formatKind: row.formatKind,
@@ -428,7 +426,6 @@ export const createSharedReleaseSubmission = createServerFn({ method: "POST" })
 				title: data.title,
 				event: meta.event,
 				artist: meta.artist,
-				album: meta.album,
 				catalog: meta.catalog,
 				format: meta.format,
 				formatKind: data.formatKind,
@@ -491,7 +488,6 @@ export const updateSharedReleaseSubmission = createServerFn({ method: "POST" })
 				title: data.title,
 				event: meta.event,
 				artist: meta.artist,
-				album: meta.album,
 				catalog: meta.catalog,
 				format: meta.format,
 				formatKind: data.formatKind,
@@ -596,7 +592,7 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
 		const createdAt = parseCreatedAt(data.createdAt);
 		const messageId = resolveManualMessageId();
-		const { artist, album, event, catalog, format, genre, notes, metaText } =
+		const { artist, event, catalog, format, genre, notes, metaText } =
 			normalizeSharedReleaseMetadata(data);
 		const reviewNote = normalizeNullableText(data.reviewNote);
 
@@ -661,7 +657,6 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 						title: data.title,
 						event,
 						artist,
-						album,
 						catalog,
 						format,
 						formatKind: data.formatKind,
@@ -687,7 +682,6 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 						title: data.title,
 						event,
 						artist,
-						album,
 						catalog,
 						format,
 						formatKind: data.formatKind,

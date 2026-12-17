@@ -36,7 +36,7 @@ func buildBulkUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 	return fmt.Sprintf(`
 		INSERT INTO shared_release (
 			channel, message_id, created_at, author_name, title,
-			event, artist, album, catalog, format, format_kind, genre,
+			event, artist, catalog, format, format_kind, genre,
 			download_links, link_status, info_links, images, notes, modified_at, search_vector
 		)
 		SELECT
@@ -47,7 +47,6 @@ func buildBulkUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 			v.title,
 			v.event,
 			v.artist,
-			v.album,
 			v.catalog,
 			v.format,
 			v.format_kind::share_format_kind,
@@ -75,17 +74,16 @@ func buildBulkUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 			$14::text[],
 			$15::text[],
 			$16::text[],
-			$17::text[],
-			$18::timestamptz[],
+			$17::timestamptz[],
+			$18::text[],
 			$19::text[],
 			$20::text[],
 			$21::text[],
 			$22::text[],
-			$23::text[],
-			$24::text[]
+			$23::text[]
 		) AS v(
 			message_id, created_at, author_name, title,
-			event, artist, album, catalog, format, format_kind, genre,
+			event, artist, catalog, format, format_kind, genre,
 			download_links, link_status, info_links, images, notes, modified_at,
 			a_text, a_romaji, b_text, b_romaji, c_text, c_romaji
 		)
@@ -95,7 +93,6 @@ func buildBulkUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 			title = EXCLUDED.title,
 			event = EXCLUDED.event,
 			artist = EXCLUDED.artist,
-			album = EXCLUDED.album,
 			catalog = EXCLUDED.catalog,
 			format = EXCLUDED.format,
 			format_kind = EXCLUDED.format_kind,
@@ -123,7 +120,6 @@ type existingSharedRow struct {
 	title         string
 	event         *string
 	artist        *string
-	album         *string
 	catalog       *string
 	format        *string
 	formatKind    model.ShareFormatKind
@@ -176,7 +172,7 @@ type changedEntry struct {
 
 func loadExistingSharedRows(ctx context.Context, pool *pgxpool.Pool, channel model.ShareChannel) ([]existingSharedRow, map[string]existingSharedRow, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT id, message_id, created_at, author_name, title, event, artist, album,
+		SELECT id, message_id, created_at, author_name, title, event, artist,
 		       catalog, format, format_kind::text, genre, download_links, info_links, images, notes, modified_at
 		FROM shared_release
 		WHERE channel = $1::share_channel
@@ -189,7 +185,7 @@ func loadExistingSharedRows(ctx context.Context, pool *pgxpool.Pool, channel mod
 		var r existingSharedRow
 		var fk string
 		err := row.Scan(
-			&r.id, &r.messageID, &r.createdAt, &r.authorName, &r.title, &r.event, &r.artist, &r.album,
+			&r.id, &r.messageID, &r.createdAt, &r.authorName, &r.title, &r.event, &r.artist,
 			&r.catalog, &r.format, &fk, &r.genre, &r.downloadLinks, &r.infoLinks, &r.images, &r.notes, &r.modifiedAt,
 		)
 		r.formatKind = model.ShareFormatKind(fk)
@@ -269,7 +265,6 @@ func diffSharedEntries(
 			existing.title != entry.Title ||
 			!work.PtrEqual(existing.event, entry.Event) ||
 			!work.PtrEqual(existing.artist, entry.Artist) ||
-			!work.PtrEqual(existing.album, entry.Album) ||
 			!work.PtrEqual(existing.catalog, entry.Catalog) ||
 			!work.PtrEqual(existing.format, entry.Format) ||
 			existing.formatKind != entry.FormatKind ||
@@ -299,7 +294,7 @@ func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.Shar
 			return preparedRow{}, err
 		}
 		var meta []string
-		for _, p := range []*string{item.entry.Artist, item.entry.Album, item.entry.Event, item.entry.Catalog, item.entry.Genre} {
+		for _, p := range []*string{item.entry.Artist, item.entry.Event, item.entry.Catalog, item.entry.Genre} {
 			if p != nil && *p != "" {
 				meta = append(meta, *p)
 			}
@@ -325,7 +320,6 @@ func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.Shar
 	titles := make([]string, n)
 	events := make([]*string, n)
 	artists := make([]*string, n)
-	albums := make([]*string, n)
 	catalogs := make([]*string, n)
 	formats := make([]*string, n)
 	formatKinds := make([]string, n)
@@ -349,7 +343,6 @@ func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.Shar
 		titles[i] = p.item.entry.Title
 		events[i] = p.item.entry.Event
 		artists[i] = p.item.entry.Artist
-		albums[i] = p.item.entry.Album
 		catalogs[i] = p.item.entry.Catalog
 		formats[i] = p.item.entry.Format
 		formatKinds[i] = string(p.item.entry.FormatKind)
@@ -372,7 +365,6 @@ func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.Shar
 			titles,
 			events,
 			artists,
-			albums,
 			catalogs,
 			formats,
 			formatKinds,

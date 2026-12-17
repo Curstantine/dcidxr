@@ -377,7 +377,7 @@ function SharingForm({
 				placeholder={`Search ${getShareChannelTag(channel)}...`}
 				defaultValue={search}
 				// className="col-span-2 sm:col-span-4 lg:col-span-1"
-				className="order-998 col-span-3 md:col-span-1 md:order-[unset]"
+				className="order-998 col-span-3 md:order-[unset] md:col-span-1"
 				onChange={(value) => queueSearchPreload.maybeExecute(value)}
 			/>
 

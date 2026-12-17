@@ -283,7 +283,6 @@ type SharedReleaseEntry struct {
 	Title         string                    `json:"title"`
 	Event         *string                   `json:"event"`
 	Artist        *string                   `json:"artist"`
-	Album         *string                   `json:"album"`
 	Catalog       *string                   `json:"catalog"`
 	Format        *string                   `json:"format"`
 	FormatKind    ShareFormatKind           `json:"formatKind"`

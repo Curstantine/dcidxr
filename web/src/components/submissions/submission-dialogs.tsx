@@ -159,7 +159,6 @@ function SubmitReleaseFormInner({
 			channel: (item?.channel ?? initialChannel) as string,
 			title: item?.title ?? "",
 			artist: item?.artist ?? "",
-			album: item?.album ?? "",
 			event: item?.event ?? "",
 			catalog: item?.catalog ?? "",
 			genre: item?.genre ?? "",
@@ -206,7 +205,6 @@ function SubmitReleaseFormInner({
 				channel: value.channel as ShareChannel,
 				title: value.title,
 				artist: value.artist || null,
-				album: value.album || null,
 				event: value.event || null,
 				catalog: value.catalog || null,
 				format: value.format || null,
@@ -304,17 +302,9 @@ function SubmitReleaseFormInner({
 					</form.AppField>
 				</div>
 
-				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-					<form.AppField name="artist">
-						{(field) => (
-							<field.TextField label="Artist / Circle" placeholder="Optional" />
-						)}
-					</form.AppField>
-
-					<form.AppField name="album">
-						{(field) => <field.TextField label="Album" placeholder="Optional" />}
-					</form.AppField>
-				</div>
+				<form.AppField name="artist">
+					{(field) => <field.TextField label="Artist / Circle" placeholder="Optional" />}
+				</form.AppField>
 
 				<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 					<form.AppField name="event">
@@ -573,7 +563,6 @@ export function QuickApproveSubmissionDialog({
 					channel: target.channel,
 					title: target.title,
 					artist: target.artist,
-					album: target.album,
 					event: target.event,
 					catalog: target.catalog,
 					format: target.format,

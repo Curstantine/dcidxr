@@ -174,11 +174,11 @@ func TestBuildBulkUpsertSharedReleaseSQLParams(t *testing.T) {
 		{"withImages", upsertSharedWithImagesSQL},
 		{"withoutImages", upsertSharedWithoutImagesSQL},
 	} {
-		if !strings.Contains(tc.sql, "$24::text[]") {
-			t.Errorf("%s SQL missing $24::text[]", tc.name)
+		if !strings.Contains(tc.sql, "$23::text[]") {
+			t.Errorf("%s SQL missing $23::text[]", tc.name)
 		}
-		if strings.Contains(tc.sql, "$25") {
-			t.Errorf("%s SQL unexpectedly references $25", tc.name)
+		if strings.Contains(tc.sql, "$24") {
+			t.Errorf("%s SQL unexpectedly references $24", tc.name)
 		}
 	}
 }

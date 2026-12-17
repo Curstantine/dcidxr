@@ -132,7 +132,6 @@ export const fetchSharing = createServerFn({ method: "GET" })
 					title: true,
 					event: true,
 					artist: true,
-					album: true,
 					catalog: true,
 					format: true,
 					formatKind: true,
@@ -244,7 +243,6 @@ export const sharedReleaseContentFields = {
 	channel: z.enum(shareChannelEnum.enumValues),
 	title: z.string().check(z.trim(), z.minLength(1, "Title is required")),
 	artist: nullableTrimmedStringSchema,
-	album: nullableTrimmedStringSchema,
 	event: nullableTrimmedStringSchema,
 	catalog: nullableTrimmedStringSchema,
 	format: nullableTrimmedStringSchema,
@@ -317,7 +315,6 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 					title: data.title,
 					event: prepared.event,
 					artist: prepared.artist,
-					album: prepared.album,
 					catalog: prepared.catalog,
 					format: prepared.format,
 					formatKind: data.formatKind,
@@ -352,7 +349,6 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 				images: sharedRelease.images,
 				title: sharedRelease.title,
 				artist: sharedRelease.artist,
-				album: sharedRelease.album,
 				event: sharedRelease.event,
 				catalog: sharedRelease.catalog,
 				genre: sharedRelease.genre,
@@ -384,7 +380,6 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 		const searchChanged =
 			existing.title !== data.title ||
 			(existing.artist ?? null) !== prepared.artist ||
-			(existing.album ?? null) !== prepared.album ||
 			(existing.event ?? null) !== prepared.event ||
 			(existing.catalog ?? null) !== prepared.catalog ||
 			(existing.genre ?? null) !== prepared.genre ||
@@ -407,7 +402,6 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 					title: data.title,
 					event: prepared.event,
 					artist: prepared.artist,
-					album: prepared.album,
 					catalog: prepared.catalog,
 					format: prepared.format,
 					formatKind: data.formatKind,

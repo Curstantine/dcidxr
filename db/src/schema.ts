@@ -73,7 +73,6 @@ const sharedReleaseContentColumns = () => ({
 	title: text("title").notNull(),
 	event: text("event"),
 	artist: text("artist"),
-	album: text("album"),
 	catalog: text("catalog"),
 	format: text("format"),
 	formatKind: shareFormatKindEnum("format_kind").notNull().default("other"),
