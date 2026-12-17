@@ -9,35 +9,39 @@ allowBuilds:
     workerd: true
 
 minimumReleaseAgeExclude:
-    - "@pnpm/exe.android-arm64@12.26.0"
-    - "@pnpm/exe.android-x64@12.26.0"
-    - "@pnpm/exe.darwin-arm64@12.26.0"
-    - "@pnpm/exe.darwin-x64@12.26.0"
-    - "@pnpm/exe.freebsd-x64@12.26.0"
-    - "@pnpm/exe.linux-arm64-musl@12.26.0"
-    - "@pnpm/exe.linux-arm64@12.26.0"
-    - "@pnpm/exe.linux-loong64@12.26.0"
-    - "@pnpm/exe.linux-ppc64@12.26.0"
-    - "@pnpm/exe.linux-riscv64@12.26.0"
-    - "@pnpm/exe.linux-s390x@12.26.0"
-    - "@pnpm/exe.linux-x64-musl@12.26.0"
-    - "@pnpm/exe.linux-x64@12.26.0"
-    - "@pnpm/exe.netbsd-x64@12.26.0"
-    - "@pnpm/exe.win32-arm64@12.26.0"
-    - "@pnpm/exe.win32-x64@12.26.0"
-    - pnpm@12.26.0
-
+    - "@pnpm/exe.android-arm64@12.26.0 || 12.30.1"
+    - "@pnpm/exe.android-x64@12.26.0 || 12.30.1"
+    - "@pnpm/exe.darwin-arm64@12.26.0 || 12.30.1"
+    - "@pnpm/exe.darwin-x64@12.26.0 || 12.30.1"
+    - "@pnpm/exe.freebsd-x64@12.26.0 || 12.30.1"
+    - "@pnpm/exe.linux-arm64-musl@12.26.0 || 12.30.1"
+    - "@pnpm/exe.linux-arm64@12.26.0 || 12.30.1"
+    - "@pnpm/exe.linux-loong64@12.26.0 || 12.30.1"
+    - "@pnpm/exe.linux-ppc64@12.26.0 || 12.30.1"
+    - "@pnpm/exe.linux-riscv64@12.26.0 || 12.30.1"
+    - "@pnpm/exe.linux-s390x@12.26.0 || 12.30.1"
+    - "@pnpm/exe.linux-x64-musl@12.26.0 || 12.30.1"
+    - "@pnpm/exe.linux-x64@12.26.0 || 12.30.1"
+    - "@pnpm/exe.netbsd-x64@12.26.0 || 12.30.1"
+    - "@pnpm/exe.win32-arm64@12.26.0 || 12.30.1"
+    - "@pnpm/exe.win32-x64@12.26.0 || 12.30.1"
+    - pnpm@12.26.0 || 12.30.1
 permissions:
     "@tanstack/devtools-vite":
-        skills: false
+        skills: true
     "@tanstack/react-router":
-        skills: false
+        skills: [react-router, router-query]
     "@tanstack/react-start":
-        skills: false
-    "@tanstack/router-plugin":
-        skills: false
+        skills: [react-start]
     drizzle-kit:
-        skills: [drizzle, drizzle-hints]
-skills:
-    dirs:
-        - .agents/skills
+        skills:
+            [
+                drizzle,
+                drizzle-generate,
+                drizzle-hints,
+                drizzle-migrations,
+                drizzle-output-modes,
+                drizzle-pull,
+                drizzle-push,
+                drizzle-responses-and-errors,
+            ]
