@@ -5,7 +5,7 @@ Guidance for coding agents working in the `dcidxr` monorepo.
 ## Monorepo Layout
 
 - `db/` (`db` workspace package): Drizzle ORM PostgreSQL schema (`src/schema.ts`, `src/schema.auth.ts`), relations (`src/relations.ts`), and `drizzle-kit` configuration (`drizzle.config.ts`).
-- `web/` (`web` workspace package): TanStack Start + React 19 + Vite + Cloudflare Workers (`@cloudflare/vite-plugin` / `wrangler`) + Tailwind CSS v4 + Base UI / shadcn UI + Better Auth (`node-postgres` Drizzle client via Cloudflare Hyperdrive).
+- `web/` (`web` workspace package): TanStack Start + React 19 + Vite + Cloudflare Workers (`@cloudflare/vite-plugin` / `cf`) + Tailwind CSS v4 + Base UI / shadcn UI + Better Auth (`node-postgres` Drizzle client via Cloudflare Hyperdrive).
 - `crawler/` (Go CLI module): Pure-Go (`zero-CGO`) CLI pipeline for `collections`, `missing`, `misc`, `ost`, `upload`, and `change-log` (`pgx/v5` PostgreSQL driver + `kagome/v2` IPADIC romaji indexing + native MEGA client + pure-Go WebP optimization).
 
 ## Environment & Tooling

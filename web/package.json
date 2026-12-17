@@ -5,9 +5,9 @@
 	"scripts": {
 		"dev": "vite dev --port 3000",
 		"build": "vite build",
-		"deploy": "pnpm run build && wrangler deploy",
-		"preview": "pnpm run build && wrangler dev",
-		"cf-typegen": "wrangler types",
+		"deploy": "cf deploy",
+		"preview": "pnpm run build && vite preview",
+		"cf-typegen": "cf workers types",
 		"format": "oxfmt",
 		"lint": "oxlint",
 		"check": "oxlint && oxfmt --check && tsc --noEmit",
@@ -58,13 +58,13 @@
 		"@types/react-dom": "^19.3.0",
 		"@vitejs/plugin-react": "^6.3.1",
 		"babel-plugin-react-compiler": "^1.0.0",
+		"cf": "^1.1.0",
 		"dotenv": "^18.0.10",
 		"oxfmt": "^0.83.0",
 		"oxlint": "^1.98.0",
 		"shadcn": "^4.24.1",
 		"tsx": "^4.23.16",
 		"typescript": "^6.0.3",
-		"vite": "^8.4.4",
-		"wrangler": "^4.174.0"
+		"vite": "^8.4.4"
 	}
 }

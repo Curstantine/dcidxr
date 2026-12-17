@@ -55,9 +55,9 @@ The application will be available at `http://localhost:3000`.
 
 - `pnpm dev` - Start Vite development server on port 3000
 - `pnpm build` - Build for production (Cloudflare Workers via `@cloudflare/vite-plugin`)
-- `pnpm deploy` - Build and deploy to Cloudflare Workers (`wrangler deploy`)
-- `pnpm preview` - Build and preview locally with Wrangler (`wrangler dev`)
-- `pnpm cf-typegen` - Generate Cloudflare Worker binding types (`wrangler types`)
+- `pnpm deploy` - Build and deploy to Cloudflare Workers (`cf deploy`)
+- `pnpm preview` - Build and preview locally (`vite preview`)
+- `pnpm cf-typegen` - Generate Cloudflare Worker binding types (`cf workers types`)
 - `pnpm seed:users` - Seed admin users from `ADMIN_USERS` (`tsx scripts/seed-users.ts`)
 - `pnpm format` - Format code with `oxfmt`
 - `pnpm lint` - Lint code with `oxlint`
@@ -101,4 +101,4 @@ src/
 
 ## Deployment
 
-Built with Vite and `@cloudflare/vite-plugin` (`vite build`), and deployed to Cloudflare Workers via `pnpm deploy` (`wrangler deploy`). Worker configuration and bindings (`HYPERDRIVE` and `ASSETS` R2 bucket) live in [`wrangler.jsonc`](./wrangler.jsonc). Ensure all required runtime secrets and environment variables from [`.env.example`](./.env.example) are configured in your Cloudflare Workers environment.
+Built with Vite and `@cloudflare/vite-plugin` (`vite build`), and deployed to Cloudflare Workers via `pnpm deploy` (`cf deploy`). Worker configuration and bindings (`HYPERDRIVE`, `ASSETS` R2 bucket, and `IMAGES`) live in [`cloudflare.config.ts`](./cloudflare.config.ts). Ensure all required runtime secrets and environment variables from [`.env.example`](./.env.example) are configured in your Cloudflare Workers environment.
