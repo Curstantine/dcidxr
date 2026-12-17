@@ -22,7 +22,7 @@ import {
 import type { CircleOption } from "@/queries/circle";
 
 import { FormAlert, useAppForm } from "@/integrations/form";
-import { fromDateTimeLocalValue, toDateTimeLocalValue } from "@/utils/date";
+import { toDateTimeLocalValue } from "@/utils/date";
 import { splitLines, validateNonNegativeInt } from "@/utils/form-validators";
 import { CHANGE_LOG_ACTION_VALUE_ITEMS } from "@/utils/grammar";
 import { isManualMessageId } from "@/utils/links";
@@ -117,12 +117,10 @@ function ChangeLogFormInner({
 		},
 		onSubmit: async ({ value }) => {
 			setServerError(null);
-			const isoCreatedAt = fromDateTimeLocalValue(value.createdAt);
 			const parsedIdx = Number.parseInt(value.messageIndex.trim() || "0", 10);
 
 			const payload = {
 				action: value.action as ChangeLogAction,
-				createdAt: isoCreatedAt,
 				circleId: value.circle?.id ?? null,
 				releases: splitLines(value.releasesText),
 				previousFormat: value.previousFormat || null,
@@ -182,17 +180,9 @@ function ChangeLogFormInner({
 						)}
 					</form.AppField>
 
-					<form.AppField
-						name="createdAt"
-						validators={{
-							onChange: ({ value }) =>
-								!fromDateTimeLocalValue(value)
-									? "Enter a valid date and time"
-									: undefined,
-						}}
-					>
+					<form.AppField name="createdAt">
 						{(field) => (
-							<field.TextField label="Created at" type="datetime-local" required />
+							<field.TextField label="Created at" type="datetime-local" readOnly />
 						)}
 					</form.AppField>
 				</div>

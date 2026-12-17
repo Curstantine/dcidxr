@@ -28,11 +28,3 @@ export function toDateTimeLocalValue(value?: Date | string | null): string {
 
 	return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
-
-export function fromDateTimeLocalValue(value: string): string {
-	const trimmed = value.trim();
-	if (!trimmed) return "";
-	const date = new Date(trimmed);
-	if (Number.isNaN(date.getTime())) return "";
-	return date.toISOString();
-}

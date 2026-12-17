@@ -12,7 +12,6 @@ import { loggingMiddleware } from "@/integrations/logging";
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
-	parseCreatedAt,
 	resolveCircleById,
 	resolveManualMessageId,
 	rethrowDbConstraintError,
@@ -167,7 +166,6 @@ export const changeLogInfiniteQueryOptions = ({
 const changeLogMutationFields = {
 	action: z.enum(changeLogActionEnum.enumValues),
 	circleId: z.optional(z.nullable(positiveIdSchema)),
-	createdAt: z.optional(z.string().check(z.trim())),
 	releases: z.array(z.string().check(z.trim())),
 	previousFormat: nullableTrimmedStringSchema,
 	notes: nullableTrimmedStringSchema,
@@ -187,7 +185,7 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 	.validator(createChangeLogInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
-		const createdAt = parseCreatedAt(data.createdAt);
+		const now = new Date();
 		const circle = data.circleId != null ? await resolveCircleById(data.circleId) : null;
 		const circleId = circle?.id ?? null;
 		const circleName = circle?.name ?? null;
@@ -211,14 +209,14 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 					messageId,
 					messageIndex: data.messageIndex,
 					collectionMessageId,
-					createdAt,
+					createdAt: now,
 					action: data.action,
 					circleName,
 					circleId,
 					releases,
 					previousFormat,
 					notes,
-					modifiedAt: new Date(),
+					modifiedAt: now,
 					searchVector,
 				})
 				.returning({ id: changeLog.id });
@@ -269,7 +267,6 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 			throw new Error("Selected circle does not exist.");
 		}
 
-		const createdAt = parseCreatedAt(data.createdAt);
 		const circleId = circle?.id ?? null;
 		const circleName = circle?.name ?? null;
 		const previousFormat = normalizeNullableText(data.previousFormat);
@@ -301,7 +298,6 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 					messageId,
 					messageIndex: data.messageIndex,
 					collectionMessageId,
-					createdAt,
 					action: data.action,
 					circleName,
 					circleId,

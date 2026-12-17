@@ -37,7 +37,7 @@ import {
 } from "@/queries/sharing";
 
 import { FormAlert, useAppForm } from "@/integrations/form";
-import { fromDateTimeLocalValue, toDateTimeLocalValue } from "@/utils/date";
+import { toDateTimeLocalValue } from "@/utils/date";
 import { getShareChannelTag, SHARE_FORMAT_VALUE_ITEMS } from "@/utils/grammar";
 import { isManualMessageId } from "@/utils/links";
 
@@ -150,7 +150,6 @@ function SharedReleaseFormInner({
 		},
 		onSubmit: async ({ value }) => {
 			setServerError(null);
-			const isoCreatedAt = fromDateTimeLocalValue(value.createdAt);
 
 			const normalizedDownloads = normalizeDownloadLinkDrafts(value.downloadLinks);
 			const normalizedInfos = normalizeInfoLinkDrafts(value.infoLinks);
@@ -187,7 +186,6 @@ function SharedReleaseFormInner({
 				formatKind: value.formatKind as ShareFormatKind,
 				genre: value.genre || null,
 				authorName: value.authorName || null,
-				createdAt: isoCreatedAt,
 				messageId: value.messageId || null,
 				downloadLinks: normalizedDownloads,
 				infoLinks: normalizedInfos,
@@ -313,17 +311,9 @@ function SharedReleaseFormInner({
 						{(field) => <field.TextField label="Author" placeholder="Optional" />}
 					</form.AppField>
 
-					<form.AppField
-						name="createdAt"
-						validators={{
-							onChange: ({ value }) =>
-								!fromDateTimeLocalValue(value)
-									? "Enter a valid date and time"
-									: undefined,
-						}}
-					>
+					<form.AppField name="createdAt">
 						{(field) => (
-							<field.TextField label="Created at" type="datetime-local" required />
+							<field.TextField label="Created at" type="datetime-local" readOnly />
 						)}
 					</form.AppField>
 

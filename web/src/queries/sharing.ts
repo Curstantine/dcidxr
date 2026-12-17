@@ -16,7 +16,6 @@ import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
 	normalizeSharedReleaseMetadata,
-	parseCreatedAt,
 	resolveManualMessageId,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
@@ -260,7 +259,6 @@ export const sharedReleaseContentFields = {
 const sharingMutationFields = {
 	...sharedReleaseContentFields,
 	authorName: nullableTrimmedStringSchema,
-	createdAt: z.optional(z.string().check(z.trim())),
 	messageId: nullableTrimmedStringSchema,
 };
 
@@ -280,7 +278,6 @@ function prepareSharingPayload(
 	data: z.infer<typeof createSharedReleaseInput>,
 	existingMessageId?: string | null,
 ) {
-	const createdAt = parseCreatedAt(data.createdAt);
 	const messageId = resolveManualMessageId(data.messageId, existingMessageId);
 	const images = validateImageKeys(data.channel, data.imageKeys);
 	const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
@@ -288,7 +285,6 @@ function prepareSharingPayload(
 	const authorName = normalizeNullableText(data.authorName);
 
 	return {
-		createdAt,
 		messageId,
 		images,
 		downloadLinks,
@@ -303,6 +299,7 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
 		const prepared = prepareSharingPayload(data);
+		const now = new Date();
 		const searchVector = buildWeightedSearchVector({
 			a: data.title,
 			b: prepared.metaText,
@@ -315,7 +312,7 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 				.values({
 					channel: data.channel,
 					messageId: prepared.messageId,
-					createdAt: prepared.createdAt,
+					createdAt: now,
 					authorName: prepared.authorName,
 					title: data.title,
 					event: prepared.event,
@@ -329,7 +326,7 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 					infoLinks: prepared.infoLinks,
 					images: prepared.images,
 					notes: prepared.notes,
-					modifiedAt: new Date(),
+					modifiedAt: now,
 					searchVector,
 				})
 				.returning({ id: sharedRelease.id, title: sharedRelease.title });
@@ -406,7 +403,6 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 				.update(sharedRelease)
 				.set({
 					messageId: prepared.messageId,
-					createdAt: prepared.createdAt,
 					authorName: prepared.authorName,
 					title: data.title,
 					event: prepared.event,

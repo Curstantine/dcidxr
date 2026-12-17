@@ -104,6 +104,7 @@ type TextFieldProps = {
 	inputMode?: ComponentProps<typeof Input>["inputMode"];
 	autoFocus?: boolean;
 	required?: boolean;
+	readOnly?: boolean;
 	autoCorrect?: ComponentProps<typeof Input>["autoCorrect"];
 	autoCapitalize?: ComponentProps<typeof Input>["autoCapitalize"];
 	spellCheck?: boolean;
@@ -118,6 +119,7 @@ function TextField({
 	inputMode,
 	autoFocus,
 	required,
+	readOnly,
 	autoCorrect,
 	autoCapitalize,
 	spellCheck,
@@ -134,11 +136,14 @@ function TextField({
 				type={type}
 				value={field.state.value}
 				onBlur={field.handleBlur}
-				onChange={(e) => field.handleChange(e.target.value)}
+				onChange={(e) => {
+					if (!readOnly) field.handleChange(e.target.value);
+				}}
 				placeholder={placeholder}
 				inputMode={inputMode}
 				autoFocus={autoFocus}
 				required={required}
+				readOnly={readOnly}
 				autoCorrect={autoCorrect}
 				autoCapitalize={autoCapitalize}
 				spellCheck={spellCheck}
