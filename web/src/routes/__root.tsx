@@ -7,6 +7,8 @@ import { Toaster } from "@/components/toast";
 
 import { statusAnnouncementQueryOptions } from "@/queries/meta";
 
+import { THEME_INIT_SCRIPT } from "@/utils/theme";
+
 import type { QueryClient } from "@tanstack/react-query";
 
 import appCss from "../styles.css?url";
@@ -27,6 +29,7 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 			{ name: "color-scheme", content: "light dark" },
 			{ title: "Doujin Cafe Indexer" },
 		],
+		scripts: [{ children: THEME_INIT_SCRIPT }],
 		links: [
 			{ rel: "stylesheet", href: appCss },
 			{ rel: "icon", type: "image/x-icon", href: "/favicon.ico" },

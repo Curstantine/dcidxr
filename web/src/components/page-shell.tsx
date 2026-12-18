@@ -4,6 +4,7 @@ import { type ReactNode, Suspense } from "react";
 
 import { SiteNav, type SiteNavCurrent } from "@/components/site-nav";
 import { StatusAnnouncementBanner } from "@/components/status-announcement";
+import { ThemeSelector } from "@/components/theme-selector";
 
 import { serverMetaQueryOptions } from "@/queries/meta";
 
@@ -49,6 +50,7 @@ export function PageShell({
 				{footer ? <Suspense fallback={null}>{footer}</Suspense> : null}
 
 				<div className="flex-1" />
+				<ThemeSelector />
 				<Link
 					to="/legal"
 					className="text-xs text-muted-foreground transition-colors hover:text-foreground"
