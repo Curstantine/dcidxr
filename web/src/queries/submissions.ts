@@ -21,7 +21,6 @@ import { MAX_IMAGES_PER_RELEASE } from "@/types/sharing";
 import { DEFAULT_SORT, type SortOption } from "@/types/sort";
 
 import {
-	buildWeightedSearchVector,
 	normalizeNullableText,
 	normalizeSharedReleaseMetadata,
 	parseCreatedAt,
@@ -591,16 +590,10 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 		const images = validateImageKeys(data.channel, data.imageKeys);
 		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
 		const createdAt = parseCreatedAt(data.createdAt);
-		const { artist, event, catalog, format, genre, notes, extraText } =
+		const { artist, event, catalog, format, genre, notes } =
 			normalizeSharedReleaseMetadata(data);
 		const reviewNote = normalizeNullableText(data.reviewNote);
 
-		const searchVector = buildWeightedSearchVector({
-			a: data.title,
-			b: artist,
-			c: event,
-			d: extraText,
-		});
 		const hasPendingLinks = downloadLinks.length > 0;
 
 		let previousImages: string[] = [];
@@ -669,7 +662,6 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 						images,
 						notes,
 						modifiedAt: now,
-						searchVector,
 					})
 					.returning({
 						id: sharedRelease.id,

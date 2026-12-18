@@ -54,15 +54,20 @@ func (c WeightedSearchColumns) Set(i int, f WeightedSearchFields) {
 	c.DRomaji[i] = f.DRomaji
 }
 
+func weightedSearchFieldExpr(col, weight string) string {
+	return "setweight(to_tsvector('simple', " + col + ") || to_tsvector('simple', regexp_replace(" + col + ", '[._]+', ' ', 'g')), '" + weight + "')"
+}
+
 // SearchVectorSQLExprPrefix builds a PostgreSQL tsvector expression for an unnest table alias.
 // Using to_tsvector('simple', ”) produces an empty tsvector which is an identity under ||.
+// Text fields also index a copy with '.' and '_' replaced by spaces so joined tokens like "sync.art" match "sync" and "art".
 func SearchVectorSQLExprPrefix(alias string) string {
 	p := alias + "."
-	return "setweight(to_tsvector('simple', " + p + "a_text), 'A') || " +
+	return weightedSearchFieldExpr(p+"a_text", "A") + " || " +
 		"setweight(to_tsvector('simple', " + p + "a_romaji), 'A') || " +
-		"setweight(to_tsvector('simple', " + p + "b_text), 'B') || " +
+		weightedSearchFieldExpr(p+"b_text", "B") + " || " +
 		"setweight(to_tsvector('simple', " + p + "b_romaji), 'B') || " +
-		"setweight(to_tsvector('simple', " + p + "c_text), 'C') || " +
+		weightedSearchFieldExpr(p+"c_text", "C") + " || " +
 		"setweight(to_tsvector('simple', " + p + "c_romaji), 'C')"
 }
 
@@ -70,7 +75,7 @@ func SearchVectorSQLExprPrefix(alias string) string {
 func SearchVectorSQLExprPrefix4(alias string) string {
 	p := alias + "."
 	return SearchVectorSQLExprPrefix(alias) + " || " +
-		"setweight(to_tsvector('simple', " + p + "d_text), 'D') || " +
+		weightedSearchFieldExpr(p+"d_text", "D") + " || " +
 		"setweight(to_tsvector('simple', " + p + "d_romaji), 'D')"
 }
 

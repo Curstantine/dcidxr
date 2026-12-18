@@ -13,14 +13,12 @@ import { deriveReleaseLinkStatus } from "@/utils/links";
 import type { ShareLinkStatus } from "@/types/sharing";
 
 import {
-	buildWeightedSearchVector,
 	normalizeNullableText,
 	normalizeSharedReleaseMetadata,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
 import {
 	applySearchAndSort,
-	buildHybridFieldMatchSql,
 	cursorInputFields,
 	getSortNextPageParam,
 	normalizeSearch,
@@ -90,7 +88,7 @@ export const fetchSharing = createServerFn({ method: "GET" })
 				sort,
 			},
 		}) => {
-			const { sv, svs } = normalizeSearch(search);
+			const { sv } = normalizeSearch(search);
 			const hasSearch = sv !== undefined;
 			const effectiveSort = resolveEffectiveSort(sort, hasSearch);
 
@@ -105,26 +103,9 @@ export const fetchSharing = createServerFn({ method: "GET" })
 							? "c"
 							: undefined;
 
-			let searchFilter: ((t: SharingTable) => ReturnType<typeof sql>) | undefined;
-			if (sv !== undefined && svs !== undefined && searchWeight) {
-				const getColumn =
-					searchType === "title"
-						? (t: SharingTable) => t.title
-						: searchType === "artist"
-							? (t: SharingTable) => t.artist
-							: (t: SharingTable) => t.event;
-				searchFilter = buildHybridFieldMatchSql<SharingTable>(
-					sv,
-					svs,
-					getColumn,
-					searchWeight,
-				);
-			}
-
 			const sortResult = applySearchAndSort<SharingTable>({
 				effectiveSort,
 				searchWeight,
-				searchFilter,
 				sv,
 				cursor,
 				cursorValue,
@@ -325,12 +306,6 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 		const prepared = prepareSharingPayload(data);
 		const now = new Date();
 		const hasPendingLinks = prepared.downloadLinks.length > 0;
-		const searchVector = buildWeightedSearchVector({
-			a: data.title,
-			b: prepared.artist,
-			c: prepared.event,
-			d: prepared.extraText,
-		});
 
 		try {
 			const inserted = await db.transaction(async (tx) => {
@@ -354,7 +329,6 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 						images: prepared.images,
 						notes: prepared.notes,
 						modifiedAt: now,
-						searchVector,
 					})
 					.returning({ id: sharedRelease.id, title: sharedRelease.title });
 
@@ -439,15 +413,6 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 			(existing.genre ?? null) !== prepared.genre ||
 			(existing.notes ?? null) !== prepared.notes;
 
-		const searchVector = searchChanged
-			? buildWeightedSearchVector({
-					a: data.title,
-					b: prepared.artist,
-					c: prepared.event,
-					d: prepared.extraText,
-				})
-			: undefined;
-
 		const now = new Date();
 		try {
 			const updated = await db.transaction(async (tx) => {
@@ -470,7 +435,7 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 						images: prepared.images,
 						notes: prepared.notes,
 						modifiedAt: now,
-						...(searchVector !== undefined ? { searchVector } : {}),
+						...(searchChanged ? { searchVector: sql`''::tsvector` } : {}),
 					})
 					.where(
 						and(eq(sharedRelease.id, data.id), eq(sharedRelease.channel, data.channel)),

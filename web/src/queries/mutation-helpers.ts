@@ -1,48 +1,9 @@
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { changeLog, collectionCircle, missingDiscography } from "db/schema";
 
 import { db } from "@/db";
-
-function toSearchText(input?: string | string[] | null): string {
-	if (input === undefined || input === null) return "";
-	return Array.isArray(input) ? input.filter((t) => t.length > 0).join(" ") : input;
-}
-
-export function buildWeightedSearchVector({
-	a,
-	b,
-	c,
-	d,
-}: {
-	a?: string | string[] | null;
-	b?: string | string[] | null;
-	c?: string | string[] | null;
-	d?: string | string[] | null;
-}): SQL {
-	const parts: SQL[] = [];
-	const pushWeight = (
-		input: string | string[] | null | undefined,
-		weight: "A" | "B" | "C" | "D",
-	) => {
-		const text = toSearchText(input);
-		if (text) {
-			parts.push(sql`setweight(to_tsvector('simple', ${text}), ${sql.raw(`'${weight}'`)})`);
-		}
-	};
-
-	pushWeight(a, "A");
-	pushWeight(b, "B");
-	pushWeight(c, "C");
-	pushWeight(d, "D");
-
-	if (parts.length === 0) {
-		return sql`''::tsvector`;
-	}
-
-	return sql.join(parts, sql` || `);
-}
 
 export function normalizeNullableText(value?: string | null): string | null {
 	if (value === undefined || value === null) return null;

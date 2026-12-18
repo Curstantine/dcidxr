@@ -131,7 +131,6 @@ export const collectionCircle = pgTable(
 			.default(sql`''::tsvector`),
 	},
 	(table) => [
-		index("collection_circles_name_trgm_idx").using("gin", table.name.op("gin_trgm_ops")),
 		index("collection_circles_lower_name_id_idx").on(sql`lower(${table.name})`, table.id),
 		index("collection_circles_created_at_id_idx").on(table.createdAt, table.id),
 		index("collection_circles_updated_at_id_idx").on(
@@ -154,10 +153,7 @@ export const collectionRelease = pgTable(
 			.notNull()
 			.references(() => collectionCircle.id, { onDelete: "cascade" }),
 	},
-	(table) => [
-		index("collection_releases_name_trgm_idx").using("gin", table.name.op("gin_trgm_ops")),
-		index("collection_releases_circle_id_id_idx").on(table.circleId, table.id),
-	],
+	(table) => [index("collection_releases_circle_id_id_idx").on(table.circleId, table.id)],
 );
 
 export const collectionTrack = pgTable(
@@ -198,10 +194,6 @@ export const missingDiscography = pgTable(
 	},
 	(table) => [
 		uniqueIndex("missing_discographies_message_idx").on(table.messageId, table.messageIndex),
-		index("missing_discographies_circle_name_trgm_idx").using(
-			"gin",
-			table.circleName.op("gin_trgm_ops"),
-		),
 		index("missing_discographies_lower_name_id_idx").on(
 			sql`lower(${table.circleName})`,
 			table.id,
@@ -238,7 +230,6 @@ export const missingRelease = pgTable(
 	(table) => [
 		index("missing_releases_discography_position_idx").on(table.discographyId, table.position),
 		index("missing_releases_format_discography_idx").on(table.format, table.discographyId),
-		index("missing_releases_content_trgm_idx").using("gin", table.content.op("gin_trgm_ops")),
 	],
 );
 
@@ -299,9 +290,6 @@ export const sharedRelease = pgTable(
 			sql`lower(${table.title})`,
 			table.id,
 		),
-		index("shared_releases_title_trgm_idx").using("gin", table.title.op("gin_trgm_ops")),
-		index("shared_releases_artist_trgm_idx").using("gin", table.artist.op("gin_trgm_ops")),
-		index("shared_releases_event_trgm_idx").using("gin", table.event.op("gin_trgm_ops")),
 		index("shared_releases_images_gin_idx").using("gin", table.images),
 		index("shared_releases_search_vector_idx").using("gin", table.searchVector),
 		check(
@@ -416,7 +404,6 @@ export const changeLog = pgTable(
 			sql`COALESCE(${table.modifiedAt}, ${table.createdAt})`,
 			table.id,
 		),
-		index("change_logs_circle_name_trgm_idx").using("gin", table.circleName.op("gin_trgm_ops")),
 		index("change_logs_unlinked_lower_name_idx")
 			.on(sql`lower(btrim(${table.circleName}))`)
 			.where(sql`${table.circleId} IS NULL`),

@@ -9,14 +9,9 @@ import { changeLog, changeLogActionEnum, collectionCircle } from "db/schema";
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
-import {
-	buildWeightedSearchVector,
-	normalizeNullableText,
-	rethrowDbConstraintError,
-} from "./mutation-helpers";
+import { normalizeNullableText, rethrowDbConstraintError } from "./mutation-helpers";
 import {
 	applySearchAndSort,
-	buildHybridFieldMatchSql,
 	circleReleaseSearchFields,
 	cursorInputFields,
 	getSortNextPageParam,
@@ -69,7 +64,7 @@ export const fetchChangeLog = createServerFn({ method: "GET" })
 				sort,
 			},
 		}) => {
-			const { sv, svs } = normalizeSearch(search);
+			const { sv } = normalizeSearch(search);
 			const hasSearch = sv !== undefined;
 			const effectiveSort = resolveEffectiveSort(sort, hasSearch);
 			const searchWeight: SearchWeight | undefined =
@@ -77,26 +72,9 @@ export const fetchChangeLog = createServerFn({ method: "GET" })
 
 			type ChangeLogTable = QueryTable<typeof db.query.changeLog.findMany>;
 
-			let searchFilter: ((t: ChangeLogTable) => ReturnType<typeof sql>) | undefined;
-			if (sv !== undefined && svs !== undefined) {
-				if (searchType === "circle") {
-					searchFilter = buildHybridFieldMatchSql<ChangeLogTable>(
-						sv,
-						svs,
-						(t) => t.circleName,
-						"a",
-					);
-				} else if (searchType === "release") {
-					const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
-					searchFilter = (t) =>
-						sql`(EXISTS (SELECT 1 FROM unnest(${t.releases}) AS r WHERE r ILIKE ${svs}) OR (${t.searchVector} @@ ${matchQuery} AND ts_filter(${t.searchVector}, '{b}') @@ ${matchQuery}))`;
-				}
-			}
-
 			const sortResult = applySearchAndSort<ChangeLogTable>({
 				effectiveSort,
 				searchWeight,
-				searchFilter,
 				sv,
 				cursor,
 				cursorValue,
@@ -232,13 +210,6 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 		const shouldQueueCrawl =
 			circle !== null && circle.megaLinks.length > 0 && shouldTriggerCircleCrawl(data.action);
 
-		const extraText = [previousFormat, notes].filter(Boolean).join(" ");
-		const searchVector = buildWeightedSearchVector({
-			a: circleName ?? "",
-			b: releases,
-			c: extraText,
-		});
-
 		let inserted: { id: number };
 		try {
 			inserted = await db.transaction(async (tx) => {
@@ -257,7 +228,6 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 						previousFormat,
 						notes,
 						modifiedAt: now,
-						searchVector,
 					})
 					.returning({ id: changeLog.id });
 
@@ -366,15 +336,6 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 			(existing.notes ?? null) !== notes ||
 			releasesChanged;
 
-		const extraText = [previousFormat, notes].filter(Boolean).join(" ");
-		const searchVector = searchChanged
-			? buildWeightedSearchVector({
-					a: circleName ?? "",
-					b: releases,
-					c: extraText,
-				})
-			: undefined;
-
 		const now = new Date();
 		let updated: { id: number };
 		try {
@@ -393,7 +354,7 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 						previousFormat,
 						notes,
 						modifiedAt: now,
-						...(searchVector !== undefined ? { searchVector } : {}),
+						...(searchChanged ? { searchVector: sql`''::tsvector` } : {}),
 					})
 					.where(eq(changeLog.id, data.id))
 					.returning({ id: changeLog.id });

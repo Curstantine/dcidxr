@@ -65,11 +65,15 @@ function weightFilterLiteral(weight: SearchWeight) {
 	return sql.raw(`'{${weight}}'`);
 }
 
+export function buildPrefixTsQuerySql(sv: string): SQL {
+	return sql`to_tsquery('simple', regexp_replace(websearch_to_tsquery('simple', ${sv})::text, '''((?:[^'']|'''')+)''', '''\\1'':*', 'g'))`;
+}
+
 export function buildFtsMatchSql<T extends FtsTable>(
 	sv: string,
 	weight?: SearchWeight,
 ): (t: T) => SQL {
-	const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
+	const matchQuery = buildPrefixTsQuerySql(sv);
 	if (!weight) {
 		return (t: T): SQL => sql`${t.searchVector} @@ ${matchQuery}`;
 	}
@@ -78,23 +82,11 @@ export function buildFtsMatchSql<T extends FtsTable>(
 		sql`(${t.searchVector} @@ ${matchQuery} AND ts_filter(${t.searchVector}, ${weightFilter}) @@ ${matchQuery})`;
 }
 
-export function buildHybridFieldMatchSql<T extends FtsTable>(
-	sv: string,
-	svs: string,
-	getColumn: (t: T) => AnyColumn,
-	weight: SearchWeight,
-): (t: T) => SQL {
-	const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
-	const weightFilter = weightFilterLiteral(weight);
-	return (t: T): SQL =>
-		sql`(${getColumn(t)} ILIKE ${svs} OR (${t.searchVector} @@ ${matchQuery} AND ts_filter(${t.searchVector}, ${weightFilter}) @@ ${matchQuery}))`;
-}
-
 export function buildFtsRankSql<T extends FtsTable>(
 	sv: string,
 	weight?: SearchWeight,
 ): (t: T) => SQL<number> {
-	const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
+	const matchQuery = buildPrefixTsQuerySql(sv);
 	if (!weight) {
 		return (t: T) => sql<number>`ts_rank(${t.searchVector}, ${matchQuery})::float8`;
 	}

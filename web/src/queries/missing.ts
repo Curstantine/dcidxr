@@ -12,14 +12,13 @@ import { loggingMiddleware } from "@/integrations/logging";
 import type { MissingFormat } from "@/types/missing";
 
 import {
-	buildWeightedSearchVector,
 	normalizeNullableText,
 	resolveCircleById,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
 import {
 	applySearchAndSort,
-	buildHybridFieldMatchSql,
+	buildPrefixTsQuerySql,
 	circleReleaseSearchFields,
 	cursorInputFields,
 	getSortNextPageParam,
@@ -78,7 +77,7 @@ export const fetchMissing = createServerFn({ method: "GET" })
 				sort,
 			},
 		}) => {
-			const { sv, svs } = normalizeSearch(search);
+			const { sv } = normalizeSearch(search);
 			const msgId = messageId || undefined;
 
 			const hasSearch = sv !== undefined;
@@ -88,7 +87,6 @@ export const fetchMissing = createServerFn({ method: "GET" })
 
 			type MissingTable = QueryTable<typeof db.query.missingDiscography.findMany>;
 
-			let searchFilter: ((t: MissingTable) => ReturnType<typeof sql>) | undefined;
 			let releaseRawWhere:
 				| ((r: {
 						content: typeof missingRelease.content;
@@ -96,25 +94,12 @@ export const fetchMissing = createServerFn({ method: "GET" })
 				  }) => ReturnType<typeof sql>)
 				| undefined;
 
-			if (sv !== undefined && svs !== undefined) {
-				if (searchType === "circle") {
-					searchFilter = buildHybridFieldMatchSql<MissingTable>(
-						sv,
-						svs,
-						(t) => t.circleName,
-						"a",
-					);
-				} else if (searchType === "release") {
-					const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
-					const rFormatClause =
-						format !== "all" ? sql` AND r.format = ${format}::missing_format` : sql``;
-					const r2FormatClause =
-						format !== "all" ? sql` AND r2.format = ${format}::missing_format` : sql``;
-					searchFilter = (t) =>
-						sql`(EXISTS (SELECT 1 FROM ${missingRelease} AS r WHERE r.discography_id = ${t.id}${rFormatClause} AND r.content ILIKE ${svs}) OR (${t.searchVector} @@ ${matchQuery} AND ts_filter(${t.searchVector}, '{b}') @@ ${matchQuery}))`;
-					releaseRawWhere = (r) =>
-						sql`(${r.content} ILIKE ${svs} OR to_tsvector('simple', ${r.content}) @@ ${matchQuery} OR NOT EXISTS (SELECT 1 FROM ${missingRelease} AS r2 WHERE r2.discography_id = ${r.discographyId}${r2FormatClause} AND (r2.content ILIKE ${svs} OR to_tsvector('simple', r2.content) @@ ${matchQuery})))`;
-				}
+			if (sv !== undefined && searchType === "release") {
+				const matchQuery = buildPrefixTsQuerySql(sv);
+				const r2FormatClause =
+					format !== "all" ? sql` AND r2.format = ${format}::missing_format` : sql``;
+				releaseRawWhere = (r) =>
+					sql`(to_tsvector('simple', ${r.content}) @@ ${matchQuery} OR NOT EXISTS (SELECT 1 FROM ${missingRelease} AS r2 WHERE r2.discography_id = ${r.discographyId}${r2FormatClause} AND to_tsvector('simple', r2.content) @@ ${matchQuery}))`;
 			}
 
 			const childReleaseWhere: {
@@ -129,7 +114,6 @@ export const fetchMissing = createServerFn({ method: "GET" })
 			const sortResult = applySearchAndSort<MissingTable>({
 				effectiveSort,
 				searchWeight,
-				searchFilter,
 				sv,
 				cursor,
 				cursorValue,
@@ -295,12 +279,6 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 		const notes = normalizeNullableText(data.notes);
 		const circle = await resolveCircleById(data.circleId);
 
-		const searchVector = buildWeightedSearchVector({
-			a: circle.name,
-			b: data.releases.map((r) => r.content),
-			c: notes ?? "",
-		});
-
 		const now = new Date();
 
 		try {
@@ -316,7 +294,6 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 						notes,
 						createdAt: now,
 						modifiedAt: now,
-						searchVector,
 					})
 					.returning({
 						id: missingDiscography.id,
@@ -421,14 +398,6 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 					existingReleases.length !== data.releases.length ||
 					existingReleases.some((r, idx) => r.content !== data.releases[idx]?.content);
 
-				const searchVector = searchChanged
-					? buildWeightedSearchVector({
-							a: circle.name,
-							b: data.releases.map((r) => r.content),
-							c: notes ?? "",
-						})
-					: undefined;
-
 				const now = new Date();
 				const [row] = await tx
 					.update(missingDiscography)
@@ -440,7 +409,7 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 						messageIndex,
 						notes,
 						modifiedAt: now,
-						...(searchVector !== undefined ? { searchVector } : {}),
+						...(searchChanged ? { searchVector: sql`''::tsvector` } : {}),
 					})
 					.where(eq(missingDiscography.id, data.id))
 					.returning({

@@ -15,17 +15,12 @@ import {
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
-import {
-	buildWeightedSearchVector,
-	linkUnlinkedCircleReferences,
-	normalizeNullableText,
-} from "./mutation-helpers";
+import { linkUnlinkedCircleReferences, normalizeNullableText } from "./mutation-helpers";
 import {
 	applySearchAndSort,
-	buildHybridFieldMatchSql,
+	buildPrefixTsQuerySql,
 	circleReleaseSearchFields,
 	cursorInputFields,
-	escapeLikePattern,
 	getSortNextPageParam,
 	normalizeSearch,
 	type QueryTable,
@@ -83,7 +78,7 @@ export const fetchCircles = createServerFn({ method: "GET" })
 				sort,
 			},
 		}) => {
-			const { sv, svs } = normalizeSearch(search);
+			const { sv } = normalizeSearch(search);
 
 			const hasSearch = sv !== undefined;
 			const effectiveSort = resolveEffectiveSort(sort, hasSearch);
@@ -92,7 +87,6 @@ export const fetchCircles = createServerFn({ method: "GET" })
 
 			type CircleTable = QueryTable<typeof db.query.collectionCircle.findMany>;
 
-			let searchFilter: ((t: CircleTable) => ReturnType<typeof sql>) | undefined;
 			let releaseWhere:
 				| {
 						RAW: (
@@ -106,29 +100,17 @@ export const fetchCircles = createServerFn({ method: "GET" })
 				  }
 				| undefined;
 
-			if (sv !== undefined && svs !== undefined) {
-				if (searchType === "circle") {
-					searchFilter = buildHybridFieldMatchSql<CircleTable>(
-						sv,
-						svs,
-						(t) => t.name,
-						"a",
-					);
-				} else if (searchType === "release") {
-					const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
-					searchFilter = (t) =>
-						sql`(EXISTS (SELECT 1 FROM ${collectionRelease} AS r WHERE r.circle_id = ${t.id} AND r.name ILIKE ${svs}) OR (${t.searchVector} @@ ${matchQuery} AND ts_filter(${t.searchVector}, '{b}') @@ ${matchQuery}))`;
-					releaseWhere = {
-						RAW: (r) =>
-							sql`(${r.name} ILIKE ${svs} OR to_tsvector('simple', ${r.name}) @@ ${matchQuery} OR NOT EXISTS (SELECT 1 FROM ${collectionRelease} AS r2 WHERE r2.circle_id = ${r.circleId} AND (r2.name ILIKE ${svs} OR to_tsvector('simple', r2.name) @@ ${matchQuery})))`,
-					};
-				}
+			if (sv !== undefined && searchType === "release") {
+				const matchQuery = buildPrefixTsQuerySql(sv);
+				releaseWhere = {
+					RAW: (r) =>
+						sql`(to_tsvector('simple', ${r.name}) @@ ${matchQuery} OR NOT EXISTS (SELECT 1 FROM ${collectionRelease} AS r2 WHERE r2.circle_id = ${r.circleId} AND to_tsvector('simple', r2.name) @@ ${matchQuery}))`,
+				};
 			}
 
 			const sortResult = applySearchAndSort<CircleTable>({
 				effectiveSort,
 				searchWeight,
-				searchFilter,
 				sv,
 				cursor,
 				cursorValue,
@@ -291,10 +273,8 @@ export const searchCircleOptions = createServerFn({ method: "GET" })
 			return { circles };
 		}
 
-		const escaped = escapeLikePattern(sv);
-		const ilikePattern = `%${escaped}%`;
 		const lowerSv = sv.toLowerCase();
-		const tsQuery = sql`websearch_to_tsquery('simple', ${sv})`;
+		const tsQuery = buildPrefixTsQuerySql(sv);
 
 		const circles = await db
 			.select({
@@ -303,14 +283,13 @@ export const searchCircleOptions = createServerFn({ method: "GET" })
 			})
 			.from(collectionCircle)
 			.where(
-				sql`${collectionCircle.name} ILIKE ${ilikePattern} OR (${collectionCircle.searchVector} @@ ${tsQuery} AND ts_filter(${collectionCircle.searchVector}, '{a}') @@ ${tsQuery})`,
+				sql`(${collectionCircle.searchVector} @@ ${tsQuery} AND ts_filter(${collectionCircle.searchVector}, '{a}') @@ ${tsQuery})`,
 			)
 			.orderBy(
 				sql`CASE
 					WHEN lower(${collectionCircle.name}) = ${lowerSv} THEN 0
 					WHEN starts_with(lower(${collectionCircle.name}), ${lowerSv}) THEN 1
-					WHEN ${collectionCircle.name} ILIKE ${ilikePattern} THEN 2
-					ELSE 3
+					ELSE 2
 				END asc`,
 				sql`lower(${collectionCircle.name}) asc`,
 				asc(collectionCircle.id),
@@ -407,12 +386,6 @@ export const createCircle = createServerFn({ method: "POST" })
 		const { megaLinks, infoLinks, normalizedReleases, statusText, messageId } =
 			prepareCirclePayload(data);
 
-		const searchVector = buildWeightedSearchVector({
-			a: data.name,
-			b: normalizedReleases.map((r) => r.name),
-			c: normalizedReleases.flatMap((r) => r.tracks),
-		});
-
 		const now = new Date();
 
 		const insertedCircle = await db.transaction(async (tx) => {
@@ -428,7 +401,6 @@ export const createCircle = createServerFn({ method: "POST" })
 					messageId,
 					createdAt: now,
 					modifiedAt: now,
-					searchVector,
 				})
 				.returning({ id: collectionCircle.id, name: collectionCircle.name });
 
@@ -650,14 +622,6 @@ export const updateCircle = createServerFn({ method: "POST" })
 					normalizedReleases.flatMap((r) => r.tracks),
 				);
 
-			const searchVector = searchTextChanged
-				? buildWeightedSearchVector({
-						a: data.name,
-						b: normalizedReleases.map((r) => r.name),
-						c: normalizedReleases.flatMap((r) => r.tracks),
-					})
-				: undefined;
-
 			const now = new Date();
 			const [row] = await tx
 				.update(collectionCircle)
@@ -670,7 +634,7 @@ export const updateCircle = createServerFn({ method: "POST" })
 					source: "web",
 					messageId: existing.messageId || messageId,
 					modifiedAt: now,
-					...(searchVector !== undefined ? { searchVector } : {}),
+					...(searchTextChanged ? { searchVector: sql`''::tsvector` } : {}),
 				})
 				.where(eq(collectionCircle.id, data.id))
 				.returning({ id: collectionCircle.id, name: collectionCircle.name });
