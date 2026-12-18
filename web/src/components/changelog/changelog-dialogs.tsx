@@ -133,14 +133,26 @@ function ChangeLogFormInner({
 			try {
 				if (isEdit && entry) {
 					const parsed = updateChangeLogInput.parse({ id: entry.id, ...payload });
-					await updateMutation.mutateAsync(parsed);
+					const res = await updateMutation.mutateAsync(parsed);
 					await queryClient.invalidateQueries({ queryKey: ["changeLogEntries"] });
-					toast.add({ type: "success", title: "Updated changelog entry" });
+					toast.add({
+						type: "success",
+						title: "Updated changelog entry",
+						description: res.crawlQueued
+							? `Queued MEGA rescan for ${value.circle?.name ?? "circle"}.`
+							: undefined,
+					});
 				} else {
 					const parsed = createChangeLogInput.parse(payload);
-					await createMutation.mutateAsync(parsed);
+					const res = await createMutation.mutateAsync(parsed);
 					await queryClient.invalidateQueries({ queryKey: ["changeLogEntries"] });
-					toast.add({ type: "success", title: "Created changelog entry" });
+					toast.add({
+						type: "success",
+						title: "Created changelog entry",
+						description: res.crawlQueued
+							? `Queued MEGA rescan for ${value.circle?.name ?? "circle"}.`
+							: undefined,
+					});
 				}
 				onClose();
 			} catch (err) {

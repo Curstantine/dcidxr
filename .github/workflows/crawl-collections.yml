@@ -1,0 +1,51 @@
+name: Crawl Pending Collections
+
+on:
+  workflow_dispatch:
+    inputs:
+      circle_id:
+        description: "Optional circle ID to crawl immediately (bypasses queue)"
+        required: false
+        type: string
+      circle_name:
+        description: "Optional exact circle name to crawl immediately (bypasses queue)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crawl-pending-collections
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: crawler/go.mod
+          cache-dependency-path: crawler/go.sum
+
+      - name: Sync pending collections from MEGA
+        working-directory: crawler
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CIRCLE_ID: ${{ inputs.circle_id }}
+          CIRCLE_NAME: ${{ inputs.circle_name }}
+        run: |
+          args=(collections sync-pending)
+          if [ -n "$CIRCLE_ID" ]; then
+            args+=(--circle-id "$CIRCLE_ID")
+          fi
+          if [ -n "$CIRCLE_NAME" ]; then
+            args+=(--circle-name "$CIRCLE_NAME")
+          fi
+          go build -o /tmp/crawler ./cmd/crawler
+          /tmp/crawler "${args[@]}"

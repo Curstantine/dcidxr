@@ -9,10 +9,10 @@ import { changeLog, changeLogActionEnum, collectionCircle } from "db/schema";
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
+import { dispatchCircleCrawlWorkflow, shouldTriggerCircleCrawl } from "./crawl-dispatch";
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
-	resolveCircleById,
 	resolveManualMessageId,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
@@ -186,7 +186,26 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
 		const now = new Date();
-		const circle = data.circleId != null ? await resolveCircleById(data.circleId) : null;
+		const circle =
+			data.circleId != null
+				? ((
+						await db
+							.select({
+								id: collectionCircle.id,
+								name: collectionCircle.name,
+								megaLinks: collectionCircle.megaLinks,
+							})
+							.from(collectionCircle)
+							.where(eq(collectionCircle.id, data.circleId))
+							.limit(1)
+					)[0] ?? null)
+				: null;
+
+		if (data.circleId != null && !circle) {
+			setResponseStatus(400);
+			throw new Error("Selected circle does not exist.");
+		}
+
 		const circleId = circle?.id ?? null;
 		const circleName = circle?.name ?? null;
 		const previousFormat = normalizeNullableText(data.previousFormat);
@@ -194,6 +213,8 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 		const collectionMessageId = normalizeNullableText(data.collectionMessageId);
 		const messageId = resolveManualMessageId(data.messageId);
 		const releases = data.releases.filter((r) => r.length > 0);
+		const shouldQueueCrawl =
+			circle !== null && circle.megaLinks.length > 0 && shouldTriggerCircleCrawl(data.action);
 
 		const extraText = [previousFormat, notes].filter(Boolean).join(" ");
 		const searchVector = buildWeightedSearchVector({
@@ -202,32 +223,52 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 			c: extraText,
 		});
 
+		let inserted: { id: number };
 		try {
-			const [inserted] = await db
-				.insert(changeLog)
-				.values({
-					messageId,
-					messageIndex: data.messageIndex,
-					collectionMessageId,
-					createdAt: now,
-					action: data.action,
-					circleName,
-					circleId,
-					releases,
-					previousFormat,
-					notes,
-					modifiedAt: now,
-					searchVector,
-				})
-				.returning({ id: changeLog.id });
+			inserted = await db.transaction(async (tx) => {
+				const [row] = await tx
+					.insert(changeLog)
+					.values({
+						messageId,
+						messageIndex: data.messageIndex,
+						collectionMessageId,
+						createdAt: now,
+						action: data.action,
+						circleName,
+						circleId,
+						releases,
+						previousFormat,
+						notes,
+						modifiedAt: now,
+						searchVector,
+					})
+					.returning({ id: changeLog.id });
 
-			return inserted;
+				if (shouldQueueCrawl && circle) {
+					await tx
+						.update(collectionCircle)
+						.set({ crawlRequestedAt: now })
+						.where(eq(collectionCircle.id, circle.id));
+				}
+
+				return row;
+			});
 		} catch (error) {
 			rethrowDbConstraintError(
 				error,
 				"A changelog entry with this Discord message ID and index already exists.",
 			);
 		}
+
+		if (shouldQueueCrawl && circle) {
+			dispatchCircleCrawlWorkflow({
+				source: "changelog:create",
+				circleId: circle.id,
+				circleName: circle.name,
+			});
+		}
+
+		return { id: inserted.id, crawlQueued: shouldQueueCrawl };
 	});
 
 export const updateChangeLogEntry = createServerFn({ method: "POST" })
@@ -239,6 +280,8 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 				.select({
 					id: changeLog.id,
 					messageId: changeLog.messageId,
+					action: changeLog.action,
+					circleId: changeLog.circleId,
 					circleName: changeLog.circleName,
 					releases: changeLog.releases,
 					previousFormat: changeLog.previousFormat,
@@ -249,7 +292,11 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 				.limit(1),
 			data.circleId != null
 				? db
-						.select({ id: collectionCircle.id, name: collectionCircle.name })
+						.select({
+							id: collectionCircle.id,
+							name: collectionCircle.name,
+							megaLinks: collectionCircle.megaLinks,
+						})
 						.from(collectionCircle)
 						.where(eq(collectionCircle.id, data.circleId))
 						.limit(1)
@@ -275,12 +322,27 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 		const messageId = resolveManualMessageId(data.messageId, existing.messageId);
 		const releases = data.releases.filter((r) => r.length > 0);
 
+		const releasesChanged =
+			existing.releases.length !== releases.length ||
+			existing.releases.some((r, idx) => r !== releases[idx]);
+
+		const crawlRelevantChange =
+			existing.action !== data.action ||
+			(existing.circleId ?? null) !== circleId ||
+			releasesChanged ||
+			(existing.previousFormat ?? null) !== previousFormat;
+
+		const shouldQueueCrawl =
+			circle !== null &&
+			circle.megaLinks.length > 0 &&
+			shouldTriggerCircleCrawl(data.action) &&
+			crawlRelevantChange;
+
 		const searchChanged =
 			(existing.circleName ?? null) !== circleName ||
 			(existing.previousFormat ?? null) !== previousFormat ||
 			(existing.notes ?? null) !== notes ||
-			existing.releases.length !== releases.length ||
-			existing.releases.some((r, idx) => r !== releases[idx]);
+			releasesChanged;
 
 		const extraText = [previousFormat, notes].filter(Boolean).join(" ");
 		const searchVector = searchChanged
@@ -291,32 +353,53 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 				})
 			: undefined;
 
+		const now = new Date();
+		let updated: { id: number };
 		try {
-			const [updated] = await db
-				.update(changeLog)
-				.set({
-					messageId,
-					messageIndex: data.messageIndex,
-					collectionMessageId,
-					action: data.action,
-					circleName,
-					circleId,
-					releases,
-					previousFormat,
-					notes,
-					modifiedAt: new Date(),
-					...(searchVector !== undefined ? { searchVector } : {}),
-				})
-				.where(eq(changeLog.id, data.id))
-				.returning({ id: changeLog.id });
+			updated = await db.transaction(async (tx) => {
+				const [row] = await tx
+					.update(changeLog)
+					.set({
+						messageId,
+						messageIndex: data.messageIndex,
+						collectionMessageId,
+						action: data.action,
+						circleName,
+						circleId,
+						releases,
+						previousFormat,
+						notes,
+						modifiedAt: now,
+						...(searchVector !== undefined ? { searchVector } : {}),
+					})
+					.where(eq(changeLog.id, data.id))
+					.returning({ id: changeLog.id });
 
-			return updated;
+				if (shouldQueueCrawl && circle) {
+					await tx
+						.update(collectionCircle)
+						.set({ crawlRequestedAt: now })
+						.where(eq(collectionCircle.id, circle.id));
+				}
+
+				return row;
+			});
 		} catch (error) {
 			rethrowDbConstraintError(
 				error,
 				"A changelog entry with this Discord message ID and index already exists.",
 			);
 		}
+
+		if (shouldQueueCrawl && circle) {
+			dispatchCircleCrawlWorkflow({
+				source: "changelog:update",
+				circleId: circle.id,
+				circleName: circle.name,
+			});
+		}
+
+		return { id: updated.id, crawlQueued: shouldQueueCrawl };
 	});
 
 export const deleteChangeLogEntry = createServerFn({ method: "POST" })

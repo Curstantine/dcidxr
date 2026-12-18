@@ -432,41 +432,49 @@ func loadChunkReleasesAndTracks(ctx context.Context, pool *pgxpool.Pool, circleI
 	return releasesByCircle, tracksByRelease, nil
 }
 
-func planCircleSync(
-	group model.CrawledGroup,
-	currentCircle existingCircleRow,
+type releaseDiff struct {
+	toDeleteIDs         []int32
+	releasesToInsert    []releaseInsertItem
+	releasesToUpdate    []releaseUpdateItem
+	releaseIDsClearTrk  []int32
+	tracksForUpdatedRel []trackInsertItem
+	relNameChanged      bool
+}
+
+func (d releaseDiff) hasChanges() bool {
+	return len(d.toDeleteIDs) > 0 ||
+		len(d.releasesToInsert) > 0 ||
+		len(d.releasesToUpdate) > 0 ||
+		len(d.releaseIDsClearTrk) > 0
+}
+
+func diffReleasesAndTracks(
+	circleID int32,
+	incomingReleases []model.Release,
 	existing []existingReleaseRow,
 	tracksByRelease map[int32][]string,
-	isNew bool,
-) (*preparedCirclePlan, error) {
-	id := currentCircle.id
+) releaseDiff {
 	existingByLink := make(map[string]existingReleaseRow, len(existing))
 	for _, r := range existing {
 		existingByLink[r.MegaLink] = r
 	}
-	incoming := make(map[string]struct{}, len(group.Releases))
-	for _, r := range group.Releases {
+	incoming := make(map[string]struct{}, len(incomingReleases))
+	for _, r := range incomingReleases {
 		incoming[r.Link] = struct{}{}
 	}
 
-	var toDeleteIDs []int32
+	var diff releaseDiff
 	for _, r := range existing {
 		if _, ok := incoming[r.MegaLink]; !ok {
-			toDeleteIDs = append(toDeleteIDs, r.ID)
+			diff.toDeleteIDs = append(diff.toDeleteIDs, r.ID)
 		}
 	}
 
-	var releasesToInsert []releaseInsertItem
-	var releasesToUpdate []releaseUpdateItem
-	var releaseIDsClearTrk []int32
-	var tracksForUpdatedRel []trackInsertItem
-	relNameChanged := false
-
-	for _, item := range group.Releases {
+	for _, item := range incomingReleases {
 		sizeMB := bytesToMB(item.SizeBytes)
 		current, ok := existingByLink[item.Link]
 		if !ok {
-			releasesToInsert = append(releasesToInsert, releaseInsertItem{
+			diff.releasesToInsert = append(diff.releasesToInsert, releaseInsertItem{
 				name:   item.Name,
 				link:   item.Link,
 				sizeMB: sizeMB,
@@ -477,7 +485,7 @@ func planCircleSync(
 
 		relMetaChanged := current.Name != item.Name || current.SizeMB != sizeMB
 		if current.Name != item.Name {
-			relNameChanged = true
+			diff.relNameChanged = true
 		}
 
 		tracksChanged := false
@@ -493,23 +501,36 @@ func planCircleSync(
 		}
 
 		if relMetaChanged {
-			releasesToUpdate = append(releasesToUpdate, releaseUpdateItem{
+			diff.releasesToUpdate = append(diff.releasesToUpdate, releaseUpdateItem{
 				id:     current.ID,
 				name:   item.Name,
 				sizeMB: sizeMB,
 			})
 		}
 		if tracksChanged {
-			releaseIDsClearTrk = append(releaseIDsClearTrk, current.ID)
+			diff.releaseIDsClearTrk = append(diff.releaseIDsClearTrk, current.ID)
 			for _, f := range item.Files {
-				tracksForUpdatedRel = append(tracksForUpdatedRel, trackInsertItem{
+				diff.tracksForUpdatedRel = append(diff.tracksForUpdatedRel, trackInsertItem{
 					name:      f.Name,
-					circleID:  id,
+					circleID:  circleID,
 					releaseID: current.ID,
 				})
 			}
 		}
 	}
+
+	return diff
+}
+
+func planCircleSync(
+	group model.CrawledGroup,
+	currentCircle existingCircleRow,
+	existing []existingReleaseRow,
+	tracksByRelease map[int32][]string,
+	isNew bool,
+) (*preparedCirclePlan, error) {
+	id := currentCircle.id
+	diff := diffReleasesAndTracks(id, group.Releases, existing, tracksByRelease)
 
 	nextStatus := normalizeStatus(group.Status)
 	nextStatusText := buildStatusText(group, nextStatus)
@@ -522,7 +543,7 @@ func planCircleSync(
 
 	nextCreatedAt := db.ParseTimestamp(group.CreatedAt)
 	nextModAt := db.ParseTimestamp(group.ModifiedAt)
-	hasRelChanges := len(toDeleteIDs) > 0 || len(releasesToInsert) > 0 || len(releasesToUpdate) > 0 || len(releaseIDsClearTrk) > 0
+	hasRelChanges := diff.hasChanges()
 	if !isNew && !metaChanged && !hasRelChanges {
 		needsMod := db.NeedsModifiedAtUpdate(currentCircle.modifiedAt, nextModAt)
 		needsCreated := db.NeedsCreatedAtUpdate(currentCircle.createdAt, nextCreatedAt)
@@ -541,10 +562,10 @@ func planCircleSync(
 
 	searchChanged := isNew ||
 		currentCircle.name != group.Circle ||
-		len(toDeleteIDs) > 0 ||
-		len(releasesToInsert) > 0 ||
-		relNameChanged ||
-		len(releaseIDsClearTrk) > 0
+		len(diff.toDeleteIDs) > 0 ||
+		len(diff.releasesToInsert) > 0 ||
+		diff.relNameChanged ||
+		len(diff.releaseIDsClearTrk) > 0
 
 	var search db.WeightedSearchFields
 	if searchChanged {
@@ -567,11 +588,11 @@ func planCircleSync(
 		circleID:            id,
 		circleName:          group.Circle,
 		isNew:               isNew,
-		toDeleteIDs:         toDeleteIDs,
-		releasesToInsert:    releasesToInsert,
-		releasesToUpdate:    releasesToUpdate,
-		releaseIDsClearTrk:  releaseIDsClearTrk,
-		tracksForUpdatedRel: tracksForUpdatedRel,
+		toDeleteIDs:         diff.toDeleteIDs,
+		releasesToInsert:    diff.releasesToInsert,
+		releasesToUpdate:    diff.releasesToUpdate,
+		releaseIDsClearTrk:  diff.releaseIDsClearTrk,
+		tracksForUpdatedRel: diff.tracksForUpdatedRel,
 		nextLinks:           group.Links,
 		nextStatus:          nextStatus,
 		nextStatusText:      nextStatusText,

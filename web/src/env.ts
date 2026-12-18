@@ -18,6 +18,10 @@ export const env = createEnv({
 			),
 		),
 		R2_PUBLIC_URL: z.optional(z.string().check(z.url())),
+		GITHUB_DISPATCH_TOKEN: z.optional(z.string()),
+		GITHUB_REPO: z.optional(z.string()),
+		GITHUB_CRAWL_WORKFLOW: z.optional(z.string()),
+		GITHUB_CRAWL_REF: z.optional(z.string()),
 	},
 
 	/**

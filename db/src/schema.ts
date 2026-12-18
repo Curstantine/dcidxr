@@ -116,6 +116,7 @@ export const collectionCircle = pgTable(
 		messageId: text("message_id"),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		modifiedAt: timestamp("modified_at", { withTimezone: true }),
+		crawlRequestedAt: timestamp("crawl_requested_at", { withTimezone: true }),
 		searchVector: tsvector("search_vector")
 			.notNull()
 			.default(sql`''::tsvector`),
@@ -130,6 +131,9 @@ export const collectionCircle = pgTable(
 		),
 		index("collection_circles_message_id_idx").on(table.messageId),
 		index("collection_circles_search_vector_idx").using("gin", table.searchVector),
+		index("collection_circles_crawl_requested_at_idx")
+			.on(table.crawlRequestedAt)
+			.where(sql`${table.crawlRequestedAt} IS NOT NULL`),
 	],
 );
 

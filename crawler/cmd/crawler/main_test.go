@@ -49,6 +49,11 @@ func TestParseCLIArgs(t *testing.T) {
 	if err != nil || !opts.forceFull || !slices.Equal(opts.positional, []string{"ost", "check-links"}) {
 		t.Fatalf("parseCLIArgs(ost check-links) = (%+v, %v)", opts, err)
 	}
+
+	opts, err = parseCLIArgs([]string{"collections", "sync-pending", "--circle-id", "42", "--circle-name", "IOSYS", "--limit", "10"})
+	if err != nil || opts.circleID != 42 || opts.circleName != "IOSYS" || opts.limit != 10 || !slices.Equal(opts.positional, []string{"collections", "sync-pending"}) {
+		t.Fatalf("parseCLIArgs(collections sync-pending) = (%+v, %v)", opts, err)
+	}
 }
 
 func TestRunHelpAndErrors(t *testing.T) {
@@ -64,5 +69,8 @@ func TestRunHelpAndErrors(t *testing.T) {
 	}
 	if err := run(t.Context(), []string{"--dir", dir, "nope", "transform"}); err == nil {
 		t.Error("expected unknown command error")
+	}
+	if err := run(t.Context(), []string{"--dir", dir, "collections", "sync-pending", "--circle-id", "-1"}); err == nil {
+		t.Error("expected invalid --circle-id error")
 	}
 }

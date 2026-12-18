@@ -37,6 +37,7 @@ go test ./...
 ./bin/crawler collections transform [inputPath] [outputPath]
 ./bin/crawler collections crawl [inputPath] [outputPath]
 ./bin/crawler collections push [inputPath]
+./bin/crawler collections sync-pending [--circle-id <id>] [--circle-name <name>] [--limit <n>]
 
 ./bin/crawler <misc|ost|upload> download-images [inputPath] [manifestPath]
 ./bin/crawler <misc|ost|upload> upload-images [inputPath] [outputPath]

@@ -38,6 +38,7 @@ func printUsage(w io.Writer) {
   crawler [--dir <path>] collections transform [inputPath] [outputPath]
   crawler [--dir <path>] [--force-full] collections crawl [inputPath] [outputPath]
   crawler [--dir <path>] [--force-full] collections push [inputPath]
+  crawler [--dir <path>] [--circle-id <id>] [--circle-name <name>] [--limit <n>] collections sync-pending
   crawler [--dir <path>] [--force-full] missing all
   crawler [--dir <path>] missing fetch [outputPath] [channelId]
   crawler [--dir <path>] missing transform [inputPath] [outputPath]
@@ -64,6 +65,8 @@ type cliOptions struct {
 	aliveTTL      time.Duration
 	unknownTTL    time.Duration
 	limit         int
+	circleID      int
+	circleName    string
 	positional    []string
 	showHelp      bool
 }
@@ -85,7 +88,9 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 	recheckDeadFlag := fs.Bool("recheck-dead", false, "re-check links previously marked dead")
 	aliveTTLFlag := fs.Duration("alive-ttl", linkcheck.DefaultAliveTTL, "TTL before re-checking alive links")
 	unknownTTLFlag := fs.Duration("unknown-ttl", linkcheck.DefaultUnknownTTL, "TTL before re-checking unknown links")
-	limitFlag := fs.Int("limit", 0, "maximum number of unique URLs to check per run (0 = unlimited)")
+	limitFlag := fs.Int("limit", 0, "maximum number of unique URLs or pending circles to process per run (0 = unlimited)")
+	circleIDFlag := fs.Int("circle-id", 0, "target a specific collection_circle.id in 'collections sync-pending'")
+	circleNameFlag := fs.String("circle-name", "", "target a specific collection_circle.name in 'collections sync-pending'")
 
 	var positional []string
 	rem := cleaned
@@ -100,6 +105,8 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 					aliveTTL:      *aliveTTLFlag,
 					unknownTTL:    *unknownTTLFlag,
 					limit:         *limitFlag,
+					circleID:      *circleIDFlag,
+					circleName:    *circleNameFlag,
 					showHelp:      true,
 				}, nil
 			}
@@ -121,6 +128,8 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 		aliveTTL:      *aliveTTLFlag,
 		unknownTTL:    *unknownTTLFlag,
 		limit:         *limitFlag,
+		circleID:      *circleIDFlag,
+		circleName:    *circleNameFlag,
 		positional:    positional,
 	}, nil
 }
@@ -374,6 +383,15 @@ func run(ctx context.Context, args []string) error {
 			return collections.Crawl(ctx, cfg, inputArg, outputArg, nil)
 		case "push":
 			return collections.Push(ctx, cfg, inputArg, nil)
+		case "sync-pending":
+			if opts.circleID < 0 {
+				return fmt.Errorf("invalid --circle-id %d: must be >= 0", opts.circleID)
+			}
+			return collections.SyncPending(ctx, cfg, collections.SyncPendingOptions{
+				CircleID:   int32(opts.circleID),
+				CircleName: opts.circleName,
+				Limit:      opts.limit,
+			}, nil)
 		}
 	case model.GroupMissing:
 		switch action {
