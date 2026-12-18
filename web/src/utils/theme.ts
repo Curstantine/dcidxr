@@ -7,7 +7,8 @@ export const THEMES = [
 
 export type Theme = (typeof THEMES)[number]["value"];
 
-export const THEME_STORAGE_KEY = "theme";
+export const THEME_STORAGE_KEY = "dcidxr:theme";
+export const THEME_DEFAULT = "default";
 
 export function isTheme(value: unknown): value is Theme {
 	return THEMES.some((t) => t.value === value);
@@ -16,18 +17,18 @@ export function isTheme(value: unknown): value is Theme {
 export function readStoredTheme(): Theme {
 	try {
 		const value = localStorage.getItem(THEME_STORAGE_KEY);
-		return isTheme(value) ? value : "default";
+		return isTheme(value) ? value : THEME_DEFAULT;
 	} catch {
-		return "default";
+		return THEME_DEFAULT;
 	}
 }
 
 export function applyTheme(theme: Theme) {
-	if (theme === "default") delete document.documentElement.dataset.theme;
+	if (theme === THEME_DEFAULT) delete document.documentElement.dataset.theme;
 	else document.documentElement.dataset.theme = theme;
 
 	try {
-		if (theme === "default") localStorage.removeItem(THEME_STORAGE_KEY);
+		if (theme === THEME_DEFAULT) localStorage.removeItem(THEME_STORAGE_KEY);
 		else localStorage.setItem(THEME_STORAGE_KEY, theme);
 	} catch {
 		// Storage may be unavailable; theme still applies for this session.
@@ -35,4 +36,4 @@ export function applyTheme(theme: Theme) {
 }
 
 /** Inline script run before paint to avoid a flash of the wrong theme. */
-export const THEME_INIT_SCRIPT = `try{var t=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});if(${JSON.stringify(THEMES.map((x) => x.value).filter((v) => v !== "default"))}.indexOf(t)>-1)document.documentElement.dataset.theme=t}catch(e){}`;
+export const THEME_INIT_SCRIPT = `try{var t=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});if(${JSON.stringify(THEMES.map((x) => x.value).filter((v) => v !== THEME_DEFAULT))}.indexOf(t)>-1)document.documentElement.dataset.theme=t}catch(e){}`;
