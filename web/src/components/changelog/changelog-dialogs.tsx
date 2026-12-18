@@ -137,9 +137,9 @@ function ChangeLogFormInner({
 					toast.add({
 						type: "success",
 						title: "Updated changelog entry",
-						description: res.crawlQueued
-							? `Queued MEGA rescan for ${value.circle?.name ?? "circle"}.`
-							: undefined,
+						description: res.circleSyncQueued
+							? `Queued MEGA rescan for ${value.circle?.name ?? "circle"} and indexing.`
+							: "Queued search indexing.",
 					});
 				} else {
 					const parsed = createChangeLogInput.parse(payload);
@@ -148,9 +148,9 @@ function ChangeLogFormInner({
 					toast.add({
 						type: "success",
 						title: "Created changelog entry",
-						description: res.crawlQueued
-							? `Queued MEGA rescan for ${value.circle?.name ?? "circle"}.`
-							: undefined,
+						description: res.circleSyncQueued
+							? `Queued MEGA rescan for ${value.circle?.name ?? "circle"} and indexing.`
+							: "Queued search indexing.",
 					});
 				}
 				onClose();

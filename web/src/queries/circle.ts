@@ -35,6 +35,11 @@ import {
 	sortOptionSchema,
 } from "./search-helpers";
 import {
+	deletePendingSync,
+	dispatchPendingSyncWorkflow,
+	enqueuePendingSync,
+} from "./sync-dispatch";
+import {
 	httpUrlSchema,
 	idInputSchema,
 	infoLinkMutationInput,
@@ -410,8 +415,8 @@ export const createCircle = createServerFn({ method: "POST" })
 
 		const now = new Date();
 
-		return await db.transaction(async (tx) => {
-			const [insertedCircle] = await tx
+		const insertedCircle = await db.transaction(async (tx) => {
+			const [row] = await tx
 				.insert(collectionCircle)
 				.values({
 					name: data.name,
@@ -432,7 +437,7 @@ export const createCircle = createServerFn({ method: "POST" })
 					.insert(collectionRelease)
 					.values(
 						normalizedReleases.map((rel) => ({
-							circleId: insertedCircle.id,
+							circleId: row.id,
 							name: rel.name,
 							sizeMb: rel.sizeMb,
 							megaLink: rel.megaLink,
@@ -442,7 +447,7 @@ export const createCircle = createServerFn({ method: "POST" })
 
 				const trackRows = normalizedReleases.flatMap((rel, idx) =>
 					rel.tracks.map((trackName) => ({
-						circleId: insertedCircle.id,
+						circleId: row.id,
 						releaseId: insertedReleases[idx].id,
 						name: trackName,
 					})),
@@ -453,10 +458,24 @@ export const createCircle = createServerFn({ method: "POST" })
 				}
 			}
 
-			await linkUnlinkedCircleReferences(tx, insertedCircle.id, insertedCircle.name);
+			await linkUnlinkedCircleReferences(tx, row.id, row.name);
+			await enqueuePendingSync(
+				tx,
+				[{ entityType: "collection_circle", entityId: row.id }],
+				now,
+			);
 
-			return insertedCircle;
+			return row;
 		});
+
+		dispatchPendingSyncWorkflow({
+			source: "circle:create",
+			entityType: "collection_circle",
+			entityId: insertedCircle.id,
+			label: insertedCircle.name,
+		});
+
+		return { ...insertedCircle, syncQueued: true, hasMegaLinks: megaLinks.length > 0 };
 	});
 
 export const updateCircle = createServerFn({ method: "POST" })
@@ -466,7 +485,7 @@ export const updateCircle = createServerFn({ method: "POST" })
 		const { megaLinks, infoLinks, normalizedReleases, statusText, messageId } =
 			prepareCirclePayload(data);
 
-		return await db.transaction(async (tx) => {
+		const updatedCircle = await db.transaction(async (tx) => {
 			const [existing] = await tx
 				.select({ id: collectionCircle.id, name: collectionCircle.name })
 				.from(collectionCircle)
@@ -635,7 +654,8 @@ export const updateCircle = createServerFn({ method: "POST" })
 					})
 				: undefined;
 
-			const [updatedCircle] = await tx
+			const now = new Date();
+			const [row] = await tx
 				.update(collectionCircle)
 				.set({
 					name: data.name,
@@ -645,28 +665,50 @@ export const updateCircle = createServerFn({ method: "POST" })
 					infoLinks,
 					source: "web",
 					messageId,
-					modifiedAt: new Date(),
+					modifiedAt: now,
 					...(searchVector !== undefined ? { searchVector } : {}),
 				})
 				.where(eq(collectionCircle.id, data.id))
 				.returning({ id: collectionCircle.id, name: collectionCircle.name });
 
-			if (existing.name.trim().toLowerCase() !== updatedCircle.name.trim().toLowerCase()) {
-				await linkUnlinkedCircleReferences(tx, updatedCircle.id, updatedCircle.name);
+			if (existing.name.trim().toLowerCase() !== row.name.trim().toLowerCase()) {
+				await linkUnlinkedCircleReferences(tx, row.id, row.name);
 			}
 
-			return updatedCircle;
+			await enqueuePendingSync(
+				tx,
+				[{ entityType: "collection_circle", entityId: row.id }],
+				now,
+			);
+
+			return row;
 		});
+
+		dispatchPendingSyncWorkflow({
+			source: "circle:update",
+			entityType: "collection_circle",
+			entityId: updatedCircle.id,
+			label: updatedCircle.name,
+		});
+
+		return { ...updatedCircle, syncQueued: true, hasMegaLinks: megaLinks.length > 0 };
 	});
 
 export const deleteCircle = createServerFn({ method: "POST" })
 	.validator(idInputSchema)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
-		const deleted = await db
-			.delete(collectionCircle)
-			.where(eq(collectionCircle.id, id))
-			.returning({ id: collectionCircle.id });
+		const deleted = await db.transaction(async (tx) => {
+			const rows = await tx
+				.delete(collectionCircle)
+				.where(eq(collectionCircle.id, id))
+				.returning({ id: collectionCircle.id });
+
+			if (rows.length > 0) {
+				await deletePendingSync(tx, { entityType: "collection_circle", entityId: id });
+			}
+			return rows;
+		});
 
 		if (deleted.length === 0) {
 			setResponseStatus(404);

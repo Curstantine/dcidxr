@@ -12,7 +12,6 @@ import { deriveReleaseLinkStatus } from "@/utils/links";
 
 import type { ShareLinkStatus } from "@/types/sharing";
 
-import { dispatchLinkCheckWorkflow } from "./crawl-dispatch";
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
@@ -41,6 +40,11 @@ import {
 	validateImageFiles,
 	validateImageKeys,
 } from "./sharing-images";
+import {
+	deletePendingSync,
+	dispatchPendingSyncWorkflow,
+	enqueuePendingSync,
+} from "./sync-dispatch";
 import {
 	assertFormData,
 	httpUrlSchema,
@@ -320,7 +324,7 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 	.handler(async ({ data }) => {
 		const prepared = prepareSharingPayload(data);
 		const now = new Date();
-		const shouldQueueLinkCheck = prepared.downloadLinks.length > 0;
+		const hasPendingLinks = prepared.downloadLinks.length > 0;
 		const searchVector = buildWeightedSearchVector({
 			a: data.title,
 			b: prepared.artist,
@@ -329,41 +333,48 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 		});
 
 		try {
-			const [inserted] = await db
-				.insert(sharedRelease)
-				.values({
-					channel: data.channel,
-					source: "web",
-					messageId: prepared.messageId,
-					createdAt: now,
-					authorName: prepared.authorName,
-					title: data.title,
-					event: prepared.event,
-					artist: prepared.artist,
-					catalog: prepared.catalog,
-					format: prepared.format,
-					formatKind: data.formatKind,
-					genre: prepared.genre,
-					downloadLinks: prepared.downloadLinks,
-					infoLinks: prepared.infoLinks,
-					images: prepared.images,
-					notes: prepared.notes,
-					modifiedAt: now,
-					linkCheckRequestedAt: shouldQueueLinkCheck ? now : null,
-					searchVector,
-				})
-				.returning({ id: sharedRelease.id, title: sharedRelease.title });
+			const inserted = await db.transaction(async (tx) => {
+				const [row] = await tx
+					.insert(sharedRelease)
+					.values({
+						channel: data.channel,
+						source: "web",
+						messageId: prepared.messageId,
+						createdAt: now,
+						authorName: prepared.authorName,
+						title: data.title,
+						event: prepared.event,
+						artist: prepared.artist,
+						catalog: prepared.catalog,
+						format: prepared.format,
+						formatKind: data.formatKind,
+						genre: prepared.genre,
+						downloadLinks: prepared.downloadLinks,
+						infoLinks: prepared.infoLinks,
+						images: prepared.images,
+						notes: prepared.notes,
+						modifiedAt: now,
+						searchVector,
+					})
+					.returning({ id: sharedRelease.id, title: sharedRelease.title });
 
-			if (shouldQueueLinkCheck) {
-				dispatchLinkCheckWorkflow({
-					source: "sharing:create",
-					releaseId: inserted.id,
-					channel: data.channel,
-					title: inserted.title,
-				});
-			}
+				await enqueuePendingSync(
+					tx,
+					[{ entityType: "shared_release", entityId: row.id }],
+					now,
+				);
 
-			return { ...inserted, linkCheckQueued: shouldQueueLinkCheck };
+				return row;
+			});
+
+			dispatchPendingSyncWorkflow({
+				source: "sharing:create",
+				entityType: "shared_release",
+				entityId: inserted.id,
+				label: inserted.title,
+			});
+
+			return { ...inserted, syncQueued: true, hasPendingLinks };
 		} catch (error) {
 			rethrowDbConstraintError(
 				error,
@@ -380,7 +391,6 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 			.select({
 				id: sharedRelease.id,
 				downloadLinks: sharedRelease.downloadLinks,
-				linkCheckRequestedAt: sharedRelease.linkCheckRequestedAt,
 				images: sharedRelease.images,
 				title: sharedRelease.title,
 				artist: sharedRelease.artist,
@@ -415,19 +425,10 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 		const hasNewDownloadLink = mergedDownloadLinks.some(
 			(link) => !existingLinksByUrl.has(link.url),
 		);
-		const downloadLinksChanged =
-			existing.downloadLinks.length !== mergedDownloadLinks.length ||
-			existing.downloadLinks.some(
-				(link, idx) =>
-					link.url !== mergedDownloadLinks[idx]?.url ||
-					(link.label ?? null) !== (mergedDownloadLinks[idx]?.label ?? null),
-			);
 		const hasUncheckedLink = mergedDownloadLinks.some(
 			(link) => !("status" in link && link.status),
 		);
-		const shouldQueueLinkCheck =
-			hasNewDownloadLink ||
-			(downloadLinksChanged && hasUncheckedLink && existing.linkCheckRequestedAt !== null);
+		const hasPendingLinks = hasNewDownloadLink || hasUncheckedLink;
 
 		const searchChanged =
 			existing.title !== data.title ||
@@ -448,55 +449,60 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 
 		const now = new Date();
 		try {
-			const [updated] = await db
-				.update(sharedRelease)
-				.set({
-					source: "web",
-					messageId: prepared.messageId,
-					authorName: prepared.authorName,
-					title: data.title,
-					event: prepared.event,
-					artist: prepared.artist,
-					catalog: prepared.catalog,
-					format: prepared.format,
-					formatKind: data.formatKind,
-					genre: prepared.genre,
-					downloadLinks: mergedDownloadLinks,
-					linkStatus: nextLinkStatus,
-					infoLinks: prepared.infoLinks,
-					images: prepared.images,
-					notes: prepared.notes,
-					modifiedAt: now,
-					...(shouldQueueLinkCheck
-						? { linkCheckRequestedAt: now }
-						: !hasUncheckedLink
-							? { linkCheckRequestedAt: null }
-							: {}),
-					...(searchVector !== undefined ? { searchVector } : {}),
-				})
-				.where(and(eq(sharedRelease.id, data.id), eq(sharedRelease.channel, data.channel)))
-				.returning({ id: sharedRelease.id, title: sharedRelease.title });
+			const updated = await db.transaction(async (tx) => {
+				const [row] = await tx
+					.update(sharedRelease)
+					.set({
+						source: "web",
+						messageId: prepared.messageId,
+						authorName: prepared.authorName,
+						title: data.title,
+						event: prepared.event,
+						artist: prepared.artist,
+						catalog: prepared.catalog,
+						format: prepared.format,
+						formatKind: data.formatKind,
+						genre: prepared.genre,
+						downloadLinks: mergedDownloadLinks,
+						linkStatus: nextLinkStatus,
+						infoLinks: prepared.infoLinks,
+						images: prepared.images,
+						notes: prepared.notes,
+						modifiedAt: now,
+						...(searchVector !== undefined ? { searchVector } : {}),
+					})
+					.where(
+						and(eq(sharedRelease.id, data.id), eq(sharedRelease.channel, data.channel)),
+					)
+					.returning({ id: sharedRelease.id, title: sharedRelease.title });
 
-			if (!updated) {
-				setResponseStatus(404);
-				throw new Error("Release not found.");
-			}
+				if (!row) {
+					setResponseStatus(404);
+					throw new Error("Release not found.");
+				}
+
+				await enqueuePendingSync(
+					tx,
+					[{ entityType: "shared_release", entityId: row.id }],
+					now,
+				);
+
+				return row;
+			});
 
 			const removedKeys = existing.images.filter((key) => !prepared.images.includes(key));
 			if (removedKeys.length > 0) {
 				await deleteUnreferencedR2Keys(removedKeys);
 			}
 
-			if (shouldQueueLinkCheck) {
-				dispatchLinkCheckWorkflow({
-					source: "sharing:update",
-					releaseId: updated.id,
-					channel: data.channel,
-					title: updated.title,
-				});
-			}
+			dispatchPendingSyncWorkflow({
+				source: "sharing:update",
+				entityType: "shared_release",
+				entityId: updated.id,
+				label: updated.title,
+			});
 
-			return { ...updated, linkCheckQueued: shouldQueueLinkCheck };
+			return { ...updated, syncQueued: true, hasPendingLinks };
 		} catch (error) {
 			rethrowDbConstraintError(
 				error,
@@ -509,10 +515,17 @@ export const deleteSharedRelease = createServerFn({ method: "POST" })
 	.validator(deleteSharedReleaseInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id, channel } }) => {
-		const [deleted] = await db
-			.delete(sharedRelease)
-			.where(and(eq(sharedRelease.id, id), eq(sharedRelease.channel, channel)))
-			.returning({ id: sharedRelease.id, images: sharedRelease.images });
+		const deleted = await db.transaction(async (tx) => {
+			const [row] = await tx
+				.delete(sharedRelease)
+				.where(and(eq(sharedRelease.id, id), eq(sharedRelease.channel, channel)))
+				.returning({ id: sharedRelease.id, images: sharedRelease.images });
+
+			if (row) {
+				await deletePendingSync(tx, { entityType: "shared_release", entityId: id });
+			}
+			return row;
+		});
 
 		if (!deleted) {
 			setResponseStatus(404);

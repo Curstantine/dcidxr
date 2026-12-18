@@ -21,6 +21,7 @@ import (
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/collections"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/missing"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/sharing"
+	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/syncpending"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
 )
@@ -32,14 +33,13 @@ func isHelpToken(s string) bool {
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, `Usage:
   crawler [--dir <path>] [--force-full] [--skip-link-check] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] all
+  crawler [--dir <path>] [--entity <all|collections|missing|change-log|sharing|misc|ost|upload>] [--id <id>] [--force-full] [--skip-link-check] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] sync-pending
   crawler [--dir <path>] [--force-full] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] check-links
-  crawler [--dir <path>] [--release-id <id>] [--force-full] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] check-pending-links
   crawler [--dir <path>] [--force-full] collections all
   crawler [--dir <path>] collections fetch [outputPath] [channelId]
   crawler [--dir <path>] collections transform [inputPath] [outputPath]
   crawler [--dir <path>] [--force-full] collections crawl [inputPath] [outputPath]
   crawler [--dir <path>] [--force-full] collections push [inputPath]
-  crawler [--dir <path>] [--circle-id <id>] [--circle-name <name>] [--limit <n>] collections sync-pending
   crawler [--dir <path>] [--force-full] missing all
   crawler [--dir <path>] missing fetch [outputPath] [channelId]
   crawler [--dir <path>] missing transform [inputPath] [outputPath]
@@ -52,7 +52,6 @@ func printUsage(w io.Writer) {
   crawler [--dir <path>] <misc|ost|upload> images [inputPath] [outputPath]
   crawler [--dir <path>] [--force-full] <misc|ost|upload> push [inputPath]
   crawler [--dir <path>] [--force-full] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] <misc|ost|upload> check-links
-  crawler [--dir <path>] [--release-id <id>] [--force-full] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] <misc|ost|upload> check-pending-links
   crawler [--dir <path>] [--force-full] change-log all
   crawler [--dir <path>] change-log fetch [outputPath] [channelId]
   crawler [--dir <path>] change-log transform [inputPath] [outputPath]
@@ -67,9 +66,8 @@ type cliOptions struct {
 	aliveTTL      time.Duration
 	unknownTTL    time.Duration
 	limit         int
-	circleID      int
-	circleName    string
-	releaseID     int
+	entity        string
+	id            int
 	positional    []string
 	showHelp      bool
 }
@@ -87,14 +85,13 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 	fs.SetOutput(io.Discard)
 	dirFlag := fs.String("dir", ".", "working directory for .env.local and dist/")
 	forceFullFlag := fs.Bool("force-full", false, "ignore modified_at timestamps and perform a full sync")
-	skipLinkCheckFlag := fs.Bool("skip-link-check", false, "skip incremental link checking in 'all' runs")
+	skipLinkCheckFlag := fs.Bool("skip-link-check", false, "skip incremental link checking in 'all' or 'sync-pending' runs")
 	recheckDeadFlag := fs.Bool("recheck-dead", false, "re-check links previously marked dead")
 	aliveTTLFlag := fs.Duration("alive-ttl", linkcheck.DefaultAliveTTL, "TTL before re-checking alive links")
 	unknownTTLFlag := fs.Duration("unknown-ttl", linkcheck.DefaultUnknownTTL, "TTL before re-checking unknown links")
-	limitFlag := fs.Int("limit", 0, "maximum number of unique URLs or pending circles to process per run (0 = unlimited)")
-	circleIDFlag := fs.Int("circle-id", 0, "target a specific collection_circle.id in 'collections sync-pending'")
-	circleNameFlag := fs.String("circle-name", "", "target a specific collection_circle.name in 'collections sync-pending'")
-	releaseIDFlag := fs.Int("release-id", 0, "target a specific shared_release.id in 'check-pending-links'")
+	limitFlag := fs.Int("limit", 0, "maximum number of unique URLs or pending rows to process per run (0 = unlimited)")
+	entityFlag := fs.String("entity", syncpending.EntityAll, "entity scope for 'sync-pending' (all, collections, missing, change-log, sharing, misc, ost, upload)")
+	idFlag := fs.Int("id", 0, "target a specific entity ID in 'sync-pending' (requires --entity != all)")
 
 	var positional []string
 	rem := cleaned
@@ -109,9 +106,8 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 					aliveTTL:      *aliveTTLFlag,
 					unknownTTL:    *unknownTTLFlag,
 					limit:         *limitFlag,
-					circleID:      *circleIDFlag,
-					circleName:    *circleNameFlag,
-					releaseID:     *releaseIDFlag,
+					entity:        *entityFlag,
+					id:            *idFlag,
 					showHelp:      true,
 				}, nil
 			}
@@ -133,9 +129,8 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 		aliveTTL:      *aliveTTLFlag,
 		unknownTTL:    *unknownTTLFlag,
 		limit:         *limitFlag,
-		circleID:      *circleIDFlag,
-		circleName:    *circleNameFlag,
-		releaseID:     *releaseIDFlag,
+		entity:        *entityFlag,
+		id:            *idFlag,
 		positional:    positional,
 	}, nil
 }
@@ -349,6 +344,18 @@ func run(ctx context.Context, args []string) error {
 		return runAllDAG(ctx, cfg)
 	}
 
+	if subcommand == "sync-pending" {
+		if isHelpToken(action) {
+			printUsage(os.Stderr)
+			return nil
+		}
+		return syncpending.Run(ctx, cfg, syncpending.Options{
+			Entity: opts.entity,
+			ID:     int32(opts.id),
+			Limit:  opts.limit,
+		}, nil)
+	}
+
 	if subcommand == "check-links" {
 		if isHelpToken(action) {
 			printUsage(os.Stderr)
@@ -357,21 +364,6 @@ func run(ctx context.Context, args []string) error {
 		linkOpts := cfg.LinkCheck
 		linkOpts.Force = cfg.ForceFull
 		return sharing.CheckLinks(ctx, cfg, model.ShareChannels(), nil, linkOpts)
-	}
-
-	if subcommand == "check-pending-links" {
-		if isHelpToken(action) {
-			printUsage(os.Stderr)
-			return nil
-		}
-		if opts.releaseID < 0 {
-			return fmt.Errorf("invalid --release-id %d: must be >= 0", opts.releaseID)
-		}
-		linkOpts := cfg.LinkCheck
-		linkOpts.Force = cfg.ForceFull
-		return sharing.CheckPendingLinks(ctx, cfg, model.ShareChannels(), sharing.CheckPendingLinksOptions{
-			ReleaseID: int32(opts.releaseID),
-		}, nil, linkOpts)
 	}
 
 	if isHelpToken(action) {
@@ -404,15 +396,6 @@ func run(ctx context.Context, args []string) error {
 			return collections.Crawl(ctx, cfg, inputArg, outputArg, nil)
 		case "push":
 			return collections.Push(ctx, cfg, inputArg, nil)
-		case "sync-pending":
-			if opts.circleID < 0 {
-				return fmt.Errorf("invalid --circle-id %d: must be >= 0", opts.circleID)
-			}
-			return collections.SyncPending(ctx, cfg, collections.SyncPendingOptions{
-				CircleID:   int32(opts.circleID),
-				CircleName: opts.circleName,
-				Limit:      opts.limit,
-			}, nil)
 		}
 	case model.GroupMissing:
 		switch action {
@@ -439,15 +422,6 @@ func run(ctx context.Context, args []string) error {
 			linkOpts := cfg.LinkCheck
 			linkOpts.Force = cfg.ForceFull
 			return sharing.CheckLinks(ctx, cfg, []model.ShareChannel{ch}, nil, linkOpts)
-		case "check-pending-links":
-			if opts.releaseID < 0 {
-				return fmt.Errorf("invalid --release-id %d: must be >= 0", opts.releaseID)
-			}
-			linkOpts := cfg.LinkCheck
-			linkOpts.Force = cfg.ForceFull
-			return sharing.CheckPendingLinks(ctx, cfg, []model.ShareChannel{ch}, sharing.CheckPendingLinksOptions{
-				ReleaseID: int32(opts.releaseID),
-			}, nil, linkOpts)
 		}
 	case model.GroupChangeLog:
 		switch action {

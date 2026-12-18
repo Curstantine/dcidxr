@@ -31,6 +31,11 @@ import {
 	sortOptionSchema,
 } from "./search-helpers";
 import {
+	deletePendingSync,
+	dispatchPendingSyncWorkflow,
+	enqueuePendingSync,
+} from "./sync-dispatch";
+import {
 	idInputSchema,
 	nullableTrimmedStringSchema,
 	positiveCoercedIdSchema,
@@ -299,8 +304,8 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 		const now = new Date();
 
 		try {
-			return await db.transaction(async (tx) => {
-				const [inserted] = await tx
+			const inserted = await db.transaction(async (tx) => {
+				const [row] = await tx
 					.insert(missingDiscography)
 					.values({
 						circleName: circle.name,
@@ -321,7 +326,7 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 				if (data.releases.length > 0) {
 					await tx.insert(missingRelease).values(
 						data.releases.map((rel, index) => ({
-							discographyId: inserted.id,
+							discographyId: row.id,
 							format: rel.format,
 							formatLabel: rel.formatLabel,
 							content: rel.content,
@@ -330,8 +335,23 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 					);
 				}
 
-				return inserted;
+				await enqueuePendingSync(
+					tx,
+					[{ entityType: "missing_discography", entityId: row.id }],
+					now,
+				);
+
+				return row;
 			});
+
+			dispatchPendingSyncWorkflow({
+				source: "missing:create",
+				entityType: "missing_discography",
+				entityId: inserted.id,
+				label: inserted.circleName,
+			});
+
+			return { ...inserted, syncQueued: true };
 		} catch (error) {
 			rethrowDbConstraintError(
 				error,
@@ -347,7 +367,7 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 		const notes = normalizeNullableText(data.notes);
 
 		try {
-			return await db.transaction(async (tx) => {
+			const updated = await db.transaction(async (tx) => {
 				const [existing] = await tx
 					.select({
 						id: missingDiscography.id,
@@ -401,7 +421,8 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 						})
 					: undefined;
 
-				const [updated] = await tx
+				const now = new Date();
+				const [row] = await tx
 					.update(missingDiscography)
 					.set({
 						circleName: circle.name,
@@ -410,7 +431,7 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 						messageId,
 						messageIndex: data.messageIndex,
 						notes,
-						modifiedAt: new Date(),
+						modifiedAt: now,
 						...(searchVector !== undefined ? { searchVector } : {}),
 					})
 					.where(eq(missingDiscography.id, data.id))
@@ -437,8 +458,23 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 					}
 				}
 
-				return updated;
+				await enqueuePendingSync(
+					tx,
+					[{ entityType: "missing_discography", entityId: row.id }],
+					now,
+				);
+
+				return row;
 			});
+
+			dispatchPendingSyncWorkflow({
+				source: "missing:update",
+				entityType: "missing_discography",
+				entityId: updated.id,
+				label: updated.circleName,
+			});
+
+			return { ...updated, syncQueued: true };
 		} catch (error) {
 			rethrowDbConstraintError(
 				error,
@@ -451,10 +487,17 @@ export const deleteMissingDiscography = createServerFn({ method: "POST" })
 	.validator(idInputSchema)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
-		const deleted = await db
-			.delete(missingDiscography)
-			.where(eq(missingDiscography.id, id))
-			.returning({ id: missingDiscography.id });
+		const deleted = await db.transaction(async (tx) => {
+			const rows = await tx
+				.delete(missingDiscography)
+				.where(eq(missingDiscography.id, id))
+				.returning({ id: missingDiscography.id });
+
+			if (rows.length > 0) {
+				await deletePendingSync(tx, { entityType: "missing_discography", entityId: id });
+			}
+			return rows;
+		});
 
 		if (deleted.length === 0) {
 			setResponseStatus(404);

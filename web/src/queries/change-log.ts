@@ -9,7 +9,6 @@ import { changeLog, changeLogActionEnum, collectionCircle } from "db/schema";
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
-import { dispatchCircleCrawlWorkflow, shouldTriggerCircleCrawl } from "./crawl-dispatch";
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
@@ -28,6 +27,13 @@ import {
 	type SortPageParam,
 	sortOptionSchema,
 } from "./search-helpers";
+import {
+	deletePendingSync,
+	dispatchPendingSyncWorkflow,
+	enqueuePendingSync,
+	type PendingSyncTarget,
+	shouldTriggerCircleCrawl,
+} from "./sync-dispatch";
 import { idInputSchema, nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
 
 import { db } from "@/db";
@@ -255,12 +261,13 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 					})
 					.returning({ id: changeLog.id });
 
+				const targets: PendingSyncTarget[] = [
+					{ entityType: "change_log", entityId: row.id },
+				];
 				if (shouldQueueCrawl && circle) {
-					await tx
-						.update(collectionCircle)
-						.set({ crawlRequestedAt: now })
-						.where(eq(collectionCircle.id, circle.id));
+					targets.push({ entityType: "collection_circle", entityId: circle.id });
 				}
+				await enqueuePendingSync(tx, targets, now);
 
 				return row;
 			});
@@ -271,15 +278,14 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 			);
 		}
 
-		if (shouldQueueCrawl && circle) {
-			dispatchCircleCrawlWorkflow({
-				source: "changelog:create",
-				circleId: circle.id,
-				circleName: circle.name,
-			});
-		}
+		dispatchPendingSyncWorkflow({
+			source: "changelog:create",
+			entityType: "change_log",
+			entityId: inserted.id,
+			label: circle?.name,
+		});
 
-		return { id: inserted.id, crawlQueued: shouldQueueCrawl };
+		return { id: inserted.id, syncQueued: true, circleSyncQueued: shouldQueueCrawl };
 	});
 
 export const updateChangeLogEntry = createServerFn({ method: "POST" })
@@ -386,12 +392,13 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 					.where(eq(changeLog.id, data.id))
 					.returning({ id: changeLog.id });
 
+				const targets: PendingSyncTarget[] = [
+					{ entityType: "change_log", entityId: row.id },
+				];
 				if (shouldQueueCrawl && circle) {
-					await tx
-						.update(collectionCircle)
-						.set({ crawlRequestedAt: now })
-						.where(eq(collectionCircle.id, circle.id));
+					targets.push({ entityType: "collection_circle", entityId: circle.id });
 				}
+				await enqueuePendingSync(tx, targets, now);
 
 				return row;
 			});
@@ -402,25 +409,31 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 			);
 		}
 
-		if (shouldQueueCrawl && circle) {
-			dispatchCircleCrawlWorkflow({
-				source: "changelog:update",
-				circleId: circle.id,
-				circleName: circle.name,
-			});
-		}
+		dispatchPendingSyncWorkflow({
+			source: "changelog:update",
+			entityType: "change_log",
+			entityId: updated.id,
+			label: circle?.name,
+		});
 
-		return { id: updated.id, crawlQueued: shouldQueueCrawl };
+		return { id: updated.id, syncQueued: true, circleSyncQueued: shouldQueueCrawl };
 	});
 
 export const deleteChangeLogEntry = createServerFn({ method: "POST" })
 	.validator(idInputSchema)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
-		const deleted = await db
-			.delete(changeLog)
-			.where(eq(changeLog.id, id))
-			.returning({ id: changeLog.id });
+		const deleted = await db.transaction(async (tx) => {
+			const rows = await tx
+				.delete(changeLog)
+				.where(eq(changeLog.id, id))
+				.returning({ id: changeLog.id });
+
+			if (rows.length > 0) {
+				await deletePendingSync(tx, { entityType: "change_log", entityId: id });
+			}
+			return rows;
+		});
 
 		if (deleted.length === 0) {
 			setResponseStatus(404);

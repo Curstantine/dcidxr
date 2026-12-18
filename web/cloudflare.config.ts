@@ -23,9 +23,8 @@ export default defineConfig(({ mode }) => ({
 			R2_PUBLIC_URL: bindings.text("https://assets.corrupt.zip"),
 			GITHUB_DISPATCH_TOKEN: bindings.secret(),
 			GITHUB_REPO: bindings.text("Curstantine/dcidxr"),
-			GITHUB_CRAWL_WORKFLOW: bindings.text("crawl-collections.yml"),
-			GITHUB_LINK_CHECK_WORKFLOW: bindings.text("check-links.yml"),
-			GITHUB_CRAWL_REF: bindings.text("master"),
+			GITHUB_SYNC_WORKFLOW: bindings.text("sync-pending.yml"),
+			GITHUB_SYNC_REF: bindings.text("master"),
 			HYPERDRIVE_CACHE_DISABLED: bindings.hyperdrive({
 				id: "0c0b9ca73e0d4beb9fbd78f46b61f4f5",
 			}),

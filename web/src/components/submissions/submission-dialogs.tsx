@@ -591,7 +591,7 @@ export function QuickApproveSubmissionDialog({
 		successMessage: (_target, saved) =>
 			`Approved & published "${saved.title}" to ${getShareChannelTag(saved.channel)}`,
 		successDescription: (_target, saved) =>
-			saved.linkCheckQueued ? "Queued download link check." : undefined,
+			saved.hasPendingLinks ? "Queued link check and indexing." : "Queued search indexing.",
 		errorMessage: "Failed to approve submission.",
 		onClose,
 	});

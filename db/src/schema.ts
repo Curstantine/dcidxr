@@ -8,6 +8,7 @@ import {
 	jsonb,
 	pgEnum,
 	pgTable,
+	primaryKey,
 	serial,
 	text,
 	timestamp,
@@ -53,6 +54,12 @@ export const serverMetaKeyEnum = pgEnum("server_meta_key", [
 	"last_upload_links_checked",
 	"last_change_log_indexed",
 	"status_announcement",
+]);
+export const syncEntityTypeEnum = pgEnum("sync_entity_type", [
+	"collection_circle",
+	"missing_discography",
+	"change_log",
+	"shared_release",
 ]);
 
 export type SharedLinkCheckStatus = "alive" | "dead" | "unknown";
@@ -119,7 +126,6 @@ export const collectionCircle = pgTable(
 		messageId: text("message_id"),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		modifiedAt: timestamp("modified_at", { withTimezone: true }),
-		crawlRequestedAt: timestamp("crawl_requested_at", { withTimezone: true }),
 		searchVector: tsvector("search_vector")
 			.notNull()
 			.default(sql`''::tsvector`),
@@ -134,9 +140,6 @@ export const collectionCircle = pgTable(
 		),
 		index("collection_circles_message_id_idx").on(table.messageId),
 		index("collection_circles_search_vector_idx").using("gin", table.searchVector),
-		index("collection_circles_crawl_requested_at_idx")
-			.on(table.crawlRequestedAt)
-			.where(sql`${table.crawlRequestedAt} IS NOT NULL`),
 	],
 );
 
@@ -251,7 +254,6 @@ export const sharedRelease = pgTable(
 		...sharedReleaseContentColumns(),
 		linkStatus: shareLinkStatusEnum("link_status").notNull().default("unchecked"),
 		modifiedAt: timestamp("modified_at", { withTimezone: true }),
-		linkCheckRequestedAt: timestamp("link_check_requested_at", { withTimezone: true }),
 		searchVector: tsvector("search_vector")
 			.notNull()
 			.default(sql`''::tsvector`),
@@ -302,9 +304,6 @@ export const sharedRelease = pgTable(
 		index("shared_releases_event_trgm_idx").using("gin", table.event.op("gin_trgm_ops")),
 		index("shared_releases_images_gin_idx").using("gin", table.images),
 		index("shared_releases_search_vector_idx").using("gin", table.searchVector),
-		index("shared_releases_link_check_requested_at_idx")
-			.on(table.linkCheckRequestedAt)
-			.where(sql`${table.linkCheckRequestedAt} IS NOT NULL`),
 		check(
 			"shared_releases_discord_message_id_check",
 			sql`${table.source} != 'discord' OR ${table.messageId} IS NOT NULL`,
@@ -437,5 +436,18 @@ export const serverMeta = pgTable("server_meta", {
 	key: serverMetaKeyEnum("key").primaryKey(),
 	value: text("value").notNull(),
 });
+
+export const pendingSync = pgTable(
+	"pending_sync",
+	{
+		entityType: syncEntityTypeEnum("entity_type").notNull(),
+		entityId: integer("entity_id").notNull(),
+		requestedAt: timestamp("requested_at", { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.entityType, table.entityId] }),
+		index("pending_sync_requested_at_idx").on(table.requestedAt),
+	],
+);
 
 export * from "./schema.auth.ts";

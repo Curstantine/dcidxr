@@ -193,6 +193,7 @@ function MissingFormInner({
 					toast.add({
 						type: "success",
 						title: `Updated missing entry for ${saved.circleName}`,
+						description: "Queued search indexing.",
 					});
 				} else {
 					const parsed = createMissingInput.parse(payload);
@@ -204,6 +205,7 @@ function MissingFormInner({
 					toast.add({
 						type: "success",
 						title: `Added missing entry for ${saved.circleName}`,
+						description: "Queued search indexing.",
 					});
 				}
 				onClose();

@@ -199,7 +199,13 @@ function CircleFormInner({
 						queryClient.invalidateQueries({ queryKey: ["missingDiscographies"] }),
 						queryClient.invalidateQueries({ queryKey: ["changeLogEntries"] }),
 					]);
-					toast.add({ type: "success", title: `Updated circle ${saved.name}` });
+					toast.add({
+						type: "success",
+						title: `Updated circle ${saved.name}`,
+						description: saved.hasMegaLinks
+							? "Queued MEGA sync and indexing."
+							: "Queued search indexing.",
+					});
 				} else {
 					const parsed = createCircleInput.parse(payload);
 					const saved = await createMutation.mutateAsync(parsed);
@@ -209,7 +215,13 @@ function CircleFormInner({
 						queryClient.invalidateQueries({ queryKey: ["missingDiscographies"] }),
 						queryClient.invalidateQueries({ queryKey: ["changeLogEntries"] }),
 					]);
-					toast.add({ type: "success", title: `Created circle ${saved.name}` });
+					toast.add({
+						type: "success",
+						title: `Created circle ${saved.name}`,
+						description: saved.hasMegaLinks
+							? "Queued MEGA sync and indexing."
+							: "Queued search indexing.",
+					});
 				}
 				onClose();
 			} catch (err) {

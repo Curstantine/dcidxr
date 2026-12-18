@@ -283,7 +283,7 @@ func TestLinkCheckPlannerPendingClearanceLifecycle(t *testing.T) {
 			channel:              model.ShareMisc,
 			expectedDLJSON:       initialJSON,
 			linkStatus:           model.ReleaseLinksUnchecked,
-			linkCheckRequestedAt: &reqAt,
+			pendingRequestedAt: &reqAt,
 			links: []model.SharedDownloadLinkEntry{
 				{URL: "https://pixeldrain.com/u/1", Host: "pixeldrain.com"},
 				{URL: "https://pixeldrain.com/u/2", Host: "pixeldrain.com"},
@@ -349,7 +349,7 @@ func TestLinkCheckPlannerPendingZeroOrFreshLinks(t *testing.T) {
 			channel:              model.ShareMisc,
 			expectedDLJSON:       `[]`,
 			linkStatus:           model.ReleaseLinksUnchecked,
-			linkCheckRequestedAt: &reqAt,
+			pendingRequestedAt: &reqAt,
 			links:                []model.SharedDownloadLinkEntry{},
 		},
 		{
@@ -357,7 +357,7 @@ func TestLinkCheckPlannerPendingZeroOrFreshLinks(t *testing.T) {
 			channel:              model.ShareOST,
 			expectedDLJSON:       `[{"url":"https://mega.nz/file/fresh#k","host":"mega.nz","status":"alive"}]`,
 			linkStatus:           model.ReleaseLinksAlive,
-			linkCheckRequestedAt: &reqAt,
+			pendingRequestedAt: &reqAt,
 			links: []model.SharedDownloadLinkEntry{
 				{URL: "https://mega.nz/file/fresh#k", Host: "mega.nz", Status: model.LinkStatusAlive, CheckedAt: &freshTS},
 			},
@@ -396,7 +396,7 @@ func TestLinkCheckPlannerPendingLimitAndUnappliedProtection(t *testing.T) {
 			channel:              model.ShareMisc,
 			expectedDLJSON:       `[]`,
 			linkStatus:           model.ReleaseLinksUnchecked,
-			linkCheckRequestedAt: &reqAt,
+			pendingRequestedAt: &reqAt,
 			links: []model.SharedDownloadLinkEntry{
 				{URL: "https://pixeldrain.com/u/1", Host: "pixeldrain.com"},
 				{URL: "https://pixeldrain.com/u/2", Host: "pixeldrain.com"},
@@ -407,7 +407,7 @@ func TestLinkCheckPlannerPendingLimitAndUnappliedProtection(t *testing.T) {
 			channel:              model.ShareUpload,
 			expectedDLJSON:       `[]`,
 			linkStatus:           model.ReleaseLinksUnchecked,
-			linkCheckRequestedAt: &reqAt,
+			pendingRequestedAt: &reqAt,
 			links: []model.SharedDownloadLinkEntry{
 				{URL: "https://pixeldrain.com/u/3", Host: "pixeldrain.com"},
 			},
@@ -464,7 +464,7 @@ func TestLinkCheckPlannerConfirmFlushedSkipsConcurrentEdit(t *testing.T) {
 			id:                   1,
 			channel:              model.ShareMisc,
 			expectedDLJSON:       initialJSON,
-			linkCheckRequestedAt: &reqAt,
+			pendingRequestedAt: &reqAt,
 			links: []model.SharedDownloadLinkEntry{
 				{URL: "https://pixeldrain.com/u/1", Host: "pixeldrain.com"},
 			},
@@ -487,7 +487,7 @@ func TestLinkCheckPlannerConfirmFlushedSkipsConcurrentEdit(t *testing.T) {
 	if p.rows[0].expectedDLJSON != initialJSON {
 		t.Errorf("expectedDLJSON changed to %q, want %q", p.rows[0].expectedDLJSON, initialJSON)
 	}
-	if p.rows[0].linkCheckRequestedAt == nil || !p.rows[0].linkCheckRequestedAt.Equal(reqAt) {
-		t.Errorf("linkCheckRequestedAt = %v, want %v", p.rows[0].linkCheckRequestedAt, reqAt)
+	if p.rows[0].pendingRequestedAt == nil || !p.rows[0].pendingRequestedAt.Equal(reqAt) {
+		t.Errorf("pendingRequestedAt = %v, want %v", p.rows[0].pendingRequestedAt, reqAt)
 	}
 }

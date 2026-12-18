@@ -1,29 +1,33 @@
-name: Check Pending Links
+name: Sync Pending Entries
 
 on:
   workflow_dispatch:
     inputs:
-      release_id:
-        description: "Optional shared_release ID to check immediately (bypasses queue)"
-        required: false
-        type: string
-      channel:
-        description: "Sharing channel to scope checks"
+      entity:
+        description: "Entity scope to sync"
         required: false
         type: choice
         default: all
         options:
           - all
+          - collections
+          - missing
+          - change-log
+          - sharing
           - misc
           - ost
           - upload
+      id:
+        description: "Optional entity ID to sync immediately (requires entity != all)"
+        required: false
+        type: string
       force:
-        description: "Force re-check links ignoring TTL"
+        description: "Force full check/sync ignoring TTL"
         required: false
         type: boolean
         default: false
       recheck_dead:
-        description: "Re-check links previously marked dead"
+        description: "Re-check sharing links previously marked dead"
         required: false
         type: boolean
         default: false
@@ -32,11 +36,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: check-pending-links
+  group: sync-pending
   cancel-in-progress: false
 
 jobs:
-  check-links:
+  sync-pending:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -49,22 +53,21 @@ jobs:
           go-version-file: crawler/go.mod
           cache-dependency-path: crawler/go.sum
 
-      - name: Check pending sharing download links
+      - name: Run unified pending sync
         working-directory: crawler
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          RELEASE_ID: ${{ inputs.release_id }}
-          CHANNEL: ${{ inputs.channel }}
+          ENTITY: ${{ inputs.entity }}
+          TARGET_ID: ${{ inputs.id }}
           FORCE: ${{ inputs.force }}
           RECHECK_DEAD: ${{ inputs.recheck_dead }}
         run: |
-          args=()
-          if [ -n "$CHANNEL" ] && [ "$CHANNEL" != "all" ]; then
-            args+=("$CHANNEL")
+          args=(sync-pending)
+          if [ -n "$ENTITY" ] && [ "$ENTITY" != "all" ]; then
+            args+=(--entity "$ENTITY")
           fi
-          args+=(check-pending-links)
-          if [ -n "$RELEASE_ID" ]; then
-            args+=(--release-id "$RELEASE_ID")
+          if [ -n "$TARGET_ID" ]; then
+            args+=(--id "$TARGET_ID")
           fi
           if [ "$FORCE" = "true" ]; then
             args+=(--force-full)

@@ -36,5 +36,6 @@ Guidance for coding agents working in the `dcidxr` monorepo.
     - `missing`: `fetch`, `transform`, `push`
     - `misc` | `ost` | `upload`: `fetch`, `transform`, `download-images`, `upload-images`, `images`, `push`
     - `change-log`: `fetch`, `transform`, `push`
+    - `sync-pending`: unified incremental post-processing for `pending_sync` rows across `collections`, `missing`, `change-log`, and `sharing` (`--entity`, `--id`, `--limit`)
 - `crawler/internal/config/env.go` loads `.env.local` and `.env` from the working directory (or `--dir <path>`).
 - `crawler/internal/db/` handles `pgxpool` connections, Neon wakeup retries, `kagome/v2` IPADIC romaji indexing, and weighted `tsvector` generation.

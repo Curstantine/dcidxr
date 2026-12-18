@@ -50,19 +50,14 @@ func TestParseCLIArgs(t *testing.T) {
 		t.Fatalf("parseCLIArgs(ost check-links) = (%+v, %v)", opts, err)
 	}
 
-	opts, err = parseCLIArgs([]string{"collections", "sync-pending", "--circle-id", "42", "--circle-name", "IOSYS", "--limit", "10"})
-	if err != nil || opts.circleID != 42 || opts.circleName != "IOSYS" || opts.limit != 10 || !slices.Equal(opts.positional, []string{"collections", "sync-pending"}) {
-		t.Fatalf("parseCLIArgs(collections sync-pending) = (%+v, %v)", opts, err)
+	opts, err = parseCLIArgs([]string{"sync-pending", "--entity", "collections", "--id", "42", "--limit", "10", "--force-full", "--skip-link-check"})
+	if err != nil || opts.entity != "collections" || opts.id != 42 || opts.limit != 10 || !opts.forceFull || !opts.skipLinkCheck || !slices.Equal(opts.positional, []string{"sync-pending"}) {
+		t.Fatalf("parseCLIArgs(sync-pending) = (%+v, %v)", opts, err)
 	}
 
-	opts, err = parseCLIArgs([]string{"check-pending-links", "--release-id", "42", "--limit", "10"})
-	if err != nil || opts.releaseID != 42 || opts.limit != 10 || !slices.Equal(opts.positional, []string{"check-pending-links"}) {
-		t.Fatalf("parseCLIArgs(check-pending-links) = (%+v, %v)", opts, err)
-	}
-
-	opts, err = parseCLIArgs([]string{"upload", "check-pending-links", "--force-full", "--release-id", "7"})
-	if err != nil || !opts.forceFull || opts.releaseID != 7 || !slices.Equal(opts.positional, []string{"upload", "check-pending-links"}) {
-		t.Fatalf("parseCLIArgs(upload check-pending-links) = (%+v, %v)", opts, err)
+	opts, err = parseCLIArgs([]string{"sync-pending"})
+	if err != nil || opts.entity != "all" || opts.id != 0 || !slices.Equal(opts.positional, []string{"sync-pending"}) {
+		t.Fatalf("parseCLIArgs(sync-pending defaults) = (%+v, %v)", opts, err)
 	}
 }
 
@@ -80,13 +75,22 @@ func TestRunHelpAndErrors(t *testing.T) {
 	if err := run(t.Context(), []string{"--dir", dir, "nope", "transform"}); err == nil {
 		t.Error("expected unknown command error")
 	}
-	if err := run(t.Context(), []string{"--dir", dir, "collections", "sync-pending", "--circle-id", "-1"}); err == nil {
-		t.Error("expected invalid --circle-id error")
+	if err := run(t.Context(), []string{"--dir", dir, "sync-pending", "--id", "-1", "--entity", "collections"}); err == nil {
+		t.Error("expected invalid --id error")
 	}
-	if err := run(t.Context(), []string{"--dir", dir, "check-pending-links", "--release-id", "-1"}); err == nil {
-		t.Error("expected invalid --release-id error for check-pending-links")
+	if err := run(t.Context(), []string{"--dir", dir, "sync-pending", "--id", "5"}); err == nil {
+		t.Error("expected --id with --entity all error")
 	}
-	if err := run(t.Context(), []string{"--dir", dir, "misc", "check-pending-links", "--release-id", "-1"}); err == nil {
-		t.Error("expected invalid --release-id error for misc check-pending-links")
+	if err := run(t.Context(), []string{"--dir", dir, "sync-pending", "--entity", "bogus"}); err == nil {
+		t.Error("expected unknown --entity error")
+	}
+	if err := run(t.Context(), []string{"--dir", dir, "collections", "sync-pending"}); err == nil {
+		t.Error("expected removed 'collections sync-pending' to fail")
+	}
+	if err := run(t.Context(), []string{"--dir", dir, "check-pending-links"}); err == nil {
+		t.Error("expected removed 'check-pending-links' to fail")
+	}
+	if err := run(t.Context(), []string{"--dir", dir, "misc", "check-pending-links"}); err == nil {
+		t.Error("expected removed 'misc check-pending-links' to fail")
 	}
 }

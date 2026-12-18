@@ -20,7 +20,6 @@ import { loggingMiddleware } from "@/integrations/logging";
 import { MAX_IMAGES_PER_RELEASE } from "@/types/sharing";
 import { DEFAULT_SORT, type SortOption } from "@/types/sort";
 
-import { dispatchLinkCheckWorkflow } from "./crawl-dispatch";
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
@@ -47,6 +46,7 @@ import {
 	validateImageFiles,
 	validateImageKeys,
 } from "./sharing-images";
+import { dispatchPendingSyncWorkflow, enqueuePendingSync } from "./sync-dispatch";
 import {
 	assertFormData,
 	idInputSchema,
@@ -601,7 +601,7 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 			c: event,
 			d: extraText,
 		});
-		const shouldQueueLinkCheck = downloadLinks.length > 0;
+		const hasPendingLinks = downloadLinks.length > 0;
 
 		let previousImages: string[] = [];
 
@@ -669,7 +669,6 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 						images,
 						notes,
 						modifiedAt: now,
-						linkCheckRequestedAt: shouldQueueLinkCheck ? now : null,
 						searchVector,
 					})
 					.returning({
@@ -677,6 +676,12 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 						title: sharedRelease.title,
 						channel: sharedRelease.channel,
 					});
+
+				await enqueuePendingSync(
+					tx,
+					[{ entityType: "shared_release", entityId: inserted.id }],
+					now,
+				);
 
 				await tx
 					.update(sharedReleaseSubmission)
@@ -709,16 +714,14 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 				await deleteUnreferencedR2Keys(removedKeys);
 			}
 
-			if (shouldQueueLinkCheck) {
-				dispatchLinkCheckWorkflow({
-					source: "submission:approve",
-					releaseId: result.id,
-					channel: result.channel,
-					title: result.title,
-				});
-			}
+			dispatchPendingSyncWorkflow({
+				source: "submission:approve",
+				entityType: "shared_release",
+				entityId: result.id,
+				label: result.title,
+			});
 
-			return { ...result, linkCheckQueued: shouldQueueLinkCheck };
+			return { ...result, syncQueued: true, hasPendingLinks };
 		} catch (error) {
 			rethrowDbConstraintError(error, "Failed to approve submission due to a conflict.");
 		}

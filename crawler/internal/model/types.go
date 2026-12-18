@@ -113,6 +113,15 @@ const (
 	MetaStatusAnnouncement   ServerMetaKey = "status_announcement"
 )
 
+type SyncEntityType string
+
+const (
+	SyncEntityCollectionCircle   SyncEntityType = "collection_circle"
+	SyncEntityMissingDiscography SyncEntityType = "missing_discography"
+	SyncEntityChangeLog          SyncEntityType = "change_log"
+	SyncEntitySharedRelease      SyncEntityType = "shared_release"
+)
+
 // Discord export types
 
 type DiscordGuild struct {

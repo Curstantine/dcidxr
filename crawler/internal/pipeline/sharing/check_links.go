@@ -36,21 +36,15 @@ var linksCheckedMetaKeyByChannel = map[model.ShareChannel]model.ServerMetaKey{
 	model.ShareUpload: model.MetaLastUploadLinksChecked,
 }
 
-// CheckPendingLinksOptions configures which releases CheckPendingLinks targets.
-// When ReleaseID is 0, all releases with link_check_requested_at IS NOT NULL in the selected channels are checked.
-type CheckPendingLinksOptions struct {
-	ReleaseID int32
-}
-
 type sharedLinkRow struct {
-	id                   int32
-	channel              model.ShareChannel
-	createdAt            time.Time
-	modifiedAt           *time.Time
-	links                []model.SharedDownloadLinkEntry
-	expectedDLJSON       string
-	linkStatus           model.ShareLinkStatus
-	linkCheckRequestedAt *time.Time
+	id                 int32
+	channel            model.ShareChannel
+	createdAt          time.Time
+	modifiedAt         *time.Time
+	links              []model.SharedDownloadLinkEntry
+	expectedDLJSON     string
+	linkStatus         model.ShareLinkStatus
+	pendingRequestedAt *time.Time
 }
 
 func (r sharedLinkRow) latestActivity() time.Time {
@@ -242,7 +236,7 @@ func buildLinkCheckPlanner(rows []sharedLinkRow, now time.Time, opts linkcheck.O
 	}
 
 	for rIdx := range p.rows {
-		if p.rows[rIdx].linkCheckRequestedAt != nil && p.canClearPendingLocked(rIdx) {
+		if p.rows[rIdx].pendingRequestedAt != nil && p.canClearPendingLocked(rIdx) {
 			p.dirty[rIdx] = struct{}{}
 		}
 	}
@@ -293,8 +287,8 @@ func (p *linkCheckPlanner) drainDirtyUpdates() ([]int, []dirtyRowUpdate, error) 
 			return nil, nil, err
 		}
 		var clearBefore *time.Time
-		if row.linkCheckRequestedAt != nil && p.canClearPendingLocked(rIdx) {
-			t := *row.linkCheckRequestedAt
+		if row.pendingRequestedAt != nil && p.canClearPendingLocked(rIdx) {
+			t := *row.pendingRequestedAt
 			clearBefore = &t
 		}
 		updates = append(updates, dirtyRowUpdate{
@@ -324,7 +318,7 @@ func (p *linkCheckPlanner) confirmFlushed(updates []dirtyRowUpdate, updatedIDs m
 		}
 		p.rows[u.rowIdx].expectedDLJSON = u.dlJSON
 		if u.clearBefore != nil {
-			p.rows[u.rowIdx].linkCheckRequestedAt = nil
+			p.rows[u.rowIdx].pendingRequestedAt = nil
 		}
 	}
 }
@@ -344,7 +338,7 @@ func collectSharedLinkRows(rows pgx.Rows) ([]sharedLinkRow, error) {
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (sharedLinkRow, error) {
 		var r sharedLinkRow
 		var ch, rawLinks, ls string
-		if err := row.Scan(&r.id, &ch, &r.createdAt, &r.modifiedAt, &rawLinks, &ls, &r.linkCheckRequestedAt); err != nil {
+		if err := row.Scan(&r.id, &ch, &r.createdAt, &r.modifiedAt, &rawLinks, &ls); err != nil {
 			return r, err
 		}
 		r.channel = model.ShareChannel(ch)
@@ -369,7 +363,7 @@ func loadRowsForLinkCheck(ctx context.Context, pool *pgxpool.Pool, channels []mo
 	}
 
 	rows, err := pool.Query(ctx, `
-		SELECT id, channel::text, created_at, modified_at, download_links::text, link_status::text, link_check_requested_at
+		SELECT id, channel::text, created_at, modified_at, download_links::text, link_status::text
 		FROM shared_release
 		WHERE channel = ANY($1::share_channel[])
 		ORDER BY created_at DESC, id DESC
@@ -379,50 +373,6 @@ func loadRowsForLinkCheck(ctx context.Context, pool *pgxpool.Pool, channels []mo
 	}
 
 	return collectSharedLinkRows(rows)
-}
-
-func loadPendingRowsForLinkCheck(
-	ctx context.Context,
-	pool *pgxpool.Pool,
-	channels []model.ShareChannel,
-	opts CheckPendingLinksOptions,
-) ([]sharedLinkRow, error) {
-	chNames := make([]string, len(channels))
-	for i, ch := range channels {
-		chNames[i] = string(ch)
-	}
-
-	var (
-		rows pgx.Rows
-		err  error
-	)
-	if opts.ReleaseID > 0 {
-		rows, err = pool.Query(ctx, `
-			SELECT id, channel::text, created_at, modified_at, download_links::text, link_status::text, link_check_requested_at
-			FROM shared_release
-			WHERE id = $1 AND channel = ANY($2::share_channel[])
-		`, opts.ReleaseID, chNames)
-	} else {
-		rows, err = pool.Query(ctx, `
-			SELECT id, channel::text, created_at, modified_at, download_links::text, link_status::text, link_check_requested_at
-			FROM shared_release
-			WHERE channel = ANY($1::share_channel[])
-			  AND link_check_requested_at IS NOT NULL
-			ORDER BY link_check_requested_at ASC, id ASC
-		`, chNames)
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	collected, err := collectSharedLinkRows(rows)
-	if err != nil {
-		return nil, err
-	}
-	if opts.ReleaseID > 0 && len(collected) == 0 {
-		return nil, fmt.Errorf("sharing: release id %d not found", opts.ReleaseID)
-	}
-	return collected, nil
 }
 
 func flushDirtyUpdates(ctx context.Context, pool *pgxpool.Pool, planner *linkCheckPlanner) (int, error) {
@@ -438,13 +388,11 @@ func flushDirtyUpdates(ctx context.Context, pool *pgxpool.Pool, planner *linkChe
 		dlJSONs := make([]string, len(chunk))
 		statuses := make([]string, len(chunk))
 		expectedDLJSONs := make([]string, len(chunk))
-		clearBefores := make([]*time.Time, len(chunk))
 		for i, u := range chunk {
 			ids[i] = u.id
 			dlJSONs[i] = u.dlJSON
 			statuses[i] = u.linkStatus
 			expectedDLJSONs[i] = u.expectedDLJSON
-			clearBefores[i] = u.clearBefore
 		}
 
 		var returnedIDs []int32
@@ -453,23 +401,42 @@ func flushDirtyUpdates(ctx context.Context, pool *pgxpool.Pool, planner *linkChe
 				rows, execErr := tx.Query(ctx, `
 					UPDATE shared_release AS t
 					SET download_links = v.download_links::jsonb,
-					    link_status = v.link_status::share_link_status,
-					    link_check_requested_at = CASE
-					        WHEN v.clear_before IS NOT NULL AND t.link_check_requested_at <= v.clear_before THEN NULL
-					        ELSE t.link_check_requested_at
-					    END
-					FROM unnest($1::int4[], $2::text[], $3::text[], $4::text[], $5::timestamptz[])
-					    AS v(id, download_links, link_status, expected_download_links, clear_before)
+					    link_status = v.link_status::share_link_status
+					FROM unnest($1::int4[], $2::text[], $3::text[], $4::text[])
+					    AS v(id, download_links, link_status, expected_download_links)
 					WHERE t.id = v.id
 					  AND t.download_links = v.expected_download_links::jsonb
 					RETURNING t.id
-				`, ids, dlJSONs, statuses, expectedDLJSONs, clearBefores)
+				`, ids, dlJSONs, statuses, expectedDLJSONs)
 				if execErr != nil {
 					return execErr
 				}
 				var scanErr error
 				returnedIDs, scanErr = pgx.CollectRows(rows, pgx.RowTo[int32])
-				return scanErr
+				if scanErr != nil {
+					return scanErr
+				}
+
+				if len(returnedIDs) == 0 {
+					return nil
+				}
+				returnedSet := make(map[int32]struct{}, len(returnedIDs))
+				for _, id := range returnedIDs {
+					returnedSet[id] = struct{}{}
+				}
+				var clears []db.PendingSyncClear
+				for _, u := range chunk {
+					if u.clearBefore == nil {
+						continue
+					}
+					if _, ok := returnedSet[u.id]; ok {
+						clears = append(clears, db.PendingSyncClear{
+							EntityID:    u.id,
+							RequestedAt: *u.clearBefore,
+						})
+					}
+				}
+				return db.DeletePendingSync(ctx, tx, model.SyncEntitySharedRelease, clears, db.DefaultChunkSize)
 			})
 		})
 		if err != nil {
@@ -517,34 +484,6 @@ func CheckLinks(
 			return err
 		}
 		return runLinkCheck(ctx, pool, channels, rows, opts, true)
-	})
-}
-
-// CheckPendingLinks probes download links for pending (link_check_requested_at IS NOT NULL)
-// or explicitly targeted shared_release rows and clears link_check_requested_at once all due links complete.
-func CheckPendingLinks(
-	ctx context.Context,
-	cfg config.Config,
-	channels []model.ShareChannel,
-	pendingOpts CheckPendingLinksOptions,
-	existingPool *pgxpool.Pool,
-	opts linkcheck.Options,
-) error {
-	if len(channels) == 0 {
-		return nil
-	}
-	opts = opts.Normalized()
-
-	return db.WithPool(ctx, existingPool, cfg.DatabaseURL, func(pool *pgxpool.Pool) error {
-		rows, err := loadPendingRowsForLinkCheck(ctx, pool, channels, pendingOpts)
-		if err != nil {
-			return err
-		}
-		if len(rows) == 0 {
-			slog.Info("no pending sharing releases to link-check")
-			return nil
-		}
-		return runLinkCheck(ctx, pool, channels, rows, opts, false)
 	})
 }
 

@@ -199,9 +199,9 @@ function SharedReleaseFormInner({
 					toast.add({
 						type: "success",
 						title: `Updated ${saved.title}`,
-						description: saved.linkCheckQueued
-							? "Queued download link check."
-							: undefined,
+						description: saved.hasPendingLinks
+							? "Queued link check and indexing."
+							: "Queued search indexing.",
 					});
 				} else {
 					const parsed = createSharedReleaseInput.parse(payload);
@@ -210,9 +210,9 @@ function SharedReleaseFormInner({
 					toast.add({
 						type: "success",
 						title: `Created ${saved.title}`,
-						description: saved.linkCheckQueued
-							? "Queued download link check."
-							: undefined,
+						description: saved.hasPendingLinks
+							? "Queued link check and indexing."
+							: "Queued search indexing.",
 					});
 				}
 				onClose();

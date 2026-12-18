@@ -29,6 +29,9 @@ go test ./...
 # Run the full 3-phase concurrent DAG across all channels
 ./bin/crawler all
 
+# Process all pending_sync entries (collections MEGA crawl, IPADIC search vectors, circle linking, sharing link checks)
+./bin/crawler sync-pending [--entity <all|collections|missing|change-log|sharing|misc|ost|upload>] [--id <id>] [--limit <n>]
+
 # Run a single channel group end-to-end
 ./bin/crawler collections all
 
@@ -37,15 +40,12 @@ go test ./...
 ./bin/crawler collections transform [inputPath] [outputPath]
 ./bin/crawler collections crawl [inputPath] [outputPath]
 ./bin/crawler collections push [inputPath]
-./bin/crawler collections sync-pending [--circle-id <id>] [--circle-name <name>] [--limit <n>]
 
 ./bin/crawler <misc|ost|upload> download-images [inputPath] [manifestPath]
 ./bin/crawler <misc|ost|upload> upload-images [inputPath] [outputPath]
 ./bin/crawler <misc|ost|upload> images [inputPath] [outputPath]
 ./bin/crawler check-links
-./bin/crawler check-pending-links [--release-id <id>] [--limit <n>]
 ./bin/crawler <misc|ost|upload> check-links
-./bin/crawler <misc|ost|upload> check-pending-links [--release-id <id>] [--limit <n>]
 ```
 
 Pass `--dir <path>` to override the working directory for `.env.local` and `dist/`.
