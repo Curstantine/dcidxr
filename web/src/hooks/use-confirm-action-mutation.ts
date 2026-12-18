@@ -6,6 +6,7 @@ export function useConfirmActionMutation<TVariables, TData = unknown>({
 	mutationFn,
 	invalidateKeys,
 	successMessage,
+	successDescription,
 	errorMessage,
 	onClose,
 }: {
@@ -14,6 +15,7 @@ export function useConfirmActionMutation<TVariables, TData = unknown>({
 		| readonly (readonly unknown[])[]
 		| ((variables: TVariables, data: TData) => readonly (readonly unknown[])[]);
 	successMessage: string | ((variables: TVariables, data: TData) => string);
+	successDescription?: string | ((variables: TVariables, data: TData) => string | undefined);
 	errorMessage: string;
 	onClose: () => void;
 }) {
@@ -33,6 +35,10 @@ export function useConfirmActionMutation<TVariables, TData = unknown>({
 					typeof successMessage === "function"
 						? successMessage(variables, data)
 						: successMessage,
+				description:
+					typeof successDescription === "function"
+						? successDescription(variables, data)
+						: successDescription,
 			});
 			onClose();
 		},

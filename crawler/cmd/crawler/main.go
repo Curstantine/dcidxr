@@ -33,6 +33,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, `Usage:
   crawler [--dir <path>] [--force-full] [--skip-link-check] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] all
   crawler [--dir <path>] [--force-full] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] check-links
+  crawler [--dir <path>] [--release-id <id>] [--force-full] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] check-pending-links
   crawler [--dir <path>] [--force-full] collections all
   crawler [--dir <path>] collections fetch [outputPath] [channelId]
   crawler [--dir <path>] collections transform [inputPath] [outputPath]
@@ -51,6 +52,7 @@ func printUsage(w io.Writer) {
   crawler [--dir <path>] <misc|ost|upload> images [inputPath] [outputPath]
   crawler [--dir <path>] [--force-full] <misc|ost|upload> push [inputPath]
   crawler [--dir <path>] [--force-full] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] <misc|ost|upload> check-links
+  crawler [--dir <path>] [--release-id <id>] [--force-full] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] <misc|ost|upload> check-pending-links
   crawler [--dir <path>] [--force-full] change-log all
   crawler [--dir <path>] change-log fetch [outputPath] [channelId]
   crawler [--dir <path>] change-log transform [inputPath] [outputPath]
@@ -67,6 +69,7 @@ type cliOptions struct {
 	limit         int
 	circleID      int
 	circleName    string
+	releaseID     int
 	positional    []string
 	showHelp      bool
 }
@@ -91,6 +94,7 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 	limitFlag := fs.Int("limit", 0, "maximum number of unique URLs or pending circles to process per run (0 = unlimited)")
 	circleIDFlag := fs.Int("circle-id", 0, "target a specific collection_circle.id in 'collections sync-pending'")
 	circleNameFlag := fs.String("circle-name", "", "target a specific collection_circle.name in 'collections sync-pending'")
+	releaseIDFlag := fs.Int("release-id", 0, "target a specific shared_release.id in 'check-pending-links'")
 
 	var positional []string
 	rem := cleaned
@@ -107,6 +111,7 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 					limit:         *limitFlag,
 					circleID:      *circleIDFlag,
 					circleName:    *circleNameFlag,
+					releaseID:     *releaseIDFlag,
 					showHelp:      true,
 				}, nil
 			}
@@ -130,6 +135,7 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 		limit:         *limitFlag,
 		circleID:      *circleIDFlag,
 		circleName:    *circleNameFlag,
+		releaseID:     *releaseIDFlag,
 		positional:    positional,
 	}, nil
 }
@@ -353,6 +359,21 @@ func run(ctx context.Context, args []string) error {
 		return sharing.CheckLinks(ctx, cfg, model.ShareChannels(), nil, linkOpts)
 	}
 
+	if subcommand == "check-pending-links" {
+		if isHelpToken(action) {
+			printUsage(os.Stderr)
+			return nil
+		}
+		if opts.releaseID < 0 {
+			return fmt.Errorf("invalid --release-id %d: must be >= 0", opts.releaseID)
+		}
+		linkOpts := cfg.LinkCheck
+		linkOpts.Force = cfg.ForceFull
+		return sharing.CheckPendingLinks(ctx, cfg, model.ShareChannels(), sharing.CheckPendingLinksOptions{
+			ReleaseID: int32(opts.releaseID),
+		}, nil, linkOpts)
+	}
+
 	if isHelpToken(action) {
 		printUsage(os.Stderr)
 		return nil
@@ -418,6 +439,15 @@ func run(ctx context.Context, args []string) error {
 			linkOpts := cfg.LinkCheck
 			linkOpts.Force = cfg.ForceFull
 			return sharing.CheckLinks(ctx, cfg, []model.ShareChannel{ch}, nil, linkOpts)
+		case "check-pending-links":
+			if opts.releaseID < 0 {
+				return fmt.Errorf("invalid --release-id %d: must be >= 0", opts.releaseID)
+			}
+			linkOpts := cfg.LinkCheck
+			linkOpts.Force = cfg.ForceFull
+			return sharing.CheckPendingLinks(ctx, cfg, []model.ShareChannel{ch}, sharing.CheckPendingLinksOptions{
+				ReleaseID: int32(opts.releaseID),
+			}, nil, linkOpts)
 		}
 	case model.GroupChangeLog:
 		switch action {

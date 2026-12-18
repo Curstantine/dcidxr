@@ -22,8 +22,8 @@ Copy [`.env.example`](./.env.example) to `.env.local` and fill in the required v
 - `VITE_SOURCE_URL` - Build-time source repository URL shown in the UI (configure under Cloudflare Workers Builds → Build variables and secrets for production)
 - `ADMIN_USERS` - Optional semicolon-separated `email;password` pairs used by `pnpm seed:users`
 - `R2_PUBLIC_URL` - Optional public Cloudflare R2 URL (custom domain or `r2.dev` URL) prepended to sharing channel cover image keys (when omitted, cover images are disabled)
-- `GITHUB_DISPATCH_TOKEN` - Optional fine-grained GitHub PAT (`Actions: Read and write` on the repository) used by the Worker to dispatch the targeted MEGA crawl workflow when changelog entries are created or edited
-- `GITHUB_REPO` / `GITHUB_CRAWL_WORKFLOW` / `GITHUB_CRAWL_REF` - Optional GitHub repository (`owner/repo`), workflow filename (default `crawl-collections.yml`), and branch ref (default `master`) for `workflow_dispatch`
+- `GITHUB_DISPATCH_TOKEN` - Optional fine-grained GitHub PAT (`Actions: Read and write` on the repository) used by the Worker to dispatch targeted MEGA crawl and pending link check workflows when changelog entries or sharing links are created or edited
+- `GITHUB_REPO` / `GITHUB_CRAWL_WORKFLOW` / `GITHUB_LINK_CHECK_WORKFLOW` / `GITHUB_CRAWL_REF` - Optional GitHub repository (`owner/repo`), workflow filenames (defaults `crawl-collections.yml` and `check-links.yml`), and branch ref (default `master`) for `workflow_dispatch`
 
 ## Getting Started
 

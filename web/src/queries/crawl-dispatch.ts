@@ -1,6 +1,7 @@
 import { waitUntil } from "cloudflare:workers";
 
 import type { ChangeLogAction } from "@/types/change-log";
+import type { ShareChannel } from "@/types/sharing";
 
 import { env } from "@/env";
 
@@ -16,23 +17,18 @@ export function shouldTriggerCircleCrawl(action: ChangeLogAction): boolean {
 	return CRAWL_TRIGGERING_ACTIONS.has(action);
 }
 
-export function dispatchCircleCrawlWorkflow(context: {
-	source: string;
-	circleId: number;
-	circleName: string;
-}): void {
+function dispatchGitHubWorkflow(workflow: string, logTarget: string): void {
 	const token = env.GITHUB_DISPATCH_TOKEN;
 	const repo = env.GITHUB_REPO;
 	if (!token || !repo) {
 		if (import.meta.env.DEV) {
 			console.debug(
-				`[crawl-dispatch] Skipping GitHub workflow_dispatch for ${context.source} circle=${context.circleId}: GITHUB_DISPATCH_TOKEN or GITHUB_REPO is not configured.`,
+				`[crawl-dispatch] Skipping GitHub workflow_dispatch for ${logTarget}: GITHUB_DISPATCH_TOKEN or GITHUB_REPO is not configured.`,
 			);
 		}
 		return;
 	}
 
-	const workflow = env.GITHUB_CRAWL_WORKFLOW ?? "crawl-collections.yml";
 	const ref = env.GITHUB_CRAWL_REF ?? "master";
 	const url = `https://api.github.com/repos/${repo}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`;
 
@@ -53,12 +49,12 @@ export function dispatchCircleCrawlWorkflow(context: {
 			if (!res.ok) {
 				const body = await res.text().catch(() => "");
 				console.error(
-					`[crawl-dispatch] GitHub workflow_dispatch failed (${res.status}) for ${context.source} circle=${context.circleId} (${context.circleName}): ${body.slice(0, 300)}`,
+					`[crawl-dispatch] GitHub workflow_dispatch failed (${res.status}) for ${logTarget}: ${body.slice(0, 300)}`,
 				);
 			}
 		} catch (error) {
 			console.error(
-				`[crawl-dispatch] GitHub workflow_dispatch error for ${context.source} circle=${context.circleId} (${context.circleName}):`,
+				`[crawl-dispatch] GitHub workflow_dispatch error for ${logTarget}:`,
 				error,
 			);
 		}
@@ -69,4 +65,27 @@ export function dispatchCircleCrawlWorkflow(context: {
 	} catch {
 		void task;
 	}
+}
+
+export function dispatchCircleCrawlWorkflow(context: {
+	source: string;
+	circleId: number;
+	circleName: string;
+}): void {
+	dispatchGitHubWorkflow(
+		env.GITHUB_CRAWL_WORKFLOW ?? "crawl-collections.yml",
+		`${context.source} circle=${context.circleId} (${context.circleName})`,
+	);
+}
+
+export function dispatchLinkCheckWorkflow(context: {
+	source: string;
+	releaseId: number;
+	channel: ShareChannel;
+	title: string;
+}): void {
+	dispatchGitHubWorkflow(
+		env.GITHUB_LINK_CHECK_WORKFLOW ?? "check-links.yml",
+		`${context.source} release=${context.releaseId} channel=${context.channel} (${context.title})`,
+	);
 }

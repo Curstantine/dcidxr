@@ -21,6 +21,7 @@ export const env = createEnv({
 		GITHUB_DISPATCH_TOKEN: z.optional(z.string()),
 		GITHUB_REPO: z.optional(z.string()),
 		GITHUB_CRAWL_WORKFLOW: z.optional(z.string()),
+		GITHUB_LINK_CHECK_WORKFLOW: z.optional(z.string()),
 		GITHUB_CRAWL_REF: z.optional(z.string()),
 	},
 

@@ -43,7 +43,9 @@ go test ./...
 ./bin/crawler <misc|ost|upload> upload-images [inputPath] [outputPath]
 ./bin/crawler <misc|ost|upload> images [inputPath] [outputPath]
 ./bin/crawler check-links
+./bin/crawler check-pending-links [--release-id <id>] [--limit <n>]
 ./bin/crawler <misc|ost|upload> check-links
+./bin/crawler <misc|ost|upload> check-pending-links [--release-id <id>] [--limit <n>]
 ```
 
 Pass `--dir <path>` to override the working directory for `.env.local` and `dist/`.

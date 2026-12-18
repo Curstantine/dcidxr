@@ -590,6 +590,8 @@ export function QuickApproveSubmissionDialog({
 		invalidateKeys: (_target, saved) => [["submissions"], ["sharedReleases", saved.channel]],
 		successMessage: (_target, saved) =>
 			`Approved & published "${saved.title}" to ${getShareChannelTag(saved.channel)}`,
+		successDescription: (_target, saved) =>
+			saved.linkCheckQueued ? "Queued download link check." : undefined,
 		errorMessage: "Failed to approve submission.",
 		onClose,
 	});

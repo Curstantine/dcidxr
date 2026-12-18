@@ -196,12 +196,24 @@ function SharedReleaseFormInner({
 					const parsed = updateSharedReleaseInput.parse({ id: item.id, ...payload });
 					const saved = await updateMutation.mutateAsync(parsed);
 					await queryClient.invalidateQueries({ queryKey: ["sharedReleases", channel] });
-					toast.add({ type: "success", title: `Updated ${saved.title}` });
+					toast.add({
+						type: "success",
+						title: `Updated ${saved.title}`,
+						description: saved.linkCheckQueued
+							? "Queued download link check."
+							: undefined,
+					});
 				} else {
 					const parsed = createSharedReleaseInput.parse(payload);
 					const saved = await createMutation.mutateAsync(parsed);
 					await queryClient.invalidateQueries({ queryKey: ["sharedReleases", channel] });
-					toast.add({ type: "success", title: `Created ${saved.title}` });
+					toast.add({
+						type: "success",
+						title: `Created ${saved.title}`,
+						description: saved.linkCheckQueued
+							? "Queued download link check."
+							: undefined,
+					});
 				}
 				onClose();
 			} catch (err) {

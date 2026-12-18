@@ -1,0 +1,76 @@
+name: Check Pending Links
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: "Optional shared_release ID to check immediately (bypasses queue)"
+        required: false
+        type: string
+      channel:
+        description: "Sharing channel to scope checks"
+        required: false
+        type: choice
+        default: all
+        options:
+          - all
+          - misc
+          - ost
+          - upload
+      force:
+        description: "Force re-check links ignoring TTL"
+        required: false
+        type: boolean
+        default: false
+      recheck_dead:
+        description: "Re-check links previously marked dead"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-pending-links
+  cancel-in-progress: false
+
+jobs:
+  check-links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: crawler/go.mod
+          cache-dependency-path: crawler/go.sum
+
+      - name: Check pending sharing download links
+        working-directory: crawler
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          CHANNEL: ${{ inputs.channel }}
+          FORCE: ${{ inputs.force }}
+          RECHECK_DEAD: ${{ inputs.recheck_dead }}
+        run: |
+          args=()
+          if [ -n "$CHANNEL" ] && [ "$CHANNEL" != "all" ]; then
+            args+=("$CHANNEL")
+          fi
+          args+=(check-pending-links)
+          if [ -n "$RELEASE_ID" ]; then
+            args+=(--release-id "$RELEASE_ID")
+          fi
+          if [ "$FORCE" = "true" ]; then
+            args+=(--force-full)
+          fi
+          if [ "$RECHECK_DEAD" = "true" ]; then
+            args+=(--recheck-dead)
+          fi
+          go build -o /tmp/crawler ./cmd/crawler
+          /tmp/crawler "${args[@]}"

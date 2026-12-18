@@ -251,6 +251,7 @@ export const sharedRelease = pgTable(
 		...sharedReleaseContentColumns(),
 		linkStatus: shareLinkStatusEnum("link_status").notNull().default("unchecked"),
 		modifiedAt: timestamp("modified_at", { withTimezone: true }),
+		linkCheckRequestedAt: timestamp("link_check_requested_at", { withTimezone: true }),
 		searchVector: tsvector("search_vector")
 			.notNull()
 			.default(sql`''::tsvector`),
@@ -301,6 +302,9 @@ export const sharedRelease = pgTable(
 		index("shared_releases_event_trgm_idx").using("gin", table.event.op("gin_trgm_ops")),
 		index("shared_releases_images_gin_idx").using("gin", table.images),
 		index("shared_releases_search_vector_idx").using("gin", table.searchVector),
+		index("shared_releases_link_check_requested_at_idx")
+			.on(table.linkCheckRequestedAt)
+			.where(sql`${table.linkCheckRequestedAt} IS NOT NULL`),
 		check(
 			"shared_releases_discord_message_id_check",
 			sql`${table.source} != 'discord' OR ${table.messageId} IS NOT NULL`,
