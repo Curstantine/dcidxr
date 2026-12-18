@@ -92,7 +92,7 @@ export function FieldArraySection({
 	children: ReactNode;
 }) {
 	return (
-		<FieldSet className="gap-1.5 border border-border p-2">
+		<FieldSet className="gap-1.5 rounded-md border border-border p-2">
 			<div className="flex items-center justify-between gap-1.5">
 				<FieldLegend variant="label" className="mb-0">
 					{legend}

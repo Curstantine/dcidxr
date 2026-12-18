@@ -38,7 +38,7 @@ export function ActiveFilterBanner({
 	clearLabel: string;
 }) {
 	return (
-		<div className="mt-2 flex items-center justify-between gap-2 border bg-muted/50 px-2.5 py-1.5 text-xs">
+		<div className="mt-2 flex items-center justify-between gap-2 rounded-md border bg-muted/50 px-2.5 py-1.5 text-xs">
 			<span className="text-muted-foreground">{message}</span>
 			<Button
 				variant="ghost"

@@ -63,7 +63,7 @@ export function StatusAnnouncementBanner({ className }: { className?: string }) 
 			role={isOutage ? "alert" : "status"}
 			aria-live={isOutage ? "assertive" : "polite"}
 			className={cn(
-				"flex items-start gap-2 border px-3 py-2 text-xs leading-relaxed",
+				"flex items-start gap-2 rounded-md border px-3 py-2 text-xs leading-relaxed",
 				container,
 				className,
 			)}

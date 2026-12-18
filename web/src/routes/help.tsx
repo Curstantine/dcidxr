@@ -48,7 +48,7 @@ function RouteComponent() {
 						EN/romaji matching, and relevance ranking are supported across all search
 						types:
 					</p>
-					<ul className="space-y-1 border border-border bg-card px-3 py-2 text-muted-foreground">
+					<ul className="space-y-1 overflow-hidden rounded-md border border-border bg-card px-3 py-2 text-muted-foreground">
 						<li>
 							<code className="bg-accent px-1 py-0.5 text-foreground">
 								touhou reitaisai
@@ -81,7 +81,7 @@ function RouteComponent() {
 					<h2 id="search-types" className="font-medium">
 						Search types
 					</h2>
-					<dl className="divide-y divide-border border border-border bg-card">
+					<dl className="divide-y divide-border overflow-hidden rounded-md border border-border bg-card">
 						<div className="px-3 py-2">
 							<dt className="font-medium">All (default)</dt>
 							<dd className="text-muted-foreground">
@@ -120,7 +120,7 @@ function RouteComponent() {
 					<h2 id="tracks-toggle" className="font-medium">
 						Exclude / Include tracks
 					</h2>
-					<dl className="divide-y divide-border border border-border bg-card">
+					<dl className="divide-y divide-border overflow-hidden rounded-md border border-border bg-card">
 						<div className="px-3 py-2">
 							<dt className="font-medium">Exclude tracks (default)</dt>
 							<dd className="text-muted-foreground">
@@ -152,7 +152,7 @@ function RouteComponent() {
 						</code>
 						, grouped by the quality needed:
 					</p>
-					<dl className="divide-y divide-border border border-border bg-card">
+					<dl className="divide-y divide-border overflow-hidden rounded-md border border-border bg-card">
 						<div className="px-3 py-2">
 							<dt className="font-medium">Any Format</dt>
 							<dd className="text-muted-foreground">

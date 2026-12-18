@@ -27,7 +27,7 @@ export function SharingCoverManager({
 	const isLimitReached = images.length >= MAX_IMAGES_PER_RELEASE || disabled;
 
 	return (
-		<FieldSet className="gap-1.5 border border-border p-2">
+		<FieldSet className="gap-1.5 rounded-md border border-border p-2">
 			<div className="flex items-center justify-between gap-1.5">
 				<FieldLegend variant="label" className="mb-0">
 					Cover images ({images.length}/{MAX_IMAGES_PER_RELEASE})
@@ -69,9 +69,9 @@ export function SharingCoverManager({
 						return (
 							<div
 								key={img.id}
-								className="relative flex flex-col gap-0.5 border border-border bg-muted/20 p-1"
+								className="relative flex flex-col gap-0.5 rounded-md border border-border bg-muted/20 p-1"
 							>
-								<div className="aspect-square w-full overflow-hidden bg-muted">
+								<div className="aspect-square w-full overflow-hidden rounded-md bg-muted">
 									<img
 										src={src}
 										alt={`Cover ${idx + 1}`}

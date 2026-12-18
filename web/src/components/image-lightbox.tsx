@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { type KeyboardEvent, useEffect, useId, useRef } from "react";
 
 import { Button } from "@/components/button";
@@ -112,7 +113,7 @@ export function ImageLightbox({
 			aria-labelledby={titleId}
 			onClose={onClose}
 			onKeyDown={handleKeyDown}
-			className="m-auto max-h-[calc(100dvh-2rem)] w-full max-w-4xl flex-col overflow-hidden border border-border bg-popover p-0 text-popover-foreground shadow-xl backdrop:bg-black/80 backdrop:backdrop-blur-xs open:flex"
+			className="m-auto max-h-[calc(100dvh-2rem)] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-border bg-popover p-0 text-popover-foreground shadow-xl backdrop:bg-black/80 backdrop:backdrop-blur-xs open:flex"
 			{...closedByAttr}
 		>
 			{open && currentImage && (
@@ -180,9 +181,10 @@ export function ImageLightbox({
 							fetchPriority="high"
 							onLoad={handleLoadOrError}
 							onError={handleLoadOrError}
-							className={`max-h-[75dvh] max-w-full object-contain transition-opacity duration-150 ${
-								isLoading ? "opacity-0" : "opacity-100"
-							}`}
+							className={cn(
+								"max-h-[75dvh] max-w-full rounded-md object-contain transition-opacity duration-150",
+								isLoading ? "opacity-0" : "opacity-100",
+							)}
 						/>
 
 						{total > 1 && (
@@ -211,11 +213,12 @@ export function ImageLightbox({
 									aria-label={`View image ${idx + 1} of ${total}`}
 									aria-current={idx === safeIndex ? "true" : undefined}
 									onClick={() => onIndexChange(idx)}
-									className={`size-12 shrink-0 cursor-pointer overflow-hidden border bg-muted transition-opacity focus-visible:outline-2 focus-visible:outline-ring ${
+									className={cn(
+										`size-12 shrink-0 cursor-pointer overflow-hidden rounded-md border bg-muted transition-opacity focus-visible:outline-2 focus-visible:outline-ring`,
 										idx === safeIndex
 											? "border-foreground ring-2 ring-ring"
-											: "border-border opacity-60 hover:opacity-100"
-									}`}
+											: "border-border opacity-60 hover:opacity-100",
+									)}
 								>
 									<img
 										src={url}

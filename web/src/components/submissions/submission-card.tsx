@@ -210,7 +210,7 @@ export function SubmissionCard({
 						) : null}
 					</div>
 					{item.reviewNote && (
-						<p className="border border-border/60 bg-muted/40 px-2.5 py-1.5 whitespace-pre-line text-foreground">
+						<p className="rounded-md border border-border/60 bg-muted/40 px-2.5 py-1.5 whitespace-pre-line text-foreground">
 							{item.reviewNote}
 						</p>
 					)}

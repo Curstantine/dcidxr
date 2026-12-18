@@ -25,7 +25,9 @@ export function InfiniteResultsSection({
 }: InfiniteResultsSectionProps) {
 	return (
 		<section id={id} tabIndex={-1} className="mt-1 flex flex-col gap-2">
-			{!isEmpty && <ul>{children}</ul>}
+			{!isEmpty && (
+				<ul className="overflow-hidden rounded-md border border-border">{children}</ul>
+			)}
 
 			<section className="mt-2 flex justify-center">
 				{hasNextPage ? (
@@ -72,7 +74,7 @@ export function ResultListItem({
 	return (
 		<li
 			className={cn(
-				"flex flex-col border p-2 not-last:border-b-0",
+				"flex flex-col border-b p-2 last:border-b-0",
 				deferred && "circle-item-deferred",
 				className,
 			)}

@@ -408,7 +408,7 @@ function CircleFormInner({
 								return (
 									<div
 										key={rel.key}
-										className="flex flex-col gap-1 border border-border/80 bg-muted/20 p-1.5"
+										className="flex flex-col gap-1 rounded-md border border-border/80 bg-muted/20 p-1.5"
 									>
 										<div className="flex items-center justify-between gap-1.5">
 											<span className="text-[11px] leading-none font-medium text-muted-foreground">
@@ -483,7 +483,7 @@ function CircleFormInner({
 
 										<form.Field name={`releases[${idx}].tracksText`}>
 											{(tracksField) => (
-												<details className="group/tracks border border-border/60 px-1.5 py-0.5">
+												<details className="group/tracks rounded-md border border-border/60 px-1.5 py-0.5">
 													<summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
 														<span
 															className="iconify size-3 transition-transform lucide--chevron-right group-open/tracks:rotate-90"

@@ -338,7 +338,7 @@ export function ReleaseCoverThumbnail({
 			onClick={() => onOpenLightbox(images, title)}
 			aria-label={`View ${images.length} cover image${images.length === 1 ? "" : "s"} for ${title}`}
 			className={cn(
-				"relative mx-auto aspect-square w-full max-w-64 shrink-0 cursor-pointer overflow-hidden border border-border bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:mx-0",
+				"relative mx-auto aspect-square w-full max-w-64 shrink-0 cursor-pointer overflow-hidden rounded-md border border-border bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:mx-0",
 				size === "sm" ? "sm:size-24" : "sm:size-32",
 			)}
 		>

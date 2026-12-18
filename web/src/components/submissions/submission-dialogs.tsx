@@ -261,7 +261,7 @@ function SubmitReleaseFormInner({
 		>
 			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
 				{isAdmin && item && (
-					<div className="flex flex-wrap items-center gap-1.5 border border-border bg-muted/40 px-2 py-1.5 text-xs">
+					<div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1.5 text-xs">
 						<span className="text-muted-foreground">Submitted by:</span>
 						<span className="font-medium text-foreground">
 							{item.submittedBy
@@ -512,7 +512,7 @@ function SubmitReleaseFormInner({
 
 				<Field
 					orientation="horizontal"
-					className="border border-border p-2 hover:bg-muted/50 has-data-checked:border-primary/30 has-data-checked:bg-primary/5 has-[:focus-visible]:border-ring has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-ring/50 dark:has-data-checked:border-primary/20 dark:has-data-checked:bg-primary/10"
+					className="rounded-md border border-border p-2 hover:bg-muted/50 has-data-checked:border-primary/30 has-data-checked:bg-primary/5 has-[:focus-visible]:border-ring has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-ring/50 dark:has-data-checked:border-primary/20 dark:has-data-checked:bg-primary/10"
 				>
 					<Checkbox
 						id={anonymousCheckboxId}
