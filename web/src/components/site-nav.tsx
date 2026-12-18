@@ -131,6 +131,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 		enabled: Boolean(isAdmin),
 	});
 	const menuId = useId();
+	const dndId = useId();
 	const headerRef = useRef<HTMLElement>(null);
 	const navRef = useRef<HTMLElement>(null);
 	const menuRef = useRef<HTMLUListElement>(null);
@@ -318,6 +319,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 					className="fixed inset-auto start-2 [inset-block-start:4.5rem] mt-1 overflow-auto rounded-md border border-border bg-popover p-1.5 text-popover-foreground shadow-[0_8px_24px_oklch(0_0_0/20%)] [block-size:fit-content] [inline-size:min(80dvw,14rem)] [max-block-size:calc(100dvh-4rem)] [max-inline-size:calc(100dvw-1rem)] group-[.is-wide]/header:static group-[.is-wide]/header:m-0 group-[.is-wide]/header:flex group-[.is-wide]/header:items-center group-[.is-wide]/header:gap-1 group-[.is-wide]/header:overflow-visible group-[.is-wide]/header:rounded-none group-[.is-wide]/header:border-0 group-[.is-wide]/header:bg-transparent group-[.is-wide]/header:p-0 group-[.is-wide]/header:text-inherit group-[.is-wide]/header:shadow-none group-[.is-wide]/header:[block-size:auto] group-[.is-wide]/header:[inline-size:auto] group-[.is-wide]/header:[max-block-size:none] group-[.is-wide]/header:[max-inline-size:none] group-[.is-wide]/header:backdrop:hidden group-[:not(.is-wide)]/header:data-[fallback-open=true]:block supports-[anchor-name:--a]:[inset-block-start:anchor(--menu-button_bottom)] group-[:not(.is-wide)]/header:[&:not([popover])]:hidden"
 				>
 					<DndContext
+						id={dndId}
 						sensors={sensors}
 						collisionDetection={closestCenter}
 						onDragEnd={handleDragEnd}
