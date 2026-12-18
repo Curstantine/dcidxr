@@ -81,12 +81,14 @@ func buildBulkUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 			$20::text[],
 			$21::text[],
 			$22::text[],
-			$23::text[]
+			$23::text[],
+			$24::text[],
+			$25::text[]
 		) AS v(
 			message_id, created_at, author_name, title,
 			event, artist, catalog, format, format_kind, genre,
 			download_links, link_status, info_links, images, notes, modified_at,
-			a_text, a_romaji, b_text, b_romaji, c_text, c_romaji
+			a_text, a_romaji, b_text, b_romaji, c_text, c_romaji, d_text, d_romaji
 		)
 		ON CONFLICT (channel, message_id) DO UPDATE SET
 			created_at = EXCLUDED.created_at,
@@ -106,7 +108,7 @@ func buildBulkUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 			modified_at = COALESCE(EXCLUDED.modified_at, shared_release.modified_at),
 			search_vector = EXCLUDED.search_vector
 		WHERE shared_release.source = 'discord'::entry_source
-	`, db.SearchVectorSQLExprPrefix("v"), imagesUpdateClause)
+	`, db.SearchVectorSQLExprPrefix4("v"), imagesUpdateClause)
 }
 
 var (
@@ -303,17 +305,21 @@ func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.Shar
 		if err != nil {
 			return preparedRow{}, err
 		}
-		var meta []string
-		for _, p := range []*string{item.entry.Artist, item.entry.Event, item.entry.Catalog, item.entry.Genre} {
+		var artist []string
+		if item.entry.Artist != nil && *item.entry.Artist != "" {
+			artist = []string{*item.entry.Artist}
+		}
+		var event []string
+		if item.entry.Event != nil && *item.entry.Event != "" {
+			event = []string{*item.entry.Event}
+		}
+		var extra []string
+		for _, p := range []*string{item.entry.Catalog, item.entry.Genre, item.entry.Notes} {
 			if p != nil && *p != "" {
-				meta = append(meta, *p)
+				extra = append(extra, *p)
 			}
 		}
-		var notes []string
-		if item.entry.Notes != nil && *item.entry.Notes != "" {
-			notes = []string{*item.entry.Notes}
-		}
-		search, err := db.PrepareWeightedSearchVector([]string{item.entry.Title}, meta, notes)
+		search, err := db.PrepareWeightedSearchVector4([]string{item.entry.Title}, artist, event, extra)
 		if err != nil {
 			return preparedRow{}, err
 		}
@@ -391,6 +397,8 @@ func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.Shar
 			searchCols.BRomaji,
 			searchCols.CText,
 			searchCols.CRomaji,
+			searchCols.DText,
+			searchCols.DRomaji,
 		)
 		return err
 	})

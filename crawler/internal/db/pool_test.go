@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
@@ -83,8 +84,26 @@ func TestPrepareWeightedSearchVector(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PrepareWeightedSearchVector error: %v", err)
 	}
-	if vec.AText != "東方" || vec.ARomaji != "touhou" || vec.BText != "Album" || vec.BRomaji != "" || vec.CText != "Note" {
+	if vec.AText != "東方" || vec.ARomaji != "touhou" || vec.BText != "Album" || vec.BRomaji != "" || vec.CText != "Note" || vec.DText != "" || vec.DRomaji != "" {
 		t.Errorf("unexpected WeightedSearchFields: %+v", vec)
+	}
+
+	vec4, err := PrepareWeightedSearchVector4(
+		[]string{"Title"},
+		[]string{"東方"},
+		[]string{"例大祭"},
+		[]string{"C100", "Note"},
+	)
+	if err != nil {
+		t.Fatalf("PrepareWeightedSearchVector4 error: %v", err)
+	}
+	if vec4.AText != "Title" || vec4.BText != "東方" || vec4.BRomaji != "touhou" || vec4.CText != "例大祭" || vec4.CRomaji != "reitaisai" || vec4.DText != "C100 Note" || vec4.DRomaji != "" {
+		t.Errorf("unexpected 4-weight WeightedSearchFields: %+v", vec4)
+	}
+
+	expr4 := SearchVectorSQLExprPrefix4("v")
+	if !strings.Contains(expr4, "'D'") || !strings.Contains(expr4, "v.d_text") || !strings.Contains(expr4, "v.d_romaji") {
+		t.Errorf("SearchVectorSQLExprPrefix4 missing D weight fields: %s", expr4)
 	}
 }
 

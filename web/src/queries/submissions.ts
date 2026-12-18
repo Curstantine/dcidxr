@@ -20,6 +20,7 @@ import { loggingMiddleware } from "@/integrations/logging";
 import { MAX_IMAGES_PER_RELEASE } from "@/types/sharing";
 import { DEFAULT_SORT, type SortOption } from "@/types/sort";
 
+import { dispatchLinkCheckWorkflow } from "./crawl-dispatch";
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
@@ -590,15 +591,17 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 		const images = validateImageKeys(data.channel, data.imageKeys);
 		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
 		const createdAt = parseCreatedAt(data.createdAt);
-		const { artist, event, catalog, format, genre, notes, metaText } =
+		const { artist, event, catalog, format, genre, notes, extraText } =
 			normalizeSharedReleaseMetadata(data);
 		const reviewNote = normalizeNullableText(data.reviewNote);
 
 		const searchVector = buildWeightedSearchVector({
 			a: data.title,
-			b: metaText,
-			c: notes ?? "",
+			b: artist,
+			c: event,
+			d: extraText,
 		});
+		const shouldQueueLinkCheck = downloadLinks.length > 0;
 
 		let previousImages: string[] = [];
 
@@ -645,6 +648,7 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 				const resolvedAuthorName =
 					explicitAuthorName ?? (existing.isAnonymous ? "Anonymous" : submitterName);
 
+				const now = new Date();
 				const [inserted] = await tx
 					.insert(sharedRelease)
 					.values({
@@ -664,7 +668,8 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 						infoLinks,
 						images,
 						notes,
-						modifiedAt: new Date(),
+						modifiedAt: now,
+						linkCheckRequestedAt: shouldQueueLinkCheck ? now : null,
 						searchVector,
 					})
 					.returning({
@@ -690,7 +695,7 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 						images,
 						notes,
 						reviewedByUserId: adminId,
-						reviewedAt: new Date(),
+						reviewedAt: now,
 						reviewNote,
 						approvedReleaseId: inserted.id,
 					})
@@ -704,7 +709,16 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 				await deleteUnreferencedR2Keys(removedKeys);
 			}
 
-			return result;
+			if (shouldQueueLinkCheck) {
+				dispatchLinkCheckWorkflow({
+					source: "submission:approve",
+					releaseId: result.id,
+					channel: result.channel,
+					title: result.title,
+				});
+			}
+
+			return { ...result, linkCheckQueued: shouldQueueLinkCheck };
 		} catch (error) {
 			rethrowDbConstraintError(error, "Failed to approve submission due to a conflict.");
 		}

@@ -11,6 +11,7 @@ import { AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 import {
 	CopyLinksButton,
+	formatReleaseDisplayTitle,
 	InfoLinksRow,
 	ReleaseCoverThumbnail,
 	ReleaseDownloadLinks,
@@ -28,7 +29,6 @@ import { formatDateDisplay } from "@/utils/date";
 import {
 	getShareChannelHeading,
 	getShareChannelTag,
-	getShareFormatLabel,
 	SHARE_FORMAT_ITEMS,
 	SHARE_LINK_STATUS_ITEMS,
 	SHARE_SEARCH_TYPE_ITEMS,
@@ -91,99 +91,6 @@ export function loadSharingRoute(
 			}),
 		)
 		.catch(noop);
-}
-
-function stripBracketedToken(text: string, token: string): string {
-	const needle = token.trim().toLowerCase();
-	if (!needle) return text;
-
-	const lower = text.toLowerCase();
-	let out = "";
-	let cursor = 0;
-
-	while (cursor < text.length) {
-		const ch = text[cursor];
-		const closeCh = ch === "[" ? "]" : ch === "(" ? ")" : ch === "{" ? "}" : null;
-		if (closeCh) {
-			const end = text.indexOf(closeCh, cursor + 1);
-			if (end !== -1 && lower.slice(cursor + 1, end).trim() === needle) {
-				out += " ";
-				cursor = end + 1;
-				continue;
-			}
-		}
-		out += ch;
-		cursor += 1;
-	}
-
-	return out;
-}
-
-function normalizeForTitleMatch(text: string): string {
-	return text.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
-}
-
-function isAsciiWordChar(ch: string | undefined): boolean {
-	return Boolean(ch && ((ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9")));
-}
-
-function containsArtistName(haystack: string, artist: string): boolean {
-	const normalizedArtist = normalizeForTitleMatch(artist);
-	if (!normalizedArtist) return true;
-
-	const normalizedHaystack = normalizeForTitleMatch(haystack);
-	const checkStart = isAsciiWordChar(normalizedArtist[0]);
-	const checkEnd = isAsciiWordChar(normalizedArtist[normalizedArtist.length - 1]);
-
-	let idx = normalizedHaystack.indexOf(normalizedArtist);
-	while (idx !== -1) {
-		const startOk = !checkStart || idx === 0 || !isAsciiWordChar(normalizedHaystack[idx - 1]);
-		const endIdx = idx + normalizedArtist.length;
-		const endOk =
-			!checkEnd ||
-			endIdx === normalizedHaystack.length ||
-			!isAsciiWordChar(normalizedHaystack[endIdx]);
-		if (startOk && endOk) {
-			return true;
-		}
-		idx = normalizedHaystack.indexOf(normalizedArtist, idx + 1);
-	}
-
-	return false;
-}
-
-function formatDisplayTitle(item: FetchSharingShape["releases"][number]): string {
-	let result = item.title;
-
-	if (item.event) {
-		result = stripBracketedToken(result, item.event);
-	}
-	if (item.catalog) {
-		result = stripBracketedToken(result, item.catalog);
-	}
-	if (item.format) {
-		result = stripBracketedToken(result, item.format);
-	}
-	if (item.formatKind !== "other") {
-		const kindLabel = getShareFormatLabel(item.formatKind);
-		if (kindLabel) {
-			result = stripBracketedToken(result, kindLabel);
-		}
-	}
-
-	const cleaned = result.replace(/\s+/g, " ").trim();
-	const baseTitle = cleaned || item.title.trim() || item.title;
-	const artist = item.artist?.trim();
-
-	if (
-		artist &&
-		!containsArtistName(baseTitle, artist) &&
-		!containsArtistName(item.title, artist)
-	) {
-		return `${artist} - ${baseTitle}`;
-	}
-
-	return baseTitle;
 }
 
 type SharingPageProps = {
@@ -344,8 +251,8 @@ function SharingForm({
 	onOpenCreate: () => void;
 }) {
 	const routePath = `/${channel}` as const;
-	const isFts = searchType === "all" && Boolean(search?.trim());
-	const effectiveSort = resolveEffectiveSort(sort, isFts);
+	const hasSearch = Boolean(search?.trim());
+	const effectiveSort = resolveEffectiveSort(sort, hasSearch);
 
 	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
 		to: routePath,
@@ -402,7 +309,7 @@ function SharingForm({
 
 			<SortSelect
 				value={effectiveSort}
-				showRelevance={isFts}
+				showRelevance={hasSearch}
 				triggerClassName="col-span-2 sm:col-span-1"
 				onValueChange={(value) => navigateWithSearch({ sort: value })}
 			/>
@@ -514,7 +421,7 @@ function SharedReleaseCard({
 	onOpenLightbox: (images: string[], title: string) => void;
 }) {
 	const created = formatDateDisplay(item.createdAt);
-	const displayTitle = formatDisplayTitle(item);
+	const displayTitle = formatReleaseDisplayTitle(item);
 	const hasCover = showCovers && item.images.length > 0;
 	const liveUrls = item.downloadLinks.filter((l) => l.status !== "dead").map((l) => l.url);
 	const copyUrls = liveUrls.length > 0 ? liveUrls : item.downloadLinks.map((l) => l.url);

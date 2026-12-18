@@ -17,12 +17,14 @@ import {
 } from "./mutation-helpers";
 import {
 	applySearchAndSort,
+	buildHybridFieldMatchSql,
 	circleReleaseSearchFields,
 	cursorInputFields,
 	getSortNextPageParam,
 	normalizeSearch,
 	type QueryTable,
 	resolveEffectiveSort,
+	type SearchWeight,
 	type SortPageParam,
 	sortOptionSchema,
 } from "./search-helpers";
@@ -62,14 +64,33 @@ export const fetchChangeLog = createServerFn({ method: "GET" })
 			},
 		}) => {
 			const { sv, svs } = normalizeSearch(search);
-			const isFts = searchType === "all" && sv !== undefined;
-			const effectiveSort = resolveEffectiveSort(sort, isFts);
+			const hasSearch = sv !== undefined;
+			const effectiveSort = resolveEffectiveSort(sort, hasSearch);
+			const searchWeight: SearchWeight | undefined =
+				searchType === "circle" ? "a" : searchType === "release" ? "b" : undefined;
 
 			type ChangeLogTable = QueryTable<typeof db.query.changeLog.findMany>;
 
+			let searchFilter: ((t: ChangeLogTable) => ReturnType<typeof sql>) | undefined;
+			if (sv !== undefined && svs !== undefined) {
+				if (searchType === "circle") {
+					searchFilter = buildHybridFieldMatchSql<ChangeLogTable>(
+						sv,
+						svs,
+						(t) => t.circleName,
+						"a",
+					);
+				} else if (searchType === "release") {
+					const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
+					searchFilter = (t) =>
+						sql`(EXISTS (SELECT 1 FROM unnest(${t.releases}) AS r WHERE r ILIKE ${svs}) OR (${t.searchVector} @@ ${matchQuery} AND ts_filter(${t.searchVector}, '{b}') @@ ${matchQuery}))`;
+				}
+			}
+
 			const sortResult = applySearchAndSort<ChangeLogTable>({
 				effectiveSort,
-				isFts,
+				searchWeight,
+				searchFilter,
 				sv,
 				cursor,
 				cursorValue,
@@ -82,20 +103,10 @@ export const fetchChangeLog = createServerFn({ method: "GET" })
 					createdAt: t.createdAt,
 					updatedAt: sql`COALESCE(${t.modifiedAt}, ${t.createdAt})`,
 				}),
-				extraRawFilters:
-					searchType === "release" && svs !== undefined
-						? [
-								(t) =>
-									sql`EXISTS (SELECT 1 FROM unnest(${t.releases}) AS r WHERE r ILIKE ${svs})`,
-							]
-						: undefined,
 			});
 
 			const where = {
 				...(action !== "all" ? { action } : {}),
-				...(searchType === "circle" && svs !== undefined
-					? { circleName: { ilike: svs } }
-					: {}),
 				...(sortResult.rawWhere ? { RAW: sortResult.rawWhere } : {}),
 			};
 
@@ -136,8 +147,8 @@ export const changeLogInfiniteQueryOptions = ({
 	action,
 	sort,
 }: z.input<typeof changeLogRouteSearchInput>) => {
-	const isFts = (searchType ?? "all") === "all" && Boolean(search?.trim());
-	const effectiveSort = resolveEffectiveSort(sort, isFts);
+	const hasSearch = Boolean(search?.trim());
+	const effectiveSort = resolveEffectiveSort(sort, hasSearch);
 
 	return infiniteQueryOptions({
 		queryKey: ["changeLogEntries", search, searchType, action, sort],

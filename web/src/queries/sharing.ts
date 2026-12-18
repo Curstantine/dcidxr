@@ -12,6 +12,7 @@ import { deriveReleaseLinkStatus } from "@/utils/links";
 
 import type { ShareLinkStatus } from "@/types/sharing";
 
+import { dispatchLinkCheckWorkflow } from "./crawl-dispatch";
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
@@ -20,11 +21,13 @@ import {
 } from "./mutation-helpers";
 import {
 	applySearchAndSort,
+	buildHybridFieldMatchSql,
 	cursorInputFields,
 	getSortNextPageParam,
 	normalizeSearch,
 	type QueryTable,
 	resolveEffectiveSort,
+	type SearchWeight,
 	type SortPageParam,
 	sortOptionSchema,
 	trimmedSearchSchema,
@@ -84,14 +87,40 @@ export const fetchSharing = createServerFn({ method: "GET" })
 			},
 		}) => {
 			const { sv, svs } = normalizeSearch(search);
-			const isFts = searchType === "all" && sv !== undefined;
-			const effectiveSort = resolveEffectiveSort(sort, isFts);
+			const hasSearch = sv !== undefined;
+			const effectiveSort = resolveEffectiveSort(sort, hasSearch);
 
 			type SharingTable = QueryTable<typeof db.query.sharedRelease.findMany>;
 
+			const searchWeight: SearchWeight | undefined =
+				searchType === "title"
+					? "a"
+					: searchType === "artist"
+						? "b"
+						: searchType === "event"
+							? "c"
+							: undefined;
+
+			let searchFilter: ((t: SharingTable) => ReturnType<typeof sql>) | undefined;
+			if (sv !== undefined && svs !== undefined && searchWeight) {
+				const getColumn =
+					searchType === "title"
+						? (t: SharingTable) => t.title
+						: searchType === "artist"
+							? (t: SharingTable) => t.artist
+							: (t: SharingTable) => t.event;
+				searchFilter = buildHybridFieldMatchSql<SharingTable>(
+					sv,
+					svs,
+					getColumn,
+					searchWeight,
+				);
+			}
+
 			const sortResult = applySearchAndSort<SharingTable>({
 				effectiveSort,
-				isFts,
+				searchWeight,
+				searchFilter,
 				sv,
 				cursor,
 				cursorValue,
@@ -114,9 +143,6 @@ export const fetchSharing = createServerFn({ method: "GET" })
 					? { linkStatus: { in: ["alive", "partial"] as ShareLinkStatus[] } }
 					: {}),
 				...(linkStatus === "dead" ? { linkStatus: "dead" as ShareLinkStatus } : {}),
-				...(svs !== undefined && searchType === "artist" ? { artist: { ilike: svs } } : {}),
-				...(svs !== undefined && searchType === "title" ? { title: { ilike: svs } } : {}),
-				...(svs !== undefined && searchType === "event" ? { event: { ilike: svs } } : {}),
 				...(sortResult.rawWhere ? { RAW: sortResult.rawWhere } : {}),
 			};
 
@@ -168,8 +194,8 @@ export const sharingInfiniteQueryOptions = ({
 }: {
 	channel: z.input<typeof fetchSharingInput>["channel"];
 } & z.input<typeof sharingRouteSearchInput>) => {
-	const isFts = (searchType ?? "all") === "all" && Boolean(search?.trim());
-	const effectiveSort = resolveEffectiveSort(sort, isFts);
+	const hasSearch = Boolean(search?.trim());
+	const effectiveSort = resolveEffectiveSort(sort, hasSearch);
 
 	return infiniteQueryOptions({
 		queryKey: ["sharedReleases", channel, search, searchType, format, linkStatus, sort],
@@ -294,10 +320,12 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 	.handler(async ({ data }) => {
 		const prepared = prepareSharingPayload(data);
 		const now = new Date();
+		const shouldQueueLinkCheck = prepared.downloadLinks.length > 0;
 		const searchVector = buildWeightedSearchVector({
 			a: data.title,
-			b: prepared.metaText,
-			c: prepared.notes ?? "",
+			b: prepared.artist,
+			c: prepared.event,
+			d: prepared.extraText,
 		});
 
 		try {
@@ -321,11 +349,21 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 					images: prepared.images,
 					notes: prepared.notes,
 					modifiedAt: now,
+					linkCheckRequestedAt: shouldQueueLinkCheck ? now : null,
 					searchVector,
 				})
 				.returning({ id: sharedRelease.id, title: sharedRelease.title });
 
-			return inserted;
+			if (shouldQueueLinkCheck) {
+				dispatchLinkCheckWorkflow({
+					source: "sharing:create",
+					releaseId: inserted.id,
+					channel: data.channel,
+					title: inserted.title,
+				});
+			}
+
+			return { ...inserted, linkCheckQueued: shouldQueueLinkCheck };
 		} catch (error) {
 			rethrowDbConstraintError(
 				error,
@@ -342,6 +380,7 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 			.select({
 				id: sharedRelease.id,
 				downloadLinks: sharedRelease.downloadLinks,
+				linkCheckRequestedAt: sharedRelease.linkCheckRequestedAt,
 				images: sharedRelease.images,
 				title: sharedRelease.title,
 				artist: sharedRelease.artist,
@@ -373,6 +412,23 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 		});
 		const nextLinkStatus = deriveReleaseLinkStatus(mergedDownloadLinks);
 
+		const hasNewDownloadLink = mergedDownloadLinks.some(
+			(link) => !existingLinksByUrl.has(link.url),
+		);
+		const downloadLinksChanged =
+			existing.downloadLinks.length !== mergedDownloadLinks.length ||
+			existing.downloadLinks.some(
+				(link, idx) =>
+					link.url !== mergedDownloadLinks[idx]?.url ||
+					(link.label ?? null) !== (mergedDownloadLinks[idx]?.label ?? null),
+			);
+		const hasUncheckedLink = mergedDownloadLinks.some(
+			(link) => !("status" in link && link.status),
+		);
+		const shouldQueueLinkCheck =
+			hasNewDownloadLink ||
+			(downloadLinksChanged && hasUncheckedLink && existing.linkCheckRequestedAt !== null);
+
 		const searchChanged =
 			existing.title !== data.title ||
 			(existing.artist ?? null) !== prepared.artist ||
@@ -384,11 +440,13 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 		const searchVector = searchChanged
 			? buildWeightedSearchVector({
 					a: data.title,
-					b: prepared.metaText,
-					c: prepared.notes ?? "",
+					b: prepared.artist,
+					c: prepared.event,
+					d: prepared.extraText,
 				})
 			: undefined;
 
+		const now = new Date();
 		try {
 			const [updated] = await db
 				.update(sharedRelease)
@@ -408,7 +466,12 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 					infoLinks: prepared.infoLinks,
 					images: prepared.images,
 					notes: prepared.notes,
-					modifiedAt: new Date(),
+					modifiedAt: now,
+					...(shouldQueueLinkCheck
+						? { linkCheckRequestedAt: now }
+						: !hasUncheckedLink
+							? { linkCheckRequestedAt: null }
+							: {}),
 					...(searchVector !== undefined ? { searchVector } : {}),
 				})
 				.where(and(eq(sharedRelease.id, data.id), eq(sharedRelease.channel, data.channel)))
@@ -424,7 +487,16 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 				await deleteUnreferencedR2Keys(removedKeys);
 			}
 
-			return updated;
+			if (shouldQueueLinkCheck) {
+				dispatchLinkCheckWorkflow({
+					source: "sharing:update",
+					releaseId: updated.id,
+					channel: data.channel,
+					title: updated.title,
+				});
+			}
+
+			return { ...updated, linkCheckQueued: shouldQueueLinkCheck };
 		} catch (error) {
 			rethrowDbConstraintError(
 				error,

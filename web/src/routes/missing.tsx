@@ -123,8 +123,8 @@ function RouteComponent() {
 function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
 	const { search, searchType, format, messageId, circleId, sort } = Route.useSearch();
 
-	const isFts = searchType === "all" && Boolean(search?.trim());
-	const effectiveSort = resolveEffectiveSort(sort, isFts);
+	const hasSearch = Boolean(search?.trim());
+	const effectiveSort = resolveEffectiveSort(sort, hasSearch);
 
 	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
 		to: "/missing",
@@ -176,7 +176,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 
 				<SortSelect
 					value={effectiveSort}
-					showRelevance={isFts}
+					showRelevance={hasSearch}
 					onValueChange={(value) => navigateWithSearch({ sort: value })}
 					triggerClassName={isAdmin ? "col-span-2 md:col-span-1" : undefined}
 				/>

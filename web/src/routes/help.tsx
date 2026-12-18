@@ -44,8 +44,9 @@ function RouteComponent() {
 							<Kbd>ctrl</Kbd>
 							<Kbd>k</Kbd>
 						</span>{" "}
-						to focus the search bar and <Kbd>Enter</Kbd> to search. When using{" "}
-						<strong>All</strong>, websearch syntax is supported:
+						to focus the search bar and <Kbd>Enter</Kbd> to search. Websearch syntax,
+						EN/romaji matching, and relevance ranking are supported across all search
+						types:
 					</p>
 					<ul className="space-y-1 border border-border bg-card px-3 py-2 text-muted-foreground">
 						<li>
@@ -92,14 +93,24 @@ function RouteComponent() {
 						<div className="px-3 py-2">
 							<dt className="font-medium">Circles</dt>
 							<dd className="text-muted-foreground">
-								Case-insensitive substring match on circle names only.
+								Matches circle names only using both full-text search (websearch
+								operators, romaji &rarr; Japanese) and case-insensitive substring
+								matching.
 							</dd>
 						</div>
 						<div className="px-3 py-2">
 							<dt className="font-medium">Releases</dt>
 							<dd className="text-muted-foreground">
-								Case-insensitive substring match on release names only; filters each
-								circle&apos;s releases to matches.
+								Matches release names only using full-text search and
+								case-insensitive substring matching; filters each circle&apos;s
+								releases to matches.
+							</dd>
+						</div>
+						<div className="px-3 py-2">
+							<dt className="font-medium">Artist / Title / Event (Sharing)</dt>
+							<dd className="text-muted-foreground">
+								Matches the selected field on sharing channels using both full-text
+								search and case-insensitive substring matching.
 							</dd>
 						</div>
 					</dl>

@@ -19,12 +19,14 @@ import {
 } from "./mutation-helpers";
 import {
 	applySearchAndSort,
+	buildHybridFieldMatchSql,
 	circleReleaseSearchFields,
 	cursorInputFields,
 	getSortNextPageParam,
 	normalizeSearch,
 	type QueryTable,
 	resolveEffectiveSort,
+	type SearchWeight,
 	type SortPageParam,
 	sortOptionSchema,
 } from "./search-helpers";
@@ -74,27 +76,55 @@ export const fetchMissing = createServerFn({ method: "GET" })
 			const { sv, svs } = normalizeSearch(search);
 			const msgId = messageId || undefined;
 
-			const isFts = searchType === "all" && sv !== undefined;
-			const effectiveSort = resolveEffectiveSort(sort, isFts);
+			const hasSearch = sv !== undefined;
+			const effectiveSort = resolveEffectiveSort(sort, hasSearch);
+			const searchWeight: SearchWeight | undefined =
+				searchType === "circle" ? "a" : searchType === "release" ? "b" : undefined;
 
 			type MissingTable = QueryTable<typeof db.query.missingDiscography.findMany>;
 
-			const releaseFilter: {
+			let searchFilter: ((t: MissingTable) => ReturnType<typeof sql>) | undefined;
+			let releaseRawWhere:
+				| ((r: {
+						content: typeof missingRelease.content;
+						discographyId: typeof missingRelease.discographyId;
+				  }) => ReturnType<typeof sql>)
+				| undefined;
+
+			if (sv !== undefined && svs !== undefined) {
+				if (searchType === "circle") {
+					searchFilter = buildHybridFieldMatchSql<MissingTable>(
+						sv,
+						svs,
+						(t) => t.circleName,
+						"a",
+					);
+				} else if (searchType === "release") {
+					const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
+					const rFormatClause =
+						format !== "all" ? sql` AND r.format = ${format}::missing_format` : sql``;
+					const r2FormatClause =
+						format !== "all" ? sql` AND r2.format = ${format}::missing_format` : sql``;
+					searchFilter = (t) =>
+						sql`(EXISTS (SELECT 1 FROM ${missingRelease} AS r WHERE r.discography_id = ${t.id}${rFormatClause} AND r.content ILIKE ${svs}) OR (${t.searchVector} @@ ${matchQuery} AND ts_filter(${t.searchVector}, '{b}') @@ ${matchQuery}))`;
+					releaseRawWhere = (r) =>
+						sql`(${r.content} ILIKE ${svs} OR to_tsvector('simple', ${r.content}) @@ ${matchQuery} OR NOT EXISTS (SELECT 1 FROM ${missingRelease} AS r2 WHERE r2.discography_id = ${r.discographyId}${r2FormatClause} AND (r2.content ILIKE ${svs} OR to_tsvector('simple', r2.content) @@ ${matchQuery})))`;
+				}
+			}
+
+			const childReleaseWhere: {
 				format?: MissingFormat;
-				content?: { ilike: string };
-			} = {};
+				RAW?: typeof releaseRawWhere;
+			} = {
+				...(format !== "all" ? { format } : {}),
+				...(releaseRawWhere ? { RAW: releaseRawWhere } : {}),
+			};
+			const hasChildReleaseWhere = Object.keys(childReleaseWhere).length > 0;
 
-			if (format !== "all") {
-				releaseFilter.format = format;
-			}
-			if (searchType === "release" && svs !== undefined) {
-				releaseFilter.content = { ilike: svs };
-			}
-
-			const hasReleaseFilter = Object.keys(releaseFilter).length > 0;
 			const sortResult = applySearchAndSort<MissingTable>({
 				effectiveSort,
-				isFts,
+				searchWeight,
+				searchFilter,
 				sv,
 				cursor,
 				cursorValue,
@@ -110,10 +140,7 @@ export const fetchMissing = createServerFn({ method: "GET" })
 			const where = {
 				...(msgId !== undefined ? { messageId: msgId } : {}),
 				...(circleId !== undefined ? { circleId } : {}),
-				...(hasReleaseFilter ? { releases: releaseFilter } : {}),
-				...(searchType === "circle" && svs !== undefined
-					? { circleName: { ilike: svs } }
-					: {}),
+				...(format !== "all" ? { releases: { format } } : {}),
 				...(sortResult.rawWhere ? { RAW: sortResult.rawWhere } : {}),
 			};
 
@@ -136,7 +163,7 @@ export const fetchMissing = createServerFn({ method: "GET" })
 							position: true,
 						},
 						orderBy: { position: "asc" },
-						...(hasReleaseFilter ? { where: releaseFilter } : {}),
+						...(hasChildReleaseWhere ? { where: childReleaseWhere } : {}),
 					},
 				},
 				extras: sortResult.extras,
@@ -157,8 +184,8 @@ export const missingInfiniteQueryOptions = ({
 	circleId,
 	sort,
 }: z.input<typeof missingRouteSearchInput>) => {
-	const isFts = (searchType ?? "all") === "all" && Boolean(search?.trim());
-	const effectiveSort = resolveEffectiveSort(sort, isFts);
+	const hasSearch = Boolean(search?.trim());
+	const effectiveSort = resolveEffectiveSort(sort, hasSearch);
 
 	return infiniteQueryOptions({
 		queryKey: ["missingDiscographies", search, searchType, format, messageId, circleId, sort],

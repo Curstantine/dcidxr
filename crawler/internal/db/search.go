@@ -6,7 +6,7 @@ import (
 	"github.com/Curstantine/dcidxr/crawler/internal/romaji"
 )
 
-// WeightedSearchFields holds precomputed original and romaji strings for A/B/C weights.
+// WeightedSearchFields holds precomputed original and romaji strings for A/B/C/D weights.
 type WeightedSearchFields struct {
 	AText   string
 	ARomaji string
@@ -14,6 +14,8 @@ type WeightedSearchFields struct {
 	BRomaji string
 	CText   string
 	CRomaji string
+	DText   string
+	DRomaji string
 }
 
 // WeightedSearchColumns holds column slices for bulk unnest search_vector upserts.
@@ -24,6 +26,8 @@ type WeightedSearchColumns struct {
 	BRomaji []string
 	CText   []string
 	CRomaji []string
+	DText   []string
+	DRomaji []string
 }
 
 func NewWeightedSearchColumns(n int) WeightedSearchColumns {
@@ -34,6 +38,8 @@ func NewWeightedSearchColumns(n int) WeightedSearchColumns {
 		BRomaji: make([]string, n),
 		CText:   make([]string, n),
 		CRomaji: make([]string, n),
+		DText:   make([]string, n),
+		DRomaji: make([]string, n),
 	}
 }
 
@@ -44,6 +50,8 @@ func (c WeightedSearchColumns) Set(i int, f WeightedSearchFields) {
 	c.BRomaji[i] = f.BRomaji
 	c.CText[i] = f.CText
 	c.CRomaji[i] = f.CRomaji
+	c.DText[i] = f.DText
+	c.DRomaji[i] = f.DRomaji
 }
 
 // SearchVectorSQLExprPrefix builds a PostgreSQL tsvector expression for an unnest table alias.
@@ -56,6 +64,14 @@ func SearchVectorSQLExprPrefix(alias string) string {
 		"setweight(to_tsvector('simple', " + p + "b_romaji), 'B') || " +
 		"setweight(to_tsvector('simple', " + p + "c_text), 'C') || " +
 		"setweight(to_tsvector('simple', " + p + "c_romaji), 'C')"
+}
+
+// SearchVectorSQLExprPrefix4 builds a 4-weight (A/B/C/D) PostgreSQL tsvector expression for an unnest table alias.
+func SearchVectorSQLExprPrefix4(alias string) string {
+	p := alias + "."
+	return SearchVectorSQLExprPrefix(alias) + " || " +
+		"setweight(to_tsvector('simple', " + p + "d_text), 'D') || " +
+		"setweight(to_tsvector('simple', " + p + "d_romaji), 'D')"
 }
 
 func toSearchTextAndRomaji(inputs []string, useCache bool) (string, string, error) {
@@ -98,6 +114,10 @@ func toSearchTextAndRomaji(inputs []string, useCache bool) (string, string, erro
 }
 
 func PrepareWeightedSearchVector(a, b, c []string) (WeightedSearchFields, error) {
+	return PrepareWeightedSearchVector4(a, b, c, nil)
+}
+
+func PrepareWeightedSearchVector4(a, b, c, d []string) (WeightedSearchFields, error) {
 	aText, aRom, err := toSearchTextAndRomaji(a, true)
 	if err != nil {
 		return WeightedSearchFields{}, err
@@ -110,6 +130,10 @@ func PrepareWeightedSearchVector(a, b, c []string) (WeightedSearchFields, error)
 	if err != nil {
 		return WeightedSearchFields{}, err
 	}
+	dText, dRom, err := toSearchTextAndRomaji(d, false)
+	if err != nil {
+		return WeightedSearchFields{}, err
+	}
 	return WeightedSearchFields{
 		AText:   aText,
 		ARomaji: aRom,
@@ -117,5 +141,7 @@ func PrepareWeightedSearchVector(a, b, c []string) (WeightedSearchFields, error)
 		BRomaji: bRom,
 		CText:   cText,
 		CRomaji: cRom,
+		DText:   dText,
+		DRomaji: dRom,
 	}, nil
 }

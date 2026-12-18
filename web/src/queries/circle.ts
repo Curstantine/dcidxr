@@ -22,6 +22,7 @@ import {
 } from "./mutation-helpers";
 import {
 	applySearchAndSort,
+	buildHybridFieldMatchSql,
 	circleReleaseSearchFields,
 	cursorInputFields,
 	escapeLikePattern,
@@ -29,6 +30,7 @@ import {
 	normalizeSearch,
 	type QueryTable,
 	resolveEffectiveSort,
+	type SearchWeight,
 	type SortPageParam,
 	sortOptionSchema,
 } from "./search-helpers";
@@ -78,18 +80,50 @@ export const fetchCircles = createServerFn({ method: "GET" })
 		}) => {
 			const { sv, svs } = normalizeSearch(search);
 
-			const isFts = searchType === "all" && sv !== undefined;
-			const effectiveSort = resolveEffectiveSort(sort, isFts);
-			const releaseWhere =
-				searchType === "release" && svs !== undefined
-					? { name: { ilike: svs } }
-					: undefined;
+			const hasSearch = sv !== undefined;
+			const effectiveSort = resolveEffectiveSort(sort, hasSearch);
+			const searchWeight: SearchWeight | undefined =
+				searchType === "circle" ? "a" : searchType === "release" ? "b" : undefined;
 
 			type CircleTable = QueryTable<typeof db.query.collectionCircle.findMany>;
 
+			let searchFilter: ((t: CircleTable) => ReturnType<typeof sql>) | undefined;
+			let releaseWhere:
+				| {
+						RAW: (
+							r: typeof collectionRelease.$inferSelect extends never
+								? never
+								: {
+										name: typeof collectionRelease.name;
+										circleId: typeof collectionRelease.circleId;
+									},
+						) => ReturnType<typeof sql>;
+				  }
+				| undefined;
+
+			if (sv !== undefined && svs !== undefined) {
+				if (searchType === "circle") {
+					searchFilter = buildHybridFieldMatchSql<CircleTable>(
+						sv,
+						svs,
+						(t) => t.name,
+						"a",
+					);
+				} else if (searchType === "release") {
+					const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
+					searchFilter = (t) =>
+						sql`(EXISTS (SELECT 1 FROM ${collectionRelease} AS r WHERE r.circle_id = ${t.id} AND r.name ILIKE ${svs}) OR (${t.searchVector} @@ ${matchQuery} AND ts_filter(${t.searchVector}, '{b}') @@ ${matchQuery}))`;
+					releaseWhere = {
+						RAW: (r) =>
+							sql`(${r.name} ILIKE ${svs} OR to_tsvector('simple', ${r.name}) @@ ${matchQuery} OR NOT EXISTS (SELECT 1 FROM ${collectionRelease} AS r2 WHERE r2.circle_id = ${r.circleId} AND (r2.name ILIKE ${svs} OR to_tsvector('simple', r2.name) @@ ${matchQuery})))`,
+					};
+				}
+			}
+
 			const sortResult = applySearchAndSort<CircleTable>({
 				effectiveSort,
-				isFts,
+				searchWeight,
+				searchFilter,
 				sv,
 				cursor,
 				cursorValue,
@@ -104,8 +138,6 @@ export const fetchCircles = createServerFn({ method: "GET" })
 
 			const where = {
 				...(circleId !== undefined ? { id: circleId } : {}),
-				...(searchType === "circle" && svs !== undefined ? { name: { ilike: svs } } : {}),
-				...(releaseWhere ? { releases: releaseWhere } : {}),
 				...(sortResult.rawWhere ? { RAW: sortResult.rawWhere } : {}),
 			};
 
@@ -152,8 +184,8 @@ export const circlesInfiniteQueryOptions = ({
 	circleId,
 	sort,
 }: z.input<typeof circlesRouteSearchInput>) => {
-	const isFts = (searchType ?? "all") === "all" && Boolean(search?.trim());
-	const effectiveSort = resolveEffectiveSort(sort, isFts);
+	const hasSearch = Boolean(search?.trim());
+	const effectiveSort = resolveEffectiveSort(sort, hasSearch);
 
 	return infiniteQueryOptions({
 		queryKey: ["circles", search, searchType, includeTracks, circleId, sort],

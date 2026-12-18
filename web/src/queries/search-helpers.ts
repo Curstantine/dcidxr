@@ -48,45 +48,59 @@ export function normalizeSearch(search?: string): {
 
 export function resolveEffectiveSort(
 	sort: SortOption | undefined,
-	isFts: boolean,
+	hasSearch: boolean,
 ): EffectiveSortOption {
-	if (isFts && sort === undefined) return "relevance";
+	if (hasSearch && sort === undefined) return "relevance";
 	return sort ?? DEFAULT_SORT;
 }
+
+export type SearchWeight = "a" | "b" | "c" | "d";
 
 type FtsTable = {
 	id: AnyColumn;
 	searchVector: AnyColumn;
 };
 
-export function buildFtsMatchSql<T extends FtsTable>(sv: string): (t: T) => SQL {
-	const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
-	return (t: T): SQL => sql`${t.searchVector} @@ ${matchQuery}`;
+function weightFilterLiteral(weight: SearchWeight) {
+	return sql.raw(`'{${weight}}'`);
 }
 
-export function buildFtsConfig<T extends FtsTable>(
+export function buildFtsMatchSql<T extends FtsTable>(
 	sv: string,
-	cursor?: number,
-	cursorRank?: number,
-) {
+	weight?: SearchWeight,
+): (t: T) => SQL {
 	const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
+	if (!weight) {
+		return (t: T): SQL => sql`${t.searchVector} @@ ${matchQuery}`;
+	}
+	const weightFilter = weightFilterLiteral(weight);
+	return (t: T): SQL =>
+		sql`(${t.searchVector} @@ ${matchQuery} AND ts_filter(${t.searchVector}, ${weightFilter}) @@ ${matchQuery})`;
+}
 
-	return {
-		rawWhere: (t: T): SQL => {
-			const match = sql`${t.searchVector} @@ ${matchQuery}`;
-			if (cursor !== undefined && cursorRank !== undefined) {
-				const rank = sql`ts_rank(${t.searchVector}, ${matchQuery})::float8`;
-				return sql`${match} AND (${rank}, ${t.id}) < (${cursorRank}::float8, ${cursor})`;
-			}
+export function buildHybridFieldMatchSql<T extends FtsTable>(
+	sv: string,
+	svs: string,
+	getColumn: (t: T) => AnyColumn,
+	weight: SearchWeight,
+): (t: T) => SQL {
+	const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
+	const weightFilter = weightFilterLiteral(weight);
+	return (t: T): SQL =>
+		sql`(${getColumn(t)} ILIKE ${svs} OR (${t.searchVector} @@ ${matchQuery} AND ts_filter(${t.searchVector}, ${weightFilter}) @@ ${matchQuery}))`;
+}
 
-			return match;
-		},
-		extras: {
-			rank: (t: T) => sql<number>`ts_rank(${t.searchVector}, ${matchQuery})::float8`,
-		},
-		orderBy: (t: T): SQL =>
-			sql`ts_rank(${t.searchVector}, ${matchQuery})::float8 desc, ${t.id} desc`,
-	};
+export function buildFtsRankSql<T extends FtsTable>(
+	sv: string,
+	weight?: SearchWeight,
+): (t: T) => SQL<number> {
+	const matchQuery = sql`websearch_to_tsquery('simple', ${sv})`;
+	if (!weight) {
+		return (t: T) => sql<number>`ts_rank(${t.searchVector}, ${matchQuery})::float8`;
+	}
+	const weightFilter = weightFilterLiteral(weight);
+	return (t: T) =>
+		sql<number>`ts_rank(ts_filter(${t.searchVector}, ${weightFilter}), ${matchQuery})::float8`;
 }
 
 const ISO_UTC_CURSOR_RE =
@@ -116,7 +130,8 @@ export type QueryTable<TFindMany extends (...args: never[]) => unknown> = Parame
 
 export function applySearchAndSort<T extends FtsTable>({
 	effectiveSort,
-	isFts,
+	searchWeight,
+	searchFilter,
 	sv,
 	cursor,
 	cursorValue,
@@ -126,7 +141,8 @@ export function applySearchAndSort<T extends FtsTable>({
 	extraRawFilters,
 }: {
 	effectiveSort: EffectiveSortOption;
-	isFts: boolean;
+	searchWeight?: SearchWeight;
+	searchFilter?: (t: T) => SQL;
 	sv: string | undefined;
 	cursor?: number;
 	cursorValue?: string;
@@ -139,12 +155,25 @@ export function applySearchAndSort<T extends FtsTable>({
 	extras?: { rank: (t: T) => SQL<number> } | { sortCursor: (t: T) => SQL<string> };
 	orderBy: (t: T) => SQL;
 } {
+	const matchFn =
+		sv !== undefined ? (searchFilter ?? buildFtsMatchSql<T>(sv, searchWeight)) : undefined;
+
 	if (effectiveSort === "relevance") {
-		const fts = buildFtsConfig<T>(sv!, cursor, cursorRank);
+		const rankFn = buildFtsRankSql<T>(sv!, searchWeight);
+		const rawFilters: Array<(t: T) => SQL> = [matchFn!, ...(extraRawFilters ?? [])];
+		if (cursor !== undefined && cursorRank !== undefined) {
+			rawFilters.push(
+				(t: T): SQL => sql`(${rankFn(t)}, ${t.id}) < (${cursorRank}::float8, ${cursor})`,
+			);
+		}
 		return {
-			rawWhere: fts.rawWhere,
-			extras: fts.extras,
-			orderBy: fts.orderBy,
+			rawWhere: (t: T) =>
+				sql.join(
+					rawFilters.map((fn) => fn(t)),
+					sql` AND `,
+				),
+			extras: { rank: rankFn },
+			orderBy: (t: T): SQL => sql`${rankFn(t)} desc, ${t.id} desc`,
 		};
 	}
 
@@ -155,8 +184,8 @@ export function applySearchAndSort<T extends FtsTable>({
 	});
 
 	const rawFilters: Array<(t: T) => SQL> = [...(extraRawFilters ?? [])];
-	if (isFts) {
-		rawFilters.push(buildFtsMatchSql<T>(sv!));
+	if (matchFn) {
+		rawFilters.push(matchFn);
 	}
 	if (sortConfig.cursorWhere) {
 		rawFilters.push(sortConfig.cursorWhere);

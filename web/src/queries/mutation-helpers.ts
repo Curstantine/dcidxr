@@ -218,13 +218,18 @@ export function buildWeightedSearchVector({
 	a,
 	b,
 	c,
+	d,
 }: {
 	a?: string | string[] | null;
 	b?: string | string[] | null;
 	c?: string | string[] | null;
+	d?: string | string[] | null;
 }): SQL {
 	const parts: SQL[] = [];
-	const pushWeight = (input: string | string[] | null | undefined, weight: "A" | "B" | "C") => {
+	const pushWeight = (
+		input: string | string[] | null | undefined,
+		weight: "A" | "B" | "C" | "D",
+	) => {
 		const { text, romaji } = toSearchTextAndRomaji(input);
 		if (text) {
 			parts.push(sql`setweight(to_tsvector('simple', ${text}), ${sql.raw(`'${weight}'`)})`);
@@ -237,6 +242,7 @@ export function buildWeightedSearchVector({
 	pushWeight(a, "A");
 	pushWeight(b, "B");
 	pushWeight(c, "C");
+	pushWeight(d, "D");
 
 	if (parts.length === 0) {
 		return sql`''::tsvector`;
@@ -352,6 +358,6 @@ export function normalizeSharedReleaseMetadata(data: {
 	const format = normalizeNullableText(data.format);
 	const genre = normalizeNullableText(data.genre);
 	const notes = normalizeNullableText(data.notes);
-	const metaText = [artist, event, catalog, genre].filter(Boolean).join(" ");
-	return { artist, event, catalog, format, genre, notes, metaText };
+	const extraText = [catalog, genre, notes].filter(Boolean).join(" ");
+	return { artist, event, catalog, format, genre, notes, extraText };
 }
