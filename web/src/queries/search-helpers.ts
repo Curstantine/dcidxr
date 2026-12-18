@@ -184,22 +184,18 @@ export function applySearchAndSort<T extends FtsTable>({
 	});
 
 	const rawFilters: Array<(t: T) => SQL> = [...(extraRawFilters ?? [])];
-	if (matchFn) {
-		rawFilters.push(matchFn);
-	}
-	if (sortConfig.cursorWhere) {
-		rawFilters.push(sortConfig.cursorWhere);
+	if (matchFn) rawFilters.push(matchFn);
+	if (sortConfig.cursorWhere) rawFilters.push(sortConfig.cursorWhere);
+	if (rawFilters.length === 0) {
+		return { rawWhere: undefined, extras: sortConfig.extras, orderBy: sortConfig.orderBy };
 	}
 
 	return {
-		rawWhere:
-			rawFilters.length > 0
-				? (t: T) =>
-						sql.join(
-							rawFilters.map((fn) => fn(t)),
-							sql` AND `,
-						)
-				: undefined,
+		rawWhere: (t: T) =>
+			sql.join(
+				rawFilters.map((fn) => fn(t)),
+				sql` AND `,
+			),
 		extras: sortConfig.extras,
 		orderBy: sortConfig.orderBy,
 	};
