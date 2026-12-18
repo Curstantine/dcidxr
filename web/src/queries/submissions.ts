@@ -25,7 +25,6 @@ import {
 	normalizeNullableText,
 	normalizeSharedReleaseMetadata,
 	parseCreatedAt,
-	resolveManualMessageId,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
 import {
@@ -591,7 +590,6 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 		const images = validateImageKeys(data.channel, data.imageKeys);
 		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
 		const createdAt = parseCreatedAt(data.createdAt);
-		const messageId = resolveManualMessageId();
 		const { artist, event, catalog, format, genre, notes, metaText } =
 			normalizeSharedReleaseMetadata(data);
 		const reviewNote = normalizeNullableText(data.reviewNote);
@@ -651,7 +649,8 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 					.insert(sharedRelease)
 					.values({
 						channel: data.channel,
-						messageId,
+						source: "web",
+						messageId: null,
 						createdAt,
 						authorName: resolvedAuthorName,
 						title: data.title,

@@ -28,8 +28,9 @@ const (
 
 var (
 	bulkInsertCirclesSQL = fmt.Sprintf(`
-		INSERT INTO collection_circle (name, mega_links, status, status_text, message_id, created_at, modified_at, search_vector)
+		INSERT INTO collection_circle (source, name, mega_links, status, status_text, message_id, created_at, modified_at, search_vector)
 		SELECT
+			'discord'::entry_source,
 			v.name,
 			ARRAY(SELECT jsonb_array_elements_text(v.mega_links::jsonb)),
 			v.status::circle_status,
@@ -83,12 +84,13 @@ var (
 			$14::text[],
 			$15::text[]
 		) AS v(id, name, mega_links, status, status_text, message_id, created_at, modified_at, update_sv, a_text, a_romaji, b_text, b_romaji, c_text, c_romaji)
-		WHERE c.id = v.id
+		WHERE c.id = v.id AND c.source = 'discord'::entry_source
 	`, db.SearchVectorSQLExprPrefix("v"))
 )
 
 type existingCircleRow struct {
 	id         int32
+	source     model.EntrySource
 	name       string
 	megaLinks  []string
 	status     model.CircleStatus
@@ -352,7 +354,7 @@ func matchExistingCircles(circles []model.CrawledGroup, existingByName map[strin
 func loadExistingCircles(ctx context.Context, pool *pgxpool.Pool) (map[string]existingCircleRow, error) {
 	slog.Info("loading existing circles")
 	rows, err := pool.Query(ctx, `
-		SELECT id, name, mega_links, status::text, status_text, message_id, created_at, modified_at
+		SELECT id, source::text, name, mega_links, status::text, status_text, message_id, created_at, modified_at
 		FROM collection_circle
 	`)
 	if err != nil {
@@ -360,8 +362,9 @@ func loadExistingCircles(ctx context.Context, pool *pgxpool.Pool) (map[string]ex
 	}
 	collected, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (existingCircleRow, error) {
 		var r existingCircleRow
-		var st string
-		err := row.Scan(&r.id, &r.name, &r.megaLinks, &st, &r.statusText, &r.messageID, &r.createdAt, &r.modifiedAt)
+		var src, st string
+		err := row.Scan(&r.id, &src, &r.name, &r.megaLinks, &st, &r.statusText, &r.messageID, &r.createdAt, &r.modifiedAt)
+		r.source = model.EntrySource(src)
 		r.status = model.CircleStatus(st)
 		return r, err
 	})
@@ -944,12 +947,18 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 		var skippedCreatedAt []db.TimestampUpdate
 		skippedCount := 0
 		for _, g := range circles {
-			if existing, ok := matchedExisting[g.Circle]; ok && existing.name == g.Circle && db.ShouldSkipByModifiedAt(existing.modifiedAt, g.ModifiedAt, cfg.ForceFull) {
-				skippedCount++
-				if srcCreatedAt := db.ParseTimestamp(g.CreatedAt); db.NeedsCreatedAtUpdate(existing.createdAt, srcCreatedAt) {
-					skippedCreatedAt = append(skippedCreatedAt, db.TimestampUpdate{ID: existing.id, Time: *srcCreatedAt})
+			if existing, ok := matchedExisting[g.Circle]; ok {
+				if existing.source != model.SourceDiscord {
+					skippedCount++
+					continue
 				}
-				continue
+				if existing.name == g.Circle && db.ShouldSkipByModifiedAt(existing.modifiedAt, g.ModifiedAt, cfg.ForceFull) {
+					skippedCount++
+					if srcCreatedAt := db.ParseTimestamp(g.CreatedAt); db.NeedsCreatedAtUpdate(existing.createdAt, srcCreatedAt) {
+						skippedCreatedAt = append(skippedCreatedAt, db.TimestampUpdate{ID: existing.id, Time: *srcCreatedAt})
+					}
+					continue
+				}
 			}
 			toSync = append(toSync, g)
 		}

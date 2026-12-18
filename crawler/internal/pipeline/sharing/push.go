@@ -35,12 +35,13 @@ func buildBulkUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 	}
 	return fmt.Sprintf(`
 		INSERT INTO shared_release (
-			channel, message_id, created_at, author_name, title,
+			channel, source, message_id, created_at, author_name, title,
 			event, artist, catalog, format, format_kind, genre,
 			download_links, link_status, info_links, images, notes, modified_at, search_vector
 		)
 		SELECT
 			$1::share_channel,
+			'discord'::entry_source,
 			v.message_id,
 			v.created_at,
 			v.author_name,
@@ -104,6 +105,7 @@ func buildBulkUpsertSharedReleaseSQL(hasImagesIndex bool) string {
 			notes = EXCLUDED.notes,
 			modified_at = COALESCE(EXCLUDED.modified_at, shared_release.modified_at),
 			search_vector = EXCLUDED.search_vector
+		WHERE shared_release.source = 'discord'::entry_source
 	`, db.SearchVectorSQLExprPrefix("v"), imagesUpdateClause)
 }
 
@@ -114,7 +116,8 @@ var (
 
 type existingSharedRow struct {
 	id            int32
-	messageID     string
+	source        model.EntrySource
+	messageID     *string
 	createdAt     time.Time
 	authorName    *string
 	title         string
@@ -172,7 +175,7 @@ type changedEntry struct {
 
 func loadExistingSharedRows(ctx context.Context, pool *pgxpool.Pool, channel model.ShareChannel) ([]existingSharedRow, map[string]existingSharedRow, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT id, message_id, created_at, author_name, title, event, artist,
+		SELECT id, source::text, message_id, created_at, author_name, title, event, artist,
 		       catalog, format, format_kind::text, genre, download_links, info_links, images, notes, modified_at
 		FROM shared_release
 		WHERE channel = $1::share_channel
@@ -183,11 +186,12 @@ func loadExistingSharedRows(ctx context.Context, pool *pgxpool.Pool, channel mod
 
 	existingRows, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (existingSharedRow, error) {
 		var r existingSharedRow
-		var fk string
+		var src, fk string
 		err := row.Scan(
-			&r.id, &r.messageID, &r.createdAt, &r.authorName, &r.title, &r.event, &r.artist,
+			&r.id, &src, &r.messageID, &r.createdAt, &r.authorName, &r.title, &r.event, &r.artist,
 			&r.catalog, &r.format, &fk, &r.genre, &r.downloadLinks, &r.infoLinks, &r.images, &r.notes, &r.modifiedAt,
 		)
+		r.source = model.EntrySource(src)
 		r.formatKind = model.ShareFormatKind(fk)
 		return r, err
 	})
@@ -197,7 +201,9 @@ func loadExistingSharedRows(ctx context.Context, pool *pgxpool.Pool, channel mod
 
 	existingByMsgID := make(map[string]existingSharedRow, len(existingRows))
 	for _, r := range existingRows {
-		existingByMsgID[r.messageID] = r
+		if r.messageID != nil {
+			existingByMsgID[*r.messageID] = r
+		}
 	}
 	return existingRows, existingByMsgID, nil
 }
@@ -215,6 +221,10 @@ func diffSharedEntries(
 
 	for _, entry := range entries {
 		existing, ok := existingByMsgID[entry.MessageID]
+		if ok && existing.source != model.SourceDiscord {
+			skipped++
+			continue
+		}
 		if ok && db.ShouldSkipByModifiedAt(existing.modifiedAt, entry.ModifiedAt, forceFull) {
 			skipped++
 			continue
@@ -429,8 +439,11 @@ func Push(ctx context.Context, cfg config.Config, channel model.ShareChannel, in
 			incomingIDs[e.MessageID] = struct{}{}
 		}
 
-		deletedCount, err := db.DeleteStaleNonManual(ctx, pool, "shared_release", "id", existingRows, incomingIDs, func(r existingSharedRow) (int32, string, string) {
-			return r.id, r.messageID, r.messageID
+		deletedCount, err := db.DeleteStaleDiscord(ctx, pool, "shared_release", "id", existingRows, incomingIDs, func(r existingSharedRow) (int32, model.EntrySource, string) {
+			if r.messageID == nil {
+				return r.id, r.source, ""
+			}
+			return r.id, r.source, *r.messageID
 		}, db.DefaultChunkSize)
 		if err != nil {
 			return err

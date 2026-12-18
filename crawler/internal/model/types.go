@@ -44,6 +44,13 @@ const (
 	StatusComplete   CircleStatus = "complete"
 )
 
+type EntrySource string
+
+const (
+	SourceDiscord EntrySource = "discord"
+	SourceWeb     EntrySource = "web"
+)
+
 type MissingFormat string
 
 const (

@@ -35,7 +35,6 @@ import {
 import { FormAlert, useAppForm } from "@/integrations/form";
 import { validateNonNegativeInt } from "@/utils/form-validators";
 import { getMissingFormatLabel, MISSING_FORMAT_VALUE_ITEMS } from "@/utils/grammar";
-import { isManualMessageId } from "@/utils/links";
 
 import type { MissingFormat } from "@/types/missing";
 import type * as z from "zod/mini";
@@ -155,11 +154,7 @@ function MissingFormInner({
 			circle: (initial?.circle
 				? { id: initial.circle.id, name: initial.circle.name }
 				: null) as CircleOption | null,
-			messageId: initial
-				? isManualMessageId(initial.messageId)
-					? ""
-					: initial.messageId
-				: "",
+			messageId: initial?.messageId ?? "",
 			messageIndex: initial ? String(initial.messageIndex) : "0",
 			notes: initial?.notes ?? "",
 			releases: initial

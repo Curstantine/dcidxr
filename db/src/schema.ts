@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
 	boolean,
+	check,
 	customType,
 	index,
 	integer,
@@ -16,6 +17,7 @@ import {
 import { user } from "./schema.auth.ts";
 
 export const circleStatusEnum = pgEnum("circle_status", ["missing", "incomplete", "complete"]);
+export const entrySourceEnum = pgEnum("entry_source", ["discord", "web"]);
 export const missingFormatEnum = pgEnum("missing_format", ["any", "lossless", "log100", "other"]);
 export const shareChannelEnum = pgEnum("share_channel", ["misc", "ost", "upload"]);
 export const shareFormatKindEnum = pgEnum("share_format_kind", ["lossless", "lossy", "other"]);
@@ -113,6 +115,7 @@ export const collectionCircle = pgTable(
 			.default(sql`'[]'::jsonb`),
 		status: circleStatusEnum("status").notNull().default("incomplete"),
 		statusText: text("status_text").notNull().default("Missing releases"),
+		source: entrySourceEnum("source").notNull().default("discord"),
 		messageId: text("message_id"),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		modifiedAt: timestamp("modified_at", { withTimezone: true }),
@@ -180,7 +183,8 @@ export const missingDiscography = pgTable(
 		circleId: integer("circle_id").references(() => collectionCircle.id, {
 			onDelete: "set null",
 		}),
-		messageId: text("message_id").notNull(),
+		source: entrySourceEnum("source").notNull().default("discord"),
+		messageId: text("message_id"),
 		messageIndex: integer("message_index").notNull().default(0),
 		notes: text("notes"),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -209,6 +213,10 @@ export const missingDiscography = pgTable(
 			.where(sql`${table.circleId} IS NULL`),
 		index("missing_discographies_circle_id_idx").on(table.circleId),
 		index("missing_discographies_search_vector_idx").using("gin", table.searchVector),
+		check(
+			"missing_discographies_discord_message_id_check",
+			sql`${table.source} != 'discord' OR ${table.messageId} IS NOT NULL`,
+		),
 	],
 );
 
@@ -236,7 +244,8 @@ export const sharedRelease = pgTable(
 	{
 		id: serial("id").primaryKey(),
 		channel: shareChannelEnum("channel").notNull(),
-		messageId: text("message_id").notNull(),
+		source: entrySourceEnum("source").notNull().default("discord"),
+		messageId: text("message_id"),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		authorName: text("author_name"),
 		...sharedReleaseContentColumns(),
@@ -292,6 +301,10 @@ export const sharedRelease = pgTable(
 		index("shared_releases_event_trgm_idx").using("gin", table.event.op("gin_trgm_ops")),
 		index("shared_releases_images_gin_idx").using("gin", table.images),
 		index("shared_releases_search_vector_idx").using("gin", table.searchVector),
+		check(
+			"shared_releases_discord_message_id_check",
+			sql`${table.source} != 'discord' OR ${table.messageId} IS NOT NULL`,
+		),
 	],
 );
 
@@ -357,7 +370,8 @@ export const changeLog = pgTable(
 	"change_log",
 	{
 		id: serial("id").primaryKey(),
-		messageId: text("message_id").notNull(),
+		source: entrySourceEnum("source").notNull().default("discord"),
+		messageId: text("message_id"),
 		messageIndex: integer("message_index").notNull().default(0),
 		collectionMessageId: text("collection_message_id"),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -408,6 +422,10 @@ export const changeLog = pgTable(
 			.where(sql`${table.circleId} IS NULL`),
 		index("change_logs_circle_id_idx").on(table.circleId),
 		index("change_logs_search_vector_idx").using("gin", table.searchVector),
+		check(
+			"change_logs_discord_message_id_check",
+			sql`${table.source} != 'discord' OR ${table.messageId} IS NOT NULL`,
+		),
 	],
 );
 

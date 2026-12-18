@@ -15,7 +15,6 @@ import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
 	resolveCircleById,
-	resolveManualMessageId,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
 import {
@@ -260,7 +259,7 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 	.validator(createMissingInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
-		const messageId = resolveManualMessageId(data.messageId);
+		const messageId = normalizeNullableText(data.messageId);
 		const notes = normalizeNullableText(data.notes);
 		const circle = await resolveCircleById(data.circleId);
 
@@ -279,6 +278,7 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 					.values({
 						circleName: circle.name,
 						circleId: circle.id,
+						source: "web",
 						messageId,
 						messageIndex: data.messageIndex,
 						notes,
@@ -325,7 +325,6 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 					.select({
 						id: missingDiscography.id,
 						circleName: missingDiscography.circleName,
-						messageId: missingDiscography.messageId,
 						notes: missingDiscography.notes,
 					})
 					.from(missingDiscography)
@@ -350,7 +349,7 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 					resolveCircleById(data.circleId, tx),
 				]);
 
-				const messageId = resolveManualMessageId(data.messageId, existing.messageId);
+				const messageId = normalizeNullableText(data.messageId);
 
 				const releasesChanged =
 					existingReleases.length !== data.releases.length ||
@@ -380,6 +379,7 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 					.set({
 						circleName: circle.name,
 						circleId: circle.id,
+						source: "web",
 						messageId,
 						messageIndex: data.messageIndex,
 						notes,

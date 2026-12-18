@@ -23,8 +23,9 @@ const txChunkSize = 500
 
 var (
 	bulkInsertMissingDiscographiesSQL = fmt.Sprintf(`
-		INSERT INTO missing_discography (circle_name, circle_id, message_id, message_index, notes, created_at, modified_at, search_vector)
+		INSERT INTO missing_discography (source, circle_name, circle_id, message_id, message_index, notes, created_at, modified_at, search_vector)
 		SELECT
+			'discord'::entry_source,
 			v.circle_name,
 			v.circle_id,
 			v.message_id,
@@ -74,13 +75,14 @@ var (
 			$12::text[],
 			$13::text[]
 		) AS v(id, circle_name, circle_id, notes, created_at, modified_at, update_sv, a_text, a_romaji, b_text, b_romaji, c_text, c_romaji)
-		WHERE m.id = v.id
+		WHERE m.id = v.id AND m.source = 'discord'::entry_source
 	`, db.SearchVectorSQLExprPrefix("v"))
 )
 
 type existingDiscographyRow struct {
 	ID           int32
-	MessageID    string
+	Source       model.EntrySource
+	MessageID    *string
 	MessageIndex int
 	CircleName   string
 	CircleID     *int32
@@ -140,19 +142,30 @@ func entryReleasesSignature(releases []model.MissingReleaseEntry) string {
 
 func loadExistingDiscographies(ctx context.Context, pool *pgxpool.Pool) ([]existingDiscographyRow, map[string]existingDiscographyRow, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT id, message_id, message_index, circle_name, circle_id, notes, created_at, modified_at
+		SELECT id, source::text, message_id, message_index, circle_name, circle_id, notes, created_at, modified_at
 		FROM missing_discography
 	`)
 	if err != nil {
 		return nil, nil, err
 	}
-	existingRows, err := pgx.CollectRows(rows, pgx.RowToStructByPos[existingDiscographyRow])
+	existingRows, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (existingDiscographyRow, error) {
+		var r existingDiscographyRow
+		var src string
+		err := row.Scan(
+			&r.ID, &src, &r.MessageID, &r.MessageIndex,
+			&r.CircleName, &r.CircleID, &r.Notes, &r.CreatedAt, &r.ModifiedAt,
+		)
+		r.Source = model.EntrySource(src)
+		return r, err
+	})
 	if err != nil {
 		return nil, nil, err
 	}
 	existingByKey := make(map[string]existingDiscographyRow, len(existingRows))
 	for _, r := range existingRows {
-		existingByKey[db.EntryKey(r.MessageID, r.MessageIndex)] = r
+		if r.MessageID != nil {
+			existingByKey[db.EntryKey(*r.MessageID, r.MessageIndex)] = r
+		}
 	}
 	return existingRows, existingByKey, nil
 }
@@ -415,8 +428,11 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 			incomingKeys[db.EntryKey(e.MessageID, e.MessageIndex)] = struct{}{}
 		}
 
-		dCount, err := db.DeleteStaleNonManual(ctx, pool, "missing_discography", "id", existingRows, incomingKeys, func(r existingDiscographyRow) (int32, string, string) {
-			return r.ID, r.MessageID, db.EntryKey(r.MessageID, r.MessageIndex)
+		dCount, err := db.DeleteStaleDiscord(ctx, pool, "missing_discography", "id", existingRows, incomingKeys, func(r existingDiscographyRow) (int32, model.EntrySource, string) {
+			if r.MessageID == nil {
+				return r.ID, r.Source, ""
+			}
+			return r.ID, r.Source, db.EntryKey(*r.MessageID, r.MessageIndex)
 		}, db.DefaultChunkSize)
 		if err != nil {
 			return err
@@ -427,17 +443,23 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 		var skippedCreatedAt []db.TimestampUpdate
 		skippedCount := 0
 		for _, e := range entries {
-			if existing, ok := existingByKey[db.EntryKey(e.MessageID, e.MessageIndex)]; ok && db.ShouldSkipByModifiedAt(existing.ModifiedAt, e.ModifiedAt, cfg.ForceFull) {
-				skippedCount++
-				if existing.CircleID == nil {
-					if cid := resolveCircleID(e); cid != nil {
-						skippedLinks = append(skippedLinks, db.CircleLinkUpdate{ID: existing.ID, CircleID: *cid})
+			if existing, ok := existingByKey[db.EntryKey(e.MessageID, e.MessageIndex)]; ok {
+				if existing.Source != model.SourceDiscord {
+					skippedCount++
+					continue
+				}
+				if db.ShouldSkipByModifiedAt(existing.ModifiedAt, e.ModifiedAt, cfg.ForceFull) {
+					skippedCount++
+					if existing.CircleID == nil {
+						if cid := resolveCircleID(e); cid != nil {
+							skippedLinks = append(skippedLinks, db.CircleLinkUpdate{ID: existing.ID, CircleID: *cid})
+						}
 					}
+					if srcCreatedAt := db.ParseTimestamp(e.CreatedAt); db.NeedsCreatedAtUpdate(existing.CreatedAt, srcCreatedAt) {
+						skippedCreatedAt = append(skippedCreatedAt, db.TimestampUpdate{ID: existing.ID, Time: *srcCreatedAt})
+					}
+					continue
 				}
-				if srcCreatedAt := db.ParseTimestamp(e.CreatedAt); db.NeedsCreatedAtUpdate(existing.CreatedAt, srcCreatedAt) {
-					skippedCreatedAt = append(skippedCreatedAt, db.TimestampUpdate{ID: existing.ID, Time: *srcCreatedAt})
-				}
-				continue
 			}
 			toSync = append(toSync, e)
 		}

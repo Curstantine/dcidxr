@@ -5,8 +5,6 @@ import type { ReactNode } from "react";
 
 const URL_TOKEN_REGEX = /<?(https?:\/\/[^\s<>]+)>?/g;
 
-export const MANUAL_MESSAGE_ID_PREFIX = "manual-";
-
 export function deriveReleaseLinkStatus(links: readonly SharedDownloadLink[]): ShareLinkStatus {
 	if (links.length === 0) return "unchecked";
 
@@ -34,10 +32,6 @@ export function isHttpUrl(value: string): boolean {
 	} catch {
 		return false;
 	}
-}
-
-export function isManualMessageId(messageId: string | null | undefined): boolean {
-	return Boolean(messageId && messageId.startsWith(MANUAL_MESSAGE_ID_PREFIX));
 }
 
 export function extractUrlHost(url: string): string {

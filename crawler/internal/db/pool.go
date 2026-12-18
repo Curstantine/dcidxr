@@ -19,8 +19,7 @@ import (
 )
 
 const (
-	manualMessageIDPrefix = "manual-"
-	dbPoolMax             = 16
+	dbPoolMax = 16
 
 	SyncConcurrency  = 8
 	DefaultChunkSize = 1000
@@ -35,10 +34,6 @@ type Querier interface {
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-func isManualMessageID(messageID string) bool {
-	return strings.HasPrefix(messageID, manualMessageIDPrefix)
 }
 
 func EntryKey(messageID string, messageIndex int) string {
@@ -156,20 +151,20 @@ func DeleteByIDsInChunks(ctx context.Context, q Querier, table, idCol string, id
 	return nil
 }
 
-// DeleteStaleNonManual deletes non-manual existing rows whose key is absent from incomingKeys.
-func DeleteStaleNonManual[T any](
+// DeleteStaleDiscord deletes discord-sourced existing rows whose key is absent from incomingKeys.
+func DeleteStaleDiscord[T any](
 	ctx context.Context,
 	q Querier,
 	table, idCol string,
 	existing []T,
 	incomingKeys map[string]struct{},
-	rowInfo func(T) (id int32, msgID, key string),
+	rowInfo func(T) (id int32, source model.EntrySource, key string),
 	chunkSize int,
 ) (int, error) {
 	var staleIDs []int32
 	for _, row := range existing {
-		id, msgID, key := rowInfo(row)
-		if isManualMessageID(msgID) {
+		id, source, key := rowInfo(row)
+		if source != model.SourceDiscord {
 			continue
 		}
 		if _, keep := incomingKeys[key]; !keep {

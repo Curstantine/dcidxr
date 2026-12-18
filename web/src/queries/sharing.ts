@@ -16,7 +16,6 @@ import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
 	normalizeSharedReleaseMetadata,
-	resolveManualMessageId,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
 import {
@@ -272,11 +271,8 @@ const deleteSharedReleaseInput = z.object({
 	channel: z.enum(shareChannelEnum.enumValues),
 });
 
-function prepareSharingPayload(
-	data: z.infer<typeof createSharedReleaseInput>,
-	existingMessageId?: string | null,
-) {
-	const messageId = resolveManualMessageId(data.messageId, existingMessageId);
+function prepareSharingPayload(data: z.infer<typeof createSharedReleaseInput>) {
+	const messageId = normalizeNullableText(data.messageId);
 	const images = validateImageKeys(data.channel, data.imageKeys);
 	const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
 	const meta = normalizeSharedReleaseMetadata(data);
@@ -309,6 +305,7 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 				.insert(sharedRelease)
 				.values({
 					channel: data.channel,
+					source: "web",
 					messageId: prepared.messageId,
 					createdAt: now,
 					authorName: prepared.authorName,
@@ -344,7 +341,6 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 		const [existing] = await db
 			.select({
 				id: sharedRelease.id,
-				messageId: sharedRelease.messageId,
 				downloadLinks: sharedRelease.downloadLinks,
 				images: sharedRelease.images,
 				title: sharedRelease.title,
@@ -363,7 +359,7 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 			throw new Error("Release not found.");
 		}
 
-		const prepared = prepareSharingPayload(data, existing.messageId);
+		const prepared = prepareSharingPayload(data);
 		const existingLinksByUrl = new Map(existing.downloadLinks.map((link) => [link.url, link]));
 		const mergedDownloadLinks = prepared.downloadLinks.map((link) => {
 			const prev = existingLinksByUrl.get(link.url);
@@ -397,6 +393,7 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 			const [updated] = await db
 				.update(sharedRelease)
 				.set({
+					source: "web",
 					messageId: prepared.messageId,
 					authorName: prepared.authorName,
 					title: data.title,

@@ -22,10 +22,11 @@ const batchSize = 500
 
 var bulkUpsertChangeLogSQL = fmt.Sprintf(`
 	INSERT INTO change_log (
-		message_id, message_index, collection_message_id, created_at,
+		source, message_id, message_index, collection_message_id, created_at,
 		action, circle_name, circle_id, releases, previous_format, notes, modified_at, search_vector
 	)
 	SELECT
+		'discord'::entry_source,
 		v.message_id,
 		v.message_index,
 		v.collection_message_id,
@@ -72,11 +73,13 @@ var bulkUpsertChangeLogSQL = fmt.Sprintf(`
 		notes = EXCLUDED.notes,
 		modified_at = COALESCE(EXCLUDED.modified_at, change_log.modified_at),
 		search_vector = EXCLUDED.search_vector
+	WHERE change_log.source = 'discord'::entry_source
 `, db.SearchVectorSQLExprPrefix("v"))
 
 type existingChangeLogRow struct {
 	id                  int32
-	messageID           string
+	source              model.EntrySource
+	messageID           *string
 	messageIndex        int
 	collectionMessageID *string
 	createdAt           time.Time
@@ -91,7 +94,7 @@ type existingChangeLogRow struct {
 
 func loadExistingChangeLogRows(ctx context.Context, pool *pgxpool.Pool) ([]existingChangeLogRow, map[string]existingChangeLogRow, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT id, message_id, message_index, collection_message_id, created_at,
+		SELECT id, source::text, message_id, message_index, collection_message_id, created_at,
 		       action::text, circle_name, circle_id, releases, previous_format, notes, modified_at
 		FROM change_log
 	`)
@@ -100,11 +103,12 @@ func loadExistingChangeLogRows(ctx context.Context, pool *pgxpool.Pool) ([]exist
 	}
 	existingRows, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (existingChangeLogRow, error) {
 		var r existingChangeLogRow
-		var act string
+		var src, act string
 		err := row.Scan(
-			&r.id, &r.messageID, &r.messageIndex, &r.collectionMessageID, &r.createdAt,
+			&r.id, &src, &r.messageID, &r.messageIndex, &r.collectionMessageID, &r.createdAt,
 			&act, &r.circleName, &r.circleID, &r.releases, &r.previousFormat, &r.notes, &r.modifiedAt,
 		)
+		r.source = model.EntrySource(src)
 		r.action = model.ChangeLogAction(act)
 		return r, err
 	})
@@ -114,7 +118,9 @@ func loadExistingChangeLogRows(ctx context.Context, pool *pgxpool.Pool) ([]exist
 
 	existingByKey := make(map[string]existingChangeLogRow, len(existingRows))
 	for _, r := range existingRows {
-		existingByKey[db.EntryKey(r.messageID, r.messageIndex)] = r
+		if r.messageID != nil {
+			existingByKey[db.EntryKey(*r.messageID, r.messageIndex)] = r
+		}
 	}
 	return existingRows, existingByKey, nil
 }
@@ -132,6 +138,10 @@ func diffChangeLogEntries(
 
 	for _, entry := range entries {
 		existing, ok := existingByKey[db.EntryKey(entry.MessageID, entry.MessageIndex)]
+		if ok && existing.source != model.SourceDiscord {
+			skipped++
+			continue
+		}
 		if ok && db.ShouldSkipByModifiedAt(existing.modifiedAt, entry.ModifiedAt, forceFull) {
 			skipped++
 			if existing.circleID == nil {
@@ -293,8 +303,11 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 			incomingKeys[db.EntryKey(e.MessageID, e.MessageIndex)] = struct{}{}
 		}
 
-		deletedCount, err := db.DeleteStaleNonManual(ctx, pool, "change_log", "id", existingRows, incomingKeys, func(r existingChangeLogRow) (int32, string, string) {
-			return r.id, r.messageID, db.EntryKey(r.messageID, r.messageIndex)
+		deletedCount, err := db.DeleteStaleDiscord(ctx, pool, "change_log", "id", existingRows, incomingKeys, func(r existingChangeLogRow) (int32, model.EntrySource, string) {
+			if r.messageID == nil {
+				return r.id, r.source, ""
+			}
+			return r.id, r.source, db.EntryKey(*r.messageID, r.messageIndex)
 		}, db.DefaultChunkSize)
 		if err != nil {
 			return err

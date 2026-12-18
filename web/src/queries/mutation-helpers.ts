@@ -3,8 +3,6 @@ import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 
 import { changeLog, collectionCircle, missingDiscography } from "db/schema";
 
-import { isManualMessageId, MANUAL_MESSAGE_ID_PREFIX } from "@/utils/links";
-
 import { db } from "@/db";
 
 const KANA_DIGRAPHS: Record<string, string> = {
@@ -251,16 +249,6 @@ export function normalizeNullableText(value?: string | null): string | null {
 	if (value === undefined || value === null) return null;
 	const trimmed = value.trim();
 	return trimmed.length > 0 ? trimmed : null;
-}
-
-export function resolveManualMessageId(
-	inputMessageId?: string | null,
-	existingMessageId?: string | null,
-): string {
-	const trimmed = normalizeNullableText(inputMessageId);
-	if (trimmed) return trimmed;
-	if (existingMessageId && isManualMessageId(existingMessageId)) return existingMessageId;
-	return `${MANUAL_MESSAGE_ID_PREFIX}${crypto.randomUUID()}`;
 }
 
 type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];

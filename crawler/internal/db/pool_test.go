@@ -1,10 +1,14 @@
 package db
 
 import (
+	"context"
 	"slices"
 	"testing"
 
+	"github.com/Curstantine/dcidxr/crawler/internal/model"
 	"github.com/Curstantine/dcidxr/crawler/internal/work"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestCircleBaseNamesAndLookup(t *testing.T) {
@@ -81,5 +85,56 @@ func TestPrepareWeightedSearchVector(t *testing.T) {
 	}
 	if vec.AText != "東方" || vec.ARomaji != "touhou" || vec.BText != "Album" || vec.BRomaji != "" || vec.CText != "Note" {
 		t.Errorf("unexpected WeightedSearchFields: %+v", vec)
+	}
+}
+
+type fakeQuerier struct {
+	deletedIDs []int32
+}
+
+func (f *fakeQuerier) Exec(_ context.Context, _ string, arguments ...any) (pgconn.CommandTag, error) {
+	if len(arguments) > 0 {
+		if ids, ok := arguments[0].([]int32); ok {
+			f.deletedIDs = append(f.deletedIDs, ids...)
+		}
+	}
+	return pgconn.CommandTag{}, nil
+}
+
+func (f *fakeQuerier) Query(_ context.Context, _ string, _ ...any) (pgx.Rows, error) {
+	return nil, nil
+}
+
+func (f *fakeQuerier) QueryRow(_ context.Context, _ string, _ ...any) pgx.Row {
+	return nil
+}
+
+func TestDeleteStaleDiscord(t *testing.T) {
+	type row struct {
+		id     int32
+		source model.EntrySource
+		key    string
+	}
+	existing := []row{
+		{id: 1, source: model.SourceDiscord, key: "keep"},
+		{id: 2, source: model.SourceDiscord, key: "stale"},
+		{id: 3, source: model.SourceWeb, key: ""},
+		{id: 4, source: model.SourceWeb, key: "absent-web-with-msg-id"},
+	}
+	incoming := map[string]struct{}{
+		"keep": {},
+	}
+	q := &fakeQuerier{}
+	deleted, err := DeleteStaleDiscord(context.Background(), q, "shared_release", "id", existing, incoming, func(r row) (int32, model.EntrySource, string) {
+		return r.id, r.source, r.key
+	}, 100)
+	if err != nil {
+		t.Fatalf("DeleteStaleDiscord error: %v", err)
+	}
+	if deleted != 1 {
+		t.Errorf("deleted = %d, want 1", deleted)
+	}
+	if !slices.Equal(q.deletedIDs, []int32{2}) {
+		t.Errorf("deletedIDs = %v, want [2]", q.deletedIDs)
 	}
 }

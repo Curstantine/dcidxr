@@ -13,7 +13,6 @@ import { dispatchCircleCrawlWorkflow, shouldTriggerCircleCrawl } from "./crawl-d
 import {
 	buildWeightedSearchVector,
 	normalizeNullableText,
-	resolveManualMessageId,
 	rethrowDbConstraintError,
 } from "./mutation-helpers";
 import {
@@ -211,7 +210,7 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 		const previousFormat = normalizeNullableText(data.previousFormat);
 		const notes = normalizeNullableText(data.notes);
 		const collectionMessageId = normalizeNullableText(data.collectionMessageId);
-		const messageId = resolveManualMessageId(data.messageId);
+		const messageId = normalizeNullableText(data.messageId);
 		const releases = data.releases.filter((r) => r.length > 0);
 		const shouldQueueCrawl =
 			circle !== null && circle.megaLinks.length > 0 && shouldTriggerCircleCrawl(data.action);
@@ -229,6 +228,7 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 				const [row] = await tx
 					.insert(changeLog)
 					.values({
+						source: "web",
 						messageId,
 						messageIndex: data.messageIndex,
 						collectionMessageId,
@@ -279,7 +279,6 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 			db
 				.select({
 					id: changeLog.id,
-					messageId: changeLog.messageId,
 					action: changeLog.action,
 					circleId: changeLog.circleId,
 					circleName: changeLog.circleName,
@@ -319,7 +318,7 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 		const previousFormat = normalizeNullableText(data.previousFormat);
 		const notes = normalizeNullableText(data.notes);
 		const collectionMessageId = normalizeNullableText(data.collectionMessageId);
-		const messageId = resolveManualMessageId(data.messageId, existing.messageId);
+		const messageId = normalizeNullableText(data.messageId);
 		const releases = data.releases.filter((r) => r.length > 0);
 
 		const releasesChanged =
@@ -360,6 +359,7 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 				const [row] = await tx
 					.update(changeLog)
 					.set({
+						source: "web",
 						messageId,
 						messageIndex: data.messageIndex,
 						collectionMessageId,

@@ -40,7 +40,6 @@ import {
 import { FormAlert, useAppForm } from "@/integrations/form";
 import { toDateTimeLocalValue } from "@/utils/date";
 import { getShareChannelTag, SHARE_FORMAT_VALUE_ITEMS } from "@/utils/grammar";
-import { isManualMessageId } from "@/utils/links";
 
 import type { ShareChannel, ShareFormatKind } from "@/types/sharing";
 import type * as z from "zod/mini";
@@ -143,7 +142,7 @@ function SharedReleaseFormInner({
 			format: item?.format ?? "",
 			authorName: item?.authorName ?? "",
 			createdAt: item ? toDateTimeLocalValue(item.createdAt) : toDateTimeLocalValue(),
-			messageId: item ? (isManualMessageId(item.messageId) ? "" : item.messageId) : "",
+			messageId: item?.messageId ?? "",
 			downloadLinks: toDownloadLinkDrafts(item?.downloadLinks),
 			infoLinks: toInfoLinkDrafts(item?.infoLinks),
 			notes: item?.notes ?? "",

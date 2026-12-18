@@ -25,7 +25,6 @@ import { FormAlert, useAppForm } from "@/integrations/form";
 import { toDateTimeLocalValue } from "@/utils/date";
 import { splitLines, validateNonNegativeInt } from "@/utils/form-validators";
 import { CHANGE_LOG_ACTION_VALUE_ITEMS } from "@/utils/grammar";
-import { isManualMessageId } from "@/utils/links";
 
 import type { ChangeLogAction } from "@/types/change-log";
 import type * as z from "zod/mini";
@@ -111,7 +110,7 @@ function ChangeLogFormInner({
 			releasesText: entry ? entry.releases.join("\n") : "",
 			previousFormat: entry?.previousFormat ?? "",
 			notes: entry?.notes ?? "",
-			messageId: entry ? (isManualMessageId(entry.messageId) ? "" : entry.messageId) : "",
+			messageId: entry?.messageId ?? "",
 			messageIndex: entry ? String(entry.messageIndex) : "0",
 			collectionMessageId: entry?.collectionMessageId ?? "",
 		},
