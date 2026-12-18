@@ -215,7 +215,7 @@ export const fetchCircleForEdit = createServerFn({ method: "GET" })
 			where: { id },
 			with: {
 				releases: {
-					columns: { id: true, name: true, sizeMb: true, megaLink: true },
+					columns: { id: true, name: true, megaLink: true },
 					orderBy: { id: "asc" },
 					with: {
 						tracks: {
@@ -310,7 +310,6 @@ export const circleOptionsQueryOptions = (search: string) =>
 const circleReleaseMutationInput = z.object({
 	id: z.optional(positiveIdSchema),
 	name: z.string().check(z.trim(), z.minLength(1, "Release name is required")),
-	sizeMb: z.number().check(z.int(), z.gte(0)),
 	megaLink: httpUrlSchema("Enter a valid release URL"),
 	tracks: z.array(z.string().check(z.trim())),
 });
@@ -411,7 +410,6 @@ export const createCircle = createServerFn({ method: "POST" })
 						normalizedReleases.map((rel) => ({
 							circleId: row.id,
 							name: rel.name,
-							sizeMb: rel.sizeMb,
 							megaLink: rel.megaLink,
 						})),
 					)
@@ -477,7 +475,6 @@ export const updateCircle = createServerFn({ method: "POST" })
 				.select({
 					id: collectionRelease.id,
 					name: collectionRelease.name,
-					sizeMb: collectionRelease.sizeMb,
 					megaLink: collectionRelease.megaLink,
 				})
 				.from(collectionRelease)
@@ -521,7 +518,6 @@ export const updateCircle = createServerFn({ method: "POST" })
 			const releasesToUpdate: {
 				id: number;
 				name: string;
-				sizeMb: number;
 				megaLink: string;
 			}[] = [];
 			const releaseIdsToClearTracks: number[] = [];
@@ -531,15 +527,10 @@ export const updateCircle = createServerFn({ method: "POST" })
 			for (const rel of normalizedReleases) {
 				if (rel.id !== undefined && existingById.has(rel.id)) {
 					const prev = existingById.get(rel.id)!;
-					if (
-						prev.name !== rel.name ||
-						prev.sizeMb !== rel.sizeMb ||
-						prev.megaLink !== rel.megaLink
-					) {
+					if (prev.name !== rel.name || prev.megaLink !== rel.megaLink) {
 						releasesToUpdate.push({
 							id: rel.id,
 							name: rel.name,
-							sizeMb: rel.sizeMb,
 							megaLink: rel.megaLink,
 						});
 					}
@@ -563,15 +554,14 @@ export const updateCircle = createServerFn({ method: "POST" })
 			if (releasesToUpdate.length > 0) {
 				const values = sql.join(
 					releasesToUpdate.map(
-						(r) =>
-							sql`(${r.id}::int4, ${r.name}::text, ${r.sizeMb}::int4, ${r.megaLink}::text)`,
+						(r) => sql`(${r.id}::int4, ${r.name}::text, ${r.megaLink}::text)`,
 					),
 					sql`, `,
 				);
 				await tx.execute(sql`
 					UPDATE ${collectionRelease} AS r
-					SET name = v.name, size_mb = v.size_mb, mega_link = v.mega_link
-					FROM (VALUES ${values}) AS v(id, name, size_mb, mega_link)
+					SET name = v.name, mega_link = v.mega_link
+					FROM (VALUES ${values}) AS v(id, name, mega_link)
 					WHERE r.id = v.id
 				`);
 			}
@@ -589,7 +579,6 @@ export const updateCircle = createServerFn({ method: "POST" })
 						newReleases.map((rel) => ({
 							circleId: data.id,
 							name: rel.name,
-							sizeMb: rel.sizeMb,
 							megaLink: rel.megaLink,
 						})),
 					)

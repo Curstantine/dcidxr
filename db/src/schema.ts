@@ -147,7 +147,6 @@ export const collectionRelease = pgTable(
 	{
 		id: serial("id").primaryKey(),
 		name: text("name").notNull(),
-		sizeMb: integer("size_mb").notNull(),
 		megaLink: text("mega_link").notNull(),
 		circleId: integer("circle_id")
 			.notNull()

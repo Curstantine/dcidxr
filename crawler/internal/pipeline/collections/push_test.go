@@ -22,7 +22,6 @@ func TestPlanCircleSyncSkipsUnnecessaryTrackAndSearchRebuilds(t *testing.T) {
 		{
 			ID:       100,
 			Name:     "Album A",
-			SizeMB:   200,
 			MegaLink: "https://mega.nz/file/1",
 			CircleID: 10,
 		},
@@ -31,7 +30,7 @@ func TestPlanCircleSyncSkipsUnnecessaryTrackAndSearchRebuilds(t *testing.T) {
 		100: {"01 Track One.flac", "02 Track Two.flac"},
 	}
 
-	// Case 1: Only circle status + release sizeMB changed (tracks and search text unchanged).
+	// Case 1: Only circle status changed (tracks and search text unchanged).
 	group := model.CrawledGroup{
 		GroupBase: model.GroupBase{
 			Circle: "IOSYS",
@@ -61,8 +60,8 @@ func TestPlanCircleSyncSkipsUnnecessaryTrackAndSearchRebuilds(t *testing.T) {
 	if plan.nextStatusText != statusText {
 		t.Errorf("nextStatusText = %q, want %q", plan.nextStatusText, statusText)
 	}
-	if len(plan.releasesToUpdate) != 1 {
-		t.Errorf("releasesToUpdate = %d, want 1", len(plan.releasesToUpdate))
+	if len(plan.releasesToUpdate) != 0 {
+		t.Errorf("releasesToUpdate = %d, want 0", len(plan.releasesToUpdate))
 	}
 	if len(plan.releaseIDsClearTrk) != 0 {
 		t.Errorf("releaseIDsClearTrk = %v, want empty when tracks unchanged", plan.releaseIDsClearTrk)
@@ -71,7 +70,7 @@ func TestPlanCircleSyncSkipsUnnecessaryTrackAndSearchRebuilds(t *testing.T) {
 		t.Errorf("tracksForUpdatedRel = %v, want empty when tracks unchanged", plan.tracksForUpdatedRel)
 	}
 	if plan.searchChanged {
-		t.Errorf("searchChanged = true, want false when only status and sizeMB changed")
+		t.Errorf("searchChanged = true, want false when only status changed")
 	}
 
 	// Case 2: Release name changed -> searchChanged must be true, but tracks still not wiped.
@@ -99,17 +98,7 @@ func TestPlanCircleSyncSkipsUnnecessaryTrackAndSearchRebuilds(t *testing.T) {
 	}
 }
 
-func TestBytesToMBAndModifiedAtBackfill(t *testing.T) {
-	if got := bytesToMB(0); got != 0 {
-		t.Errorf("bytesToMB(0) = %d, want 0", got)
-	}
-	if got := bytesToMB(1); got != 1 {
-		t.Errorf("bytesToMB(1) = %d, want 1", got)
-	}
-	if got := bytesToMB(1024*1024 + 1); got != 2 {
-		t.Errorf("bytesToMB(1MiB+1) = %d, want 2", got)
-	}
-
+func TestModifiedAtBackfill(t *testing.T) {
 	modAt := "2025-03-01T00:00:00Z"
 	existing := existingCircleRow{
 		id:         1,
@@ -194,7 +183,6 @@ func TestPlanCircleSyncEmptyLinksAndReleases(t *testing.T) {
 		{
 			ID:       101,
 			Name:     "Old Release",
-			SizeMB:   100,
 			MegaLink: "https://mega.nz/folder/old#1/folder/abc",
 			CircleID: 42,
 		},

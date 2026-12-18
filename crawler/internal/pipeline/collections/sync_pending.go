@@ -223,18 +223,16 @@ func applyTargetedCircleSync(
 				for uChunk := range slices.Chunk(diff.releasesToUpdate, db.DefaultChunkSize) {
 					uIDs := make([]int32, len(uChunk))
 					uNames := make([]string, len(uChunk))
-					uSizes := make([]int32, len(uChunk))
 					for i, u := range uChunk {
 						uIDs[i] = u.id
 						uNames[i] = u.name
-						uSizes[i] = u.sizeMB
 					}
 					if _, err := tx.Exec(ctx, `
 						UPDATE collection_release AS r
-						SET name = v.name, size_mb = v.size_mb
-						FROM unnest($1::int4[], $2::text[], $3::int4[]) AS v(id, name, size_mb)
+						SET name = v.name
+						FROM unnest($1::int4[], $2::text[]) AS v(id, name)
 						WHERE r.id = v.id
-					`, uIDs, uNames, uSizes); err != nil {
+					`, uIDs, uNames); err != nil {
 						return err
 					}
 				}
@@ -251,18 +249,16 @@ func applyTargetedCircleSync(
 				cIDs := make([]int32, len(rChunk))
 				rNames := make([]string, len(rChunk))
 				rLinks := make([]string, len(rChunk))
-				rSizes := make([]int32, len(rChunk))
 				for i, item := range rChunk {
 					cIDs[i] = target.id
 					rNames[i] = item.name
 					rLinks[i] = item.link
-					rSizes[i] = item.sizeMB
 				}
 				rows, err := tx.Query(ctx, `
-					INSERT INTO collection_release (circle_id, name, mega_link, size_mb)
-					SELECT * FROM unnest($1::int4[], $2::text[], $3::text[], $4::int4[])
+					INSERT INTO collection_release (circle_id, name, mega_link)
+					SELECT * FROM unnest($1::int4[], $2::text[], $3::text[])
 					RETURNING id, mega_link
-				`, cIDs, rNames, rLinks, rSizes)
+				`, cIDs, rNames, rLinks)
 				if err != nil {
 					return err
 				}

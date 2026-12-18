@@ -31,7 +31,7 @@ import {
 } from "@/queries/circle";
 
 import { FormAlert, useAppForm } from "@/integrations/form";
-import { splitLines, validateHttpUrl, validateNonNegativeInt } from "@/utils/form-validators";
+import { splitLines, validateHttpUrl } from "@/utils/form-validators";
 import { CIRCLE_STATUS_ITEMS } from "@/utils/grammar";
 
 import type { CircleStatus } from "@/types/circle";
@@ -44,7 +44,6 @@ type ReleaseDraft = {
 	id?: number;
 	name: string;
 	megaLink: string;
-	sizeMb: string;
 	tracksText: string;
 };
 
@@ -53,7 +52,6 @@ function createEmptyReleaseDraft(): ReleaseDraft {
 		key: crypto.randomUUID(),
 		name: "",
 		megaLink: "",
-		sizeMb: "0",
 		tracksText: "",
 	};
 }
@@ -160,7 +158,6 @@ function CircleFormInner({
 						id: rel.id as number | undefined,
 						name: rel.name,
 						megaLink: rel.megaLink,
-						sizeMb: String(rel.sizeMb),
 						tracksText: rel.tracks.map((t) => t.name).join("\n"),
 					}))
 				: ([] as ReleaseDraft[]),
@@ -169,16 +166,12 @@ function CircleFormInner({
 			setServerError(null);
 			const megaLinks = splitLines(value.megaLinksText);
 			const normalizedInfos = normalizeInfoLinkDrafts(value.infoLinks);
-			const parsedReleases = value.releases.map((rel) => {
-				const parsedSize = Number.parseInt(rel.sizeMb.trim() || "0", 10);
-				return {
-					id: rel.id,
-					name: rel.name,
-					megaLink: rel.megaLink,
-					sizeMb: Number.isFinite(parsedSize) ? parsedSize : -1,
-					tracks: splitLines(rel.tracksText),
-				};
-			});
+			const parsedReleases = value.releases.map((rel) => ({
+				id: rel.id,
+				name: rel.name,
+				megaLink: rel.megaLink,
+				tracks: splitLines(rel.tracksText),
+			}));
 
 			const payload = {
 				name: value.name,
@@ -422,41 +415,23 @@ function CircleFormInner({
 											/>
 										</div>
 
-										<div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_6rem]">
-											<form.AppField
-												name={`releases[${idx}].name`}
-												validators={{
-													onChange: ({ value }) =>
-														value.trim().length === 0
-															? "Release name is required"
-															: undefined,
-												}}
-											>
-												{(nameField) => (
-													<nameField.InlineTextField
-														placeholder="Release name"
-														ariaLabel={`Release ${idx + 1} name`}
-														required
-													/>
-												)}
-											</form.AppField>
-
-											<form.AppField
-												name={`releases[${idx}].sizeMb`}
-												validators={{
-													onChange: ({ value }) =>
-														validateNonNegativeInt(value),
-												}}
-											>
-												{(sizeField) => (
-													<sizeField.InlineTextField
-														placeholder="MB"
-														ariaLabel={`Release ${idx + 1} size in MB`}
-														inputMode="numeric"
-													/>
-												)}
-											</form.AppField>
-										</div>
+										<form.AppField
+											name={`releases[${idx}].name`}
+											validators={{
+												onChange: ({ value }) =>
+													value.trim().length === 0
+														? "Release name is required"
+														: undefined,
+											}}
+										>
+											{(nameField) => (
+												<nameField.InlineTextField
+													placeholder="Release name"
+													ariaLabel={`Release ${idx + 1} name`}
+													required
+												/>
+											)}
+										</form.AppField>
 
 										<form.AppField
 											name={`releases[${idx}].megaLink`}

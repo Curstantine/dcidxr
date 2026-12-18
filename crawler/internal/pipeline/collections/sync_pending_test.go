@@ -14,9 +14,9 @@ import (
 
 func TestDiffReleasesAndTracks(t *testing.T) {
 	existing := []existingReleaseRow{
-		{ID: 1, Name: "Album One", SizeMB: 100, MegaLink: "https://mega.nz/folder/1", CircleID: 7},
-		{ID: 2, Name: "Album Two", SizeMB: 200, MegaLink: "https://mega.nz/folder/2", CircleID: 7},
-		{ID: 3, Name: "Removed Album", SizeMB: 50, MegaLink: "https://mega.nz/folder/3", CircleID: 7},
+		{ID: 1, Name: "Album One", MegaLink: "https://mega.nz/folder/1", CircleID: 7},
+		{ID: 2, Name: "Album Two", MegaLink: "https://mega.nz/folder/2", CircleID: 7},
+		{ID: 3, Name: "Removed Album", MegaLink: "https://mega.nz/folder/3", CircleID: 7},
 	}
 	tracks := map[int32][]string{
 		1: {"01 A.flac", "02 B.flac"},

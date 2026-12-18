@@ -103,22 +103,19 @@ type existingCircleRow struct {
 type existingReleaseRow struct {
 	ID       int32
 	Name     string
-	SizeMB   int32
 	MegaLink string
 	CircleID int32
 }
 
 type releaseInsertItem struct {
-	name   string
-	link   string
-	sizeMB int32
-	files  []model.ReleaseFile
+	name  string
+	link  string
+	files []model.ReleaseFile
 }
 
 type releaseUpdateItem struct {
-	id     int32
-	name   string
-	sizeMB int32
+	id   int32
+	name string
 }
 
 type trackInsertItem struct {
@@ -210,15 +207,6 @@ func buildStatusText(group model.CrawledGroup, mapped model.CircleStatus) string
 	default:
 		return "Incomplete"
 	}
-}
-
-func bytesToMB(sizeBytes int64) int32 {
-	if sizeBytes <= 0 {
-		return 0
-	}
-	const mib = 1024 * 1024
-	mb := (sizeBytes + mib - 1) / mib
-	return max(1, int32(mb))
 }
 
 func normalizeCircle(c model.CrawledGroup) (model.CrawledGroup, error) {
@@ -388,7 +376,7 @@ func loadChunkReleasesAndTracks(ctx context.Context, pool *pgxpool.Pool, circleI
 
 	batch := &pgx.Batch{}
 	batch.Queue(`
-		SELECT id, name, size_mb, mega_link, circle_id
+		SELECT id, name, mega_link, circle_id
 		FROM collection_release
 		WHERE circle_id = ANY($1::int4[])
 	`, circleIDs)
@@ -474,19 +462,17 @@ func diffReleasesAndTracks(
 	}
 
 	for _, item := range incomingReleases {
-		sizeMB := bytesToMB(item.SizeBytes)
 		current, ok := existingByLink[item.Link]
 		if !ok {
 			diff.releasesToInsert = append(diff.releasesToInsert, releaseInsertItem{
-				name:   item.Name,
-				link:   item.Link,
-				sizeMB: sizeMB,
-				files:  item.Files,
+				name:  item.Name,
+				link:  item.Link,
+				files: item.Files,
 			})
 			continue
 		}
 
-		relMetaChanged := current.Name != item.Name || current.SizeMB != sizeMB
+		relMetaChanged := current.Name != item.Name
 		if current.Name != item.Name {
 			diff.relNameChanged = true
 		}
@@ -505,9 +491,8 @@ func diffReleasesAndTracks(
 
 		if relMetaChanged {
 			diff.releasesToUpdate = append(diff.releasesToUpdate, releaseUpdateItem{
-				id:     current.ID,
-				name:   item.Name,
-				sizeMB: sizeMB,
+				id:   current.ID,
+				name: item.Name,
 			})
 		}
 		if tracksChanged {
@@ -704,18 +689,16 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 			for uChunk := range slices.Chunk(allReleasesToUpdate, db.DefaultChunkSize) {
 				uIDs := make([]int32, len(uChunk))
 				uNames := make([]string, len(uChunk))
-				uSizes := make([]int32, len(uChunk))
 				for i, u := range uChunk {
 					uIDs[i] = u.id
 					uNames[i] = u.name
-					uSizes[i] = u.sizeMB
 				}
 				if _, err := tx.Exec(ctx, `
 					UPDATE collection_release AS r
-					SET name = v.name, size_mb = v.size_mb
-					FROM unnest($1::int4[], $2::text[], $3::int4[]) AS v(id, name, size_mb)
+					SET name = v.name
+					FROM unnest($1::int4[], $2::text[]) AS v(id, name)
 					WHERE r.id = v.id
-				`, uIDs, uNames, uSizes); err != nil {
+				`, uIDs, uNames); err != nil {
 					return err
 				}
 			}
@@ -756,18 +739,16 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 			cIDs := make([]int32, len(rChunk))
 			rNames := make([]string, len(rChunk))
 			rLinks := make([]string, len(rChunk))
-			rSizes := make([]int32, len(rChunk))
 			for i, pr := range rChunk {
 				cIDs[i] = pr.circleID
 				rNames[i] = pr.item.name
 				rLinks[i] = pr.item.link
-				rSizes[i] = pr.item.sizeMB
 			}
 			rows, err := tx.Query(ctx, `
-				INSERT INTO collection_release (circle_id, name, mega_link, size_mb)
-				SELECT * FROM unnest($1::int4[], $2::text[], $3::text[], $4::int4[])
+				INSERT INTO collection_release (circle_id, name, mega_link)
+				SELECT * FROM unnest($1::int4[], $2::text[], $3::text[])
 				RETURNING id, circle_id, mega_link
-			`, cIDs, rNames, rLinks, rSizes)
+			`, cIDs, rNames, rLinks)
 			if err != nil {
 				return err
 			}
