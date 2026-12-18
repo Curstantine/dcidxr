@@ -373,6 +373,8 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 						id: missingDiscography.id,
 						circleName: missingDiscography.circleName,
 						notes: missingDiscography.notes,
+						messageId: missingDiscography.messageId,
+						messageIndex: missingDiscography.messageIndex,
 					})
 					.from(missingDiscography)
 					.where(eq(missingDiscography.id, data.id))
@@ -396,7 +398,13 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 					resolveCircleById(data.circleId, tx),
 				]);
 
-				const messageId = normalizeNullableText(data.messageId);
+				const hasExistingMessageId = Boolean(existing.messageId);
+				const messageId = hasExistingMessageId
+					? existing.messageId
+					: normalizeNullableText(data.messageId);
+				const messageIndex = hasExistingMessageId
+					? existing.messageIndex
+					: data.messageIndex;
 
 				const releasesChanged =
 					existingReleases.length !== data.releases.length ||
@@ -429,7 +437,7 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 						circleId: circle.id,
 						source: "web",
 						messageId,
-						messageIndex: data.messageIndex,
+						messageIndex,
 						notes,
 						modifiedAt: now,
 						...(searchVector !== undefined ? { searchVector } : {}),

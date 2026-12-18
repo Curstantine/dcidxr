@@ -296,6 +296,8 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 			db
 				.select({
 					id: changeLog.id,
+					messageId: changeLog.messageId,
+					messageIndex: changeLog.messageIndex,
 					action: changeLog.action,
 					circleId: changeLog.circleId,
 					circleName: changeLog.circleName,
@@ -335,7 +337,11 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 		const previousFormat = normalizeNullableText(data.previousFormat);
 		const notes = normalizeNullableText(data.notes);
 		const collectionMessageId = normalizeNullableText(data.collectionMessageId);
-		const messageId = normalizeNullableText(data.messageId);
+		const hasExistingMessageId = Boolean(existing.messageId);
+		const messageId = hasExistingMessageId
+			? existing.messageId
+			: normalizeNullableText(data.messageId);
+		const messageIndex = hasExistingMessageId ? existing.messageIndex : data.messageIndex;
 		const releases = data.releases.filter((r) => r.length > 0);
 
 		const releasesChanged =
@@ -378,7 +384,7 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 					.set({
 						source: "web",
 						messageId,
-						messageIndex: data.messageIndex,
+						messageIndex,
 						collectionMessageId,
 						action: data.action,
 						circleName,

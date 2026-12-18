@@ -108,6 +108,7 @@ function SharedReleaseFormInner({
 	onClose: () => void;
 }) {
 	const isEdit = item !== null;
+	const isMessageLocked = Boolean(item?.messageId);
 	const queryClient = useQueryClient();
 	const fileInputId = useId();
 
@@ -324,8 +325,14 @@ function SharedReleaseFormInner({
 						{(field) => (
 							<field.TextField
 								label="Discord message ID"
+								tooltip={
+									isMessageLocked
+										? "Locked to preserve Discord sync identity."
+										: undefined
+								}
 								placeholder="Blank for manual"
 								inputMode="numeric"
+								readOnly={isMessageLocked}
 								autoCorrect="off"
 								autoCapitalize="none"
 								spellCheck={false}

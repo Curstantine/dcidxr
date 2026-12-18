@@ -132,6 +132,7 @@ function CircleFormInner({
 	onClose: () => void;
 }) {
 	const isEdit = initial !== null;
+	const isMessageLocked = Boolean(initial?.messageId);
 	const queryClient = useQueryClient();
 	const [serverError, setServerError] = useState<string | null>(null);
 
@@ -319,8 +320,14 @@ function CircleFormInner({
 					{(field) => (
 						<field.TextField
 							label="Discord message ID"
+							tooltip={
+								isMessageLocked
+									? "Locked to preserve Discord sync identity."
+									: undefined
+							}
 							placeholder="Optional"
 							inputMode="numeric"
+							readOnly={isMessageLocked}
 							autoCorrect="off"
 							autoCapitalize="none"
 							spellCheck={false}

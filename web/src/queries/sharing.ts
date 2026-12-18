@@ -390,6 +390,7 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 		const [existing] = await db
 			.select({
 				id: sharedRelease.id,
+				messageId: sharedRelease.messageId,
 				downloadLinks: sharedRelease.downloadLinks,
 				images: sharedRelease.images,
 				title: sharedRelease.title,
@@ -454,7 +455,7 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 					.update(sharedRelease)
 					.set({
 						source: "web",
-						messageId: prepared.messageId,
+						messageId: existing.messageId || prepared.messageId,
 						authorName: prepared.authorName,
 						title: data.title,
 						event: prepared.event,

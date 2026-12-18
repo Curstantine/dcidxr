@@ -487,7 +487,11 @@ export const updateCircle = createServerFn({ method: "POST" })
 
 		const updatedCircle = await db.transaction(async (tx) => {
 			const [existing] = await tx
-				.select({ id: collectionCircle.id, name: collectionCircle.name })
+				.select({
+					id: collectionCircle.id,
+					name: collectionCircle.name,
+					messageId: collectionCircle.messageId,
+				})
 				.from(collectionCircle)
 				.where(eq(collectionCircle.id, data.id))
 				.limit(1);
@@ -664,7 +668,7 @@ export const updateCircle = createServerFn({ method: "POST" })
 					megaLinks,
 					infoLinks,
 					source: "web",
-					messageId,
+					messageId: existing.messageId || messageId,
 					modifiedAt: now,
 					...(searchVector !== undefined ? { searchVector } : {}),
 				})

@@ -136,6 +136,7 @@ function MissingFormInner({
 	onClose: () => void;
 }) {
 	const isEdit = initial !== null;
+	const isMessageLocked = Boolean(initial?.messageId);
 	const queryClient = useQueryClient();
 	const [serverError, setServerError] = useState<string | null>(null);
 
@@ -262,8 +263,14 @@ function MissingFormInner({
 						{(field) => (
 							<field.TextField
 								label="Discord message ID"
+								tooltip={
+									isMessageLocked
+										? "Locked to preserve Discord sync identity."
+										: undefined
+								}
 								placeholder="Leave blank for manual entry"
 								inputMode="numeric"
+								readOnly={isMessageLocked}
 								autoCorrect="off"
 								autoCapitalize="none"
 								spellCheck={false}
@@ -282,6 +289,7 @@ function MissingFormInner({
 								label="Index"
 								tooltip="0-based position of this entry within a Discord message. Leave as 0 for manual entries, or increment (1, 2, …) when multiple entries share the same Discord message ID."
 								inputMode="numeric"
+								readOnly={isMessageLocked}
 							/>
 						)}
 					</form.AppField>

@@ -87,6 +87,7 @@ function ChangeLogFormInner({
 	onClose: () => void;
 }) {
 	const isEdit = entry !== null;
+	const isMessageLocked = Boolean(entry?.messageId);
 	const queryClient = useQueryClient();
 	const [serverError, setServerError] = useState<string | null>(null);
 
@@ -249,8 +250,14 @@ function ChangeLogFormInner({
 						{(field) => (
 							<field.TextField
 								label="Discord message ID"
+								tooltip={
+									isMessageLocked
+										? "Locked to preserve Discord sync identity."
+										: undefined
+								}
 								placeholder="Blank for manual"
 								inputMode="numeric"
+								readOnly={isMessageLocked}
 								autoCorrect="off"
 								autoCapitalize="none"
 								spellCheck={false}
@@ -269,6 +276,7 @@ function ChangeLogFormInner({
 								label="Index"
 								tooltip="0-based position of this entry within a Discord message. Leave as 0 for manual entries, or increment (1, 2, …) when multiple entries share the same Discord message ID."
 								inputMode="numeric"
+								readOnly={isMessageLocked}
 							/>
 						)}
 					</form.AppField>
