@@ -10,34 +10,25 @@ function createDrizzle(pool: Pool) {
 }
 
 type Db = ReturnType<typeof createDrizzle>;
-type HyperdriveBinding = "HYPERDRIVE" | "HYPERDRIVE_CACHE_DISABLED";
-
-type DbSlot = {
-	pool: Pool;
-	db: Db;
-};
 
 type RequestStore = {
-	cached?: DbSlot;
-	noCache?: DbSlot;
+	pool?: Pool;
+	db?: Db;
 	sessionPromise?: Promise<unknown>;
 };
 
 const requestStore = new AsyncLocalStorage<RequestStore>();
 
-function getStoreDb(
-	store: RequestStore,
-	key: "cached" | "noCache",
-	binding: HyperdriveBinding,
-): Db {
-	if (!store[key]) {
+function getStoreDb(store: RequestStore): Db {
+	if (!store.db) {
 		const pool = new Pool({
-			connectionString: cfEnv[binding].connectionString,
+			connectionString: cfEnv.HYPERDRIVE_CACHE_DISABLED.connectionString,
 			max: 5,
 		});
-		store[key] = { pool, db: createDrizzle(pool) };
+		store.pool = pool;
+		store.db = createDrizzle(pool);
 	}
-	return store[key].db;
+	return store.db;
 }
 
 export async function runWithRequestContext<T>(fn: () => Promise<T>): Promise<T> {
@@ -46,11 +37,8 @@ export async function runWithRequestContext<T>(fn: () => Promise<T>): Promise<T>
 			return await fn();
 		} finally {
 			const store = requestStore.getStore();
-			const pools = [store?.cached?.pool, store?.noCache?.pool].filter(
-				(pool): pool is Pool => pool !== undefined,
-			);
-			if (pools.length > 0) {
-				const endPromise = Promise.all(pools.map((pool) => pool.end().catch(() => {})));
+			if (store?.pool) {
+				const endPromise = store.pool.end().catch(() => {});
 				try {
 					waitUntil(endPromise);
 				} catch {
@@ -73,23 +61,18 @@ export function getOrLoadRequestSession<T>(loader: () => Promise<T>): Promise<T>
 	return store.sessionPromise as Promise<T>;
 }
 
-function createDbProxy(key: "cached" | "noCache", binding: HyperdriveBinding): Db {
-	return new Proxy({} as Db, {
-		get(_target, prop, receiver) {
-			const store = requestStore.getStore();
-			const instance = store
-				? getStoreDb(store, key, binding)
-				: createDrizzle(
-						new Pool({
-							connectionString: cfEnv[binding].connectionString,
-							max: 1,
-						}),
-					);
-			const value = Reflect.get(instance, prop, receiver);
-			return typeof value === "function" ? value.bind(instance) : value;
-		},
-	});
-}
-
-export const db: Db = createDbProxy("cached", "HYPERDRIVE");
-export const dbNoCache: Db = createDbProxy("noCache", "HYPERDRIVE_CACHE_DISABLED");
+export const db: Db = new Proxy({} as Db, {
+	get(_target, prop, receiver) {
+		const store = requestStore.getStore();
+		const instance = store
+			? getStoreDb(store)
+			: createDrizzle(
+					new Pool({
+						connectionString: cfEnv.HYPERDRIVE_CACHE_DISABLED.connectionString,
+						max: 1,
+					}),
+				);
+		const value = Reflect.get(instance, prop, receiver);
+		return typeof value === "function" ? value.bind(instance) : value;
+	},
+});

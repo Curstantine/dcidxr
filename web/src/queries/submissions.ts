@@ -54,7 +54,7 @@ import {
 	positiveIdSchema,
 } from "./validation-helpers";
 
-import { dbNoCache } from "@/db";
+import { db } from "@/db";
 
 export const MAX_PENDING_SUBMISSIONS_PER_USER = 10;
 const PAGE_SIZE = 30;
@@ -84,9 +84,9 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 		const effectiveSort = sort ?? DEFAULT_SORT;
 
 		type SubmissionQueryArgs = NonNullable<
-			Parameters<typeof dbNoCache.query.sharedReleaseSubmission.findMany>["0"]
+			Parameters<typeof db.query.sharedReleaseSubmission.findMany>["0"]
 		>;
-		type SubmissionTable = QueryTable<typeof dbNoCache.query.sharedReleaseSubmission.findMany>;
+		type SubmissionTable = QueryTable<typeof db.query.sharedReleaseSubmission.findMany>;
 
 		const sortConfig = buildSortConfig<SubmissionTable>(
 			effectiveSort,
@@ -109,7 +109,7 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 		const isFirstPage = cursor === undefined;
 
 		const [rows, statusCountRows] = await Promise.all([
-			dbNoCache.query.sharedReleaseSubmission.findMany({
+			db.query.sharedReleaseSubmission.findMany({
 				limit: PAGE_SIZE,
 				columns: {
 					id: true,
@@ -154,7 +154,7 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 				orderBy: sortConfig.orderBy,
 			}),
 			isFirstPage
-				? dbNoCache
+				? db
 						.select({
 							status: sharedReleaseSubmission.status,
 							total: count(),
@@ -261,7 +261,7 @@ export const submissionsInfiniteQueryOptions = ({
 export const fetchPendingSubmissionsCount = createServerFn({ method: "GET" })
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async () => {
-		const [row] = await dbNoCache
+		const [row] = await db
 			.select({ total: count() })
 			.from(sharedReleaseSubmission)
 			.where(eq(sharedReleaseSubmission.status, "pending"));
@@ -276,7 +276,7 @@ export const pendingSubmissionsCountQueryOptions = () =>
 	});
 
 async function getUserPendingSubmissionCount(userId: string): Promise<number> {
-	const [row] = await dbNoCache
+	const [row] = await db
 		.select({ total: count() })
 		.from(sharedReleaseSubmission)
 		.where(
@@ -302,7 +302,7 @@ export const uploadSubmissionImages = createServerFn({ method: "POST" })
 				throw new Error("Invalid submission ID.");
 			}
 
-			const [existing] = await dbNoCache
+			const [existing] = await db
 				.select({
 					id: sharedReleaseSubmission.id,
 					submittedByUserId: sharedReleaseSubmission.submittedByUserId,
@@ -416,7 +416,7 @@ export const createSharedReleaseSubmission = createServerFn({ method: "POST" })
 		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
 		const meta = normalizeSharedReleaseMetadata(data);
 
-		const [inserted] = await dbNoCache
+		const [inserted] = await db
 			.insert(sharedReleaseSubmission)
 			.values({
 				channel: data.channel,
@@ -450,7 +450,7 @@ export const updateSharedReleaseSubmission = createServerFn({ method: "POST" })
 	.handler(async ({ context, data }) => {
 		const userId = context.auth.session.user.id;
 		const isAdmin = isAdminRole(context.auth.session.user.role);
-		const [existing] = await dbNoCache
+		const [existing] = await db
 			.select({
 				id: sharedReleaseSubmission.id,
 				submittedByUserId: sharedReleaseSubmission.submittedByUserId,
@@ -480,7 +480,7 @@ export const updateSharedReleaseSubmission = createServerFn({ method: "POST" })
 		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
 		const meta = normalizeSharedReleaseMetadata(data);
 
-		const [updated] = await dbNoCache
+		const [updated] = await db
 			.update(sharedReleaseSubmission)
 			.set({
 				channel: data.channel,
@@ -527,7 +527,7 @@ export const withdrawSharedReleaseSubmission = createServerFn({ method: "POST" }
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(async ({ context, data: { id } }) => {
 		const userId = context.auth.session.user.id;
-		const [deleted] = await dbNoCache
+		const [deleted] = await db
 			.delete(sharedReleaseSubmission)
 			.where(
 				and(
@@ -542,7 +542,7 @@ export const withdrawSharedReleaseSubmission = createServerFn({ method: "POST" }
 			});
 
 		if (!deleted) {
-			const [existing] = await dbNoCache
+			const [existing] = await db
 				.select({
 					id: sharedReleaseSubmission.id,
 					submittedByUserId: sharedReleaseSubmission.submittedByUserId,
@@ -605,7 +605,7 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 		let previousImages: string[] = [];
 
 		try {
-			const result = await dbNoCache.transaction(async (tx) => {
+			const result = await db.transaction(async (tx) => {
 				const [existing] = await tx
 					.select({
 						id: sharedReleaseSubmission.id,
@@ -730,7 +730,7 @@ export const rejectSharedReleaseSubmission = createServerFn({ method: "POST" })
 		const reviewNote = normalizeNullableText(data.reviewNote);
 		const reviewedAt = new Date();
 
-		const result = await dbNoCache.execute<{ id: number; images: string[] }>(sql`
+		const result = await db.execute<{ id: number; images: string[] }>(sql`
 			WITH target AS (
 				SELECT id, images
 				FROM ${sharedReleaseSubmission}
@@ -752,7 +752,7 @@ export const rejectSharedReleaseSubmission = createServerFn({ method: "POST" })
 		const rejected = result.rows[0];
 
 		if (!rejected) {
-			const [existing] = await dbNoCache
+			const [existing] = await db
 				.select({ id: sharedReleaseSubmission.id })
 				.from(sharedReleaseSubmission)
 				.where(eq(sharedReleaseSubmission.id, data.id))

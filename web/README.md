@@ -13,7 +13,7 @@ TanStack Start web application for browsing and searching the Doujin Cafe indexe
 Copy [`.env.example`](./.env.example) to `.env.local` and fill in the required values:
 
 - `DATABASE_URL` - PostgreSQL connection string for local scripts (`seed:users`, `drizzle-kit`)
-- `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` - PostgreSQL connection string for Cloudflare Hyperdrive emulation in the dev server (`vite dev`)
+- `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_CACHE_DISABLED` - PostgreSQL connection string for Cloudflare Hyperdrive emulation in the dev server (`vite dev`)
 - `BETTER_AUTH_URL` - Base URL of the web app (e.g. `http://localhost:3000`)
 - `BETTER_AUTH_SECRET` - Signing secret for Better Auth (`pnpx @better-auth/cli secret`)
 - `DISCORD_ID` / `DISCORD_SECRET` - Discord OAuth application credentials
@@ -101,4 +101,4 @@ src/
 
 ## Deployment
 
-Built with Vite and `@cloudflare/vite-plugin` (`vite build`), and deployed to Cloudflare Workers via `pnpm deploy` (`cf deploy`). Worker configuration and bindings (`HYPERDRIVE`, `ASSETS` R2 bucket, and `IMAGES`) live in [`cloudflare.config.ts`](./cloudflare.config.ts). Ensure all required runtime secrets and environment variables from [`.env.example`](./.env.example) are configured in your Cloudflare Workers environment.
+Built with Vite and `@cloudflare/vite-plugin` (`vite build`), and deployed to Cloudflare Workers via `pnpm deploy` (`cf deploy`). Worker configuration and bindings (`HYPERDRIVE_CACHE_DISABLED`, `ASSETS` R2 bucket, and `IMAGES`) live in [`cloudflare.config.ts`](./cloudflare.config.ts). Ensure all required runtime secrets and environment variables from [`.env.example`](./.env.example) are configured in your Cloudflare Workers environment.

@@ -5,7 +5,7 @@ import { changeLog, collectionCircle, missingDiscography } from "db/schema";
 
 import { isManualMessageId, MANUAL_MESSAGE_ID_PREFIX } from "@/utils/links";
 
-import { dbNoCache } from "@/db";
+import { db } from "@/db";
 
 const KANA_DIGRAPHS: Record<string, string> = {
 	きゃ: "kya",
@@ -263,12 +263,12 @@ export function resolveManualMessageId(
 	return `${MANUAL_MESSAGE_ID_PREFIX}${crypto.randomUUID()}`;
 }
 
-type DbTx = Parameters<Parameters<typeof dbNoCache.transaction>[0]>[0];
-type DbExecutor = typeof dbNoCache | DbTx;
+type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type DbExecutor = typeof db | DbTx;
 
 export async function resolveCircleById(
 	circleId: number,
-	executor: DbExecutor = dbNoCache,
+	executor: DbExecutor = db,
 ): Promise<{ id: number; name: string }> {
 	const [circle] = await executor
 		.select({ id: collectionCircle.id, name: collectionCircle.name })

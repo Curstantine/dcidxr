@@ -17,7 +17,7 @@ import type { UserItem } from "@/types/users";
 import { sortOptionSchema } from "./search-helpers";
 
 import { auth } from "@/auth";
-import { dbNoCache } from "@/db";
+import { db } from "@/db";
 
 const userIdSchema = z.string().check(z.minLength(1, "User ID is required"));
 
@@ -45,7 +45,7 @@ async function revokeSessionsForTarget(
 	targetUserId: string,
 ): Promise<void> {
 	if (targetUserId === context.auth.session.user.id) {
-		await dbNoCache
+		await db
 			.delete(session)
 			.where(
 				and(
@@ -72,7 +72,7 @@ export const fetchUsers = createServerFn({ method: "GET" })
 	.handler(async ({ context }) => {
 		const now = new Date();
 
-		const rows = await dbNoCache
+		const rows = await db
 			.select({
 				id: user.id,
 				name: user.name,
@@ -190,7 +190,7 @@ export const resetUserPassword = createServerFn({ method: "POST" })
 	.validator(resetUserPasswordInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ context, data }) => {
-		const cred = await dbNoCache.query.account.findFirst({
+		const cred = await db.query.account.findFirst({
 			columns: { id: true },
 			where: { userId: data.userId, providerId: "credential" },
 		});
@@ -277,7 +277,7 @@ export const deleteUser = createServerFn({ method: "POST" })
 			throw new Error("You cannot delete your own account.");
 		}
 
-		const target = await dbNoCache.query.user.findFirst({
+		const target = await db.query.user.findFirst({
 			columns: { id: true, role: true },
 			where: { id: data.userId },
 		});

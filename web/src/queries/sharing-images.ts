@@ -12,7 +12,7 @@ import { ALLOWED_IMAGE_MIME_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES_PER_RELEASE } fro
 import { normalizeNullableText } from "./mutation-helpers";
 import { normalizeInfoLinks } from "./validation-helpers";
 
-import { dbNoCache } from "@/db";
+import { db } from "@/db";
 import { env } from "@/env";
 
 const MAX_IMAGE_DIMENSION = 1200;
@@ -161,7 +161,7 @@ export const deleteUnreferencedR2Keys = createServerOnlyFn(async (keys: string[]
 			sql`, `,
 		)}]::text[]`;
 
-		const result = await dbNoCache.execute<{ key: string }>(sql`
+		const result = await db.execute<{ key: string }>(sql`
 			SELECT DISTINCT key FROM (
 				SELECT unnest(${sharedRelease.images}) AS key
 				FROM ${sharedRelease}

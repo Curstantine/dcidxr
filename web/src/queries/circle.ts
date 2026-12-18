@@ -42,7 +42,7 @@ import {
 	positiveIdSchema,
 } from "./validation-helpers";
 
-import { db, dbNoCache } from "@/db";
+import { db } from "@/db";
 
 const PAGE_SIZE = 100;
 
@@ -183,7 +183,7 @@ export const fetchCircleForEdit = createServerFn({ method: "GET" })
 	.validator(idInputSchema)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
-		const circle = await dbNoCache.query.collectionCircle.findFirst({
+		const circle = await db.query.collectionCircle.findFirst({
 			columns: {
 				id: true,
 				name: true,
@@ -339,7 +339,7 @@ function sameSortedStrings(a: string[], b: string[]): boolean {
 }
 
 async function insertTracksInChunks(
-	tx: Parameters<Parameters<typeof dbNoCache.transaction>[0]>[0],
+	tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
 	rows: { circleId: number; releaseId: number; name: string }[],
 ) {
 	for (let i = 0; i < rows.length; i += TRACK_INSERT_CHUNK_SIZE) {
@@ -378,7 +378,7 @@ export const createCircle = createServerFn({ method: "POST" })
 
 		const now = new Date();
 
-		return await dbNoCache.transaction(async (tx) => {
+		return await db.transaction(async (tx) => {
 			const [insertedCircle] = await tx
 				.insert(collectionCircle)
 				.values({
@@ -433,7 +433,7 @@ export const updateCircle = createServerFn({ method: "POST" })
 		const { megaLinks, infoLinks, normalizedReleases, statusText, messageId } =
 			prepareCirclePayload(data);
 
-		return await dbNoCache.transaction(async (tx) => {
+		return await db.transaction(async (tx) => {
 			const [existing] = await tx
 				.select({ id: collectionCircle.id, name: collectionCircle.name })
 				.from(collectionCircle)
@@ -629,7 +629,7 @@ export const deleteCircle = createServerFn({ method: "POST" })
 	.validator(idInputSchema)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
-		const deleted = await dbNoCache
+		const deleted = await db
 			.delete(collectionCircle)
 			.where(eq(collectionCircle.id, id))
 			.returning({ id: collectionCircle.id });

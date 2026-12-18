@@ -21,9 +21,6 @@ export default defineConfig(({ mode }) => ({
 			DISCORD_GUILD_ID: bindings.text("505438028441845795"),
 			DISCORD_ROLE_IDS: bindings.text("1191655347929219163;526921022818222090"),
 			R2_PUBLIC_URL: bindings.text("https://assets.corrupt.zip"),
-			HYPERDRIVE: bindings.hyperdrive({
-				id: "5b51b9c19fef47d7b01b97021084512f",
-			}),
 			HYPERDRIVE_CACHE_DISABLED: bindings.hyperdrive({
 				id: "0c0b9ca73e0d4beb9fbd78f46b61f4f5",
 			}),

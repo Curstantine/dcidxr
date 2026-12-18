@@ -36,7 +36,7 @@ import {
 	positiveIdSchema,
 } from "./validation-helpers";
 
-import { db, dbNoCache } from "@/db";
+import { db } from "@/db";
 
 const PAGE_SIZE = 100;
 
@@ -190,7 +190,7 @@ export const fetchMissingForEdit = createServerFn({ method: "GET" })
 	.validator(idInputSchema)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
-		const discography = await dbNoCache.query.missingDiscography.findFirst({
+		const discography = await db.query.missingDiscography.findFirst({
 			columns: {
 				id: true,
 				circleName: true,
@@ -273,7 +273,7 @@ export const createMissingDiscography = createServerFn({ method: "POST" })
 		const now = new Date();
 
 		try {
-			return await dbNoCache.transaction(async (tx) => {
+			return await db.transaction(async (tx) => {
 				const [inserted] = await tx
 					.insert(missingDiscography)
 					.values({
@@ -320,7 +320,7 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 		const notes = normalizeNullableText(data.notes);
 
 		try {
-			return await dbNoCache.transaction(async (tx) => {
+			return await db.transaction(async (tx) => {
 				const [existing] = await tx
 					.select({
 						id: missingDiscography.id,
@@ -424,7 +424,7 @@ export const deleteMissingDiscography = createServerFn({ method: "POST" })
 	.validator(idInputSchema)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
-		const deleted = await dbNoCache
+		const deleted = await db
 			.delete(missingDiscography)
 			.where(eq(missingDiscography.id, id))
 			.returning({ id: missingDiscography.id });

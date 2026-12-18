@@ -11,7 +11,7 @@ import { loggingMiddleware } from "@/integrations/logging";
 import type { ServerMetaKey, StatusAnnouncement, StatusAnnouncementSeverity } from "@/types/meta";
 import type { ShareChannel } from "@/types/sharing";
 
-import { db, dbNoCache } from "@/db";
+import { db } from "@/db";
 
 export const COLLECTIONS_META_KEYS = ["last_crawled", "last_indexed"] as const;
 export const MISSING_META_KEYS = ["last_missing_indexed"] as const;
@@ -101,14 +101,14 @@ export const setStatusAnnouncement = createServerFn({ method: "POST" })
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { message, severity } }): Promise<StatusAnnouncement | null> => {
 		if (!message) {
-			await dbNoCache.delete(serverMeta).where(eq(serverMeta.key, "status_announcement"));
+			await db.delete(serverMeta).where(eq(serverMeta.key, "status_announcement"));
 			return null;
 		}
 
 		const payload: StatusAnnouncement = { message, severity };
 		const value = JSON.stringify(payload);
 
-		await dbNoCache
+		await db
 			.insert(serverMeta)
 			.values({ key: "status_announcement", value })
 			.onConflictDoUpdate({ target: serverMeta.key, set: { value } });

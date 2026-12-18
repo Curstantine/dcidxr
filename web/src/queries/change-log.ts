@@ -29,7 +29,7 @@ import {
 } from "./search-helpers";
 import { idInputSchema, nullableTrimmedStringSchema, positiveIdSchema } from "./validation-helpers";
 
-import { db, dbNoCache } from "@/db";
+import { db } from "@/db";
 
 const PAGE_SIZE = 50;
 
@@ -203,7 +203,7 @@ export const createChangeLogEntry = createServerFn({ method: "POST" })
 		});
 
 		try {
-			const [inserted] = await dbNoCache
+			const [inserted] = await db
 				.insert(changeLog)
 				.values({
 					messageId,
@@ -235,7 +235,7 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
 		const [[existing], circleRows] = await Promise.all([
-			dbNoCache
+			db
 				.select({
 					id: changeLog.id,
 					messageId: changeLog.messageId,
@@ -248,7 +248,7 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 				.where(eq(changeLog.id, data.id))
 				.limit(1),
 			data.circleId != null
-				? dbNoCache
+				? db
 						.select({ id: collectionCircle.id, name: collectionCircle.name })
 						.from(collectionCircle)
 						.where(eq(collectionCircle.id, data.circleId))
@@ -292,7 +292,7 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 			: undefined;
 
 		try {
-			const [updated] = await dbNoCache
+			const [updated] = await db
 				.update(changeLog)
 				.set({
 					messageId,
@@ -323,7 +323,7 @@ export const deleteChangeLogEntry = createServerFn({ method: "POST" })
 	.validator(idInputSchema)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
-		const deleted = await dbNoCache
+		const deleted = await db
 			.delete(changeLog)
 			.where(eq(changeLog.id, id))
 			.returning({ id: changeLog.id });

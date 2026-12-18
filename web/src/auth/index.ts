@@ -10,7 +10,7 @@ import { isAdminRole } from "@/auth/roles";
 
 import * as schema from "db/schema";
 
-import { dbNoCache } from "@/db";
+import { db } from "@/db";
 import { env } from "@/env";
 
 export const auth = betterAuth({
@@ -28,7 +28,7 @@ export const auth = betterAuth({
 			maxAge: 300,
 		},
 	},
-	database: drizzleAdapter(dbNoCache, { provider: "pg", schema, transaction: true }),
+	database: drizzleAdapter(db, { provider: "pg", schema, transaction: true }),
 	emailAndPassword: {
 		enabled: true,
 		disableSignUp: true,
