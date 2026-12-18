@@ -15,6 +15,108 @@ import type { ShareFormatKind } from "@/types/sharing";
 
 import { useCachedImageLoad } from "@/hooks/use-cached-image";
 
+export type ReleaseTitleFields = {
+	title: string;
+	artist: string | null;
+	event: string | null;
+	catalog: string | null;
+	format: string | null;
+	formatKind: ShareFormatKind;
+};
+
+function stripBracketedToken(text: string, token: string): string {
+	const needle = token.trim().toLowerCase();
+	if (!needle) return text;
+
+	const lower = text.toLowerCase();
+	let out = "";
+	let cursor = 0;
+
+	while (cursor < text.length) {
+		const ch = text[cursor];
+		const closeCh = ch === "[" ? "]" : ch === "(" ? ")" : ch === "{" ? "}" : null;
+		if (closeCh) {
+			const end = text.indexOf(closeCh, cursor + 1);
+			if (end !== -1 && lower.slice(cursor + 1, end).trim() === needle) {
+				out += " ";
+				cursor = end + 1;
+				continue;
+			}
+		}
+		out += ch;
+		cursor += 1;
+	}
+
+	return out;
+}
+
+function normalizeForTitleMatch(text: string): string {
+	return text.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function isAsciiWordChar(ch: string | undefined): boolean {
+	return Boolean(ch && ((ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9")));
+}
+
+function containsArtistName(haystack: string, artist: string): boolean {
+	const normalizedArtist = normalizeForTitleMatch(artist);
+	if (!normalizedArtist) return true;
+
+	const normalizedHaystack = normalizeForTitleMatch(haystack);
+	const checkStart = isAsciiWordChar(normalizedArtist[0]);
+	const checkEnd = isAsciiWordChar(normalizedArtist[normalizedArtist.length - 1]);
+
+	let idx = normalizedHaystack.indexOf(normalizedArtist);
+	while (idx !== -1) {
+		const startOk = !checkStart || idx === 0 || !isAsciiWordChar(normalizedHaystack[idx - 1]);
+		const endIdx = idx + normalizedArtist.length;
+		const endOk =
+			!checkEnd ||
+			endIdx === normalizedHaystack.length ||
+			!isAsciiWordChar(normalizedHaystack[endIdx]);
+		if (startOk && endOk) {
+			return true;
+		}
+		idx = normalizedHaystack.indexOf(normalizedArtist, idx + 1);
+	}
+
+	return false;
+}
+
+export function formatReleaseDisplayTitle(item: ReleaseTitleFields): string {
+	let result = item.title;
+
+	if (item.event) {
+		result = stripBracketedToken(result, item.event);
+	}
+	if (item.catalog) {
+		result = stripBracketedToken(result, item.catalog);
+	}
+	if (item.format) {
+		result = stripBracketedToken(result, item.format);
+	}
+	if (item.formatKind !== "other") {
+		const kindLabel = getShareFormatLabel(item.formatKind);
+		if (kindLabel) {
+			result = stripBracketedToken(result, kindLabel);
+		}
+	}
+
+	const cleaned = result.replace(/\s+/g, " ").trim();
+	const baseTitle = cleaned || item.title.trim() || item.title;
+	const artist = item.artist?.trim();
+
+	if (
+		artist &&
+		!containsArtistName(baseTitle, artist) &&
+		!containsArtistName(item.title, artist)
+	) {
+		return `${artist} - ${baseTitle}`;
+	}
+
+	return baseTitle;
+}
+
 export function ReleaseFormatBadge({
 	format,
 	formatKind,

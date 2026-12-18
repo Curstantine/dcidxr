@@ -3,6 +3,7 @@ import { Button } from "@/components/button";
 import { ResultListItem } from "@/components/results-list";
 import {
 	CopyLinksButton,
+	formatReleaseDisplayTitle,
 	InfoLinksRow,
 	ReleaseCoverThumbnail,
 	ReleaseDownloadLinks,
@@ -51,6 +52,7 @@ export function SubmissionCard({
 }: SubmissionCardProps) {
 	const created = formatDateDisplay(item.createdAt);
 	const reviewed = item.reviewedAt ? formatDateDisplay(item.reviewedAt) : null;
+	const displayTitle = formatReleaseDisplayTitle(item);
 	const hasCover = showCovers && item.images.length > 0;
 	const isPending = item.status === "pending";
 
@@ -62,7 +64,7 @@ export function SubmissionCard({
 						{item.catalog && (
 							<span className="text-muted-foreground">[{item.catalog}] </span>
 						)}
-						{item.title}
+						{displayTitle}
 					</h2>
 					<Badge variant="outline" className="font-mono">
 						{getShareChannelTag(item.channel)}
@@ -87,7 +89,7 @@ export function SubmissionCard({
 								type="button"
 								size="icon-sm"
 								variant="outline"
-								aria-label={`Edit ${item.title}`}
+								aria-label={`Edit ${displayTitle}`}
 								title="Edit"
 								onClick={() => onEditPending(item)}
 							>
@@ -97,7 +99,7 @@ export function SubmissionCard({
 								type="button"
 								size="icon-sm"
 								variant="default"
-								aria-label={`Approve ${item.title}`}
+								aria-label={`Approve ${displayTitle}`}
 								title="Approve"
 								onClick={() => onQuickApprove(item)}
 							>
@@ -107,7 +109,7 @@ export function SubmissionCard({
 								type="button"
 								size="icon-sm"
 								variant="destructive"
-								aria-label={`Reject ${item.title}`}
+								aria-label={`Reject ${displayTitle}`}
 								title="Reject"
 								onClick={() => onReject(item)}
 							>
@@ -122,7 +124,7 @@ export function SubmissionCard({
 								type="button"
 								size="icon-sm"
 								variant="outline"
-								aria-label={`Edit ${item.title}`}
+								aria-label={`Edit ${displayTitle}`}
 								title="Edit"
 								onClick={() => onEditPending(item)}
 							>
@@ -132,7 +134,7 @@ export function SubmissionCard({
 								type="button"
 								size="icon-sm"
 								variant="destructive"
-								aria-label={`Withdraw ${item.title}`}
+								aria-label={`Withdraw ${displayTitle}`}
 								title="Withdraw"
 								onClick={() => onWithdrawPending(item)}
 							>
@@ -175,12 +177,6 @@ export function SubmissionCard({
 								{item.isAnonymous ? "Anonymous" : (item.submittedBy?.name ?? "You")}
 							</span>
 						</span>
-					</>
-				)}
-				{item.artist && (
-					<>
-						<span>•</span>
-						<span>Artist: {item.artist}</span>
 					</>
 				)}
 				{item.genre && (
@@ -229,7 +225,7 @@ export function SubmissionCard({
 				<div className="flex flex-col gap-3 sm:flex-row sm:items-start">
 					<ReleaseCoverThumbnail
 						images={item.images}
-						title={item.title}
+						title={displayTitle}
 						index={index}
 						size="sm"
 						onOpenLightbox={onOpenLightbox}
