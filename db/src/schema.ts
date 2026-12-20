@@ -299,6 +299,11 @@ export const sharedRelease = pgTable(
 		),
 		index("shared_releases_images_gin_idx").using("gin", table.images),
 		index("shared_releases_search_vector_idx").using("gin", table.searchVector),
+		index("shared_releases_author_channel_idx")
+			.on(sql`lower(btrim(${table.authorName}))`, table.channel)
+			.where(
+				sql`${table.authorName} IS NOT NULL AND btrim(${table.authorName}) <> '' AND lower(btrim(${table.authorName})) <> 'anonymous'`,
+			),
 		check(
 			"shared_releases_discord_message_id_check",
 			sql`${table.source} != 'discord' OR ${table.messageId} IS NOT NULL`,
@@ -511,5 +516,12 @@ export const pendingSync = pgTable(
 		index("pending_sync_requested_at_idx").on(table.requestedAt),
 	],
 );
+
+export const statsCache = pgTable("stats_cache", {
+	key: text("key").primaryKey(),
+	payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+	computedAt: timestamp("computed_at", { withTimezone: true }).defaultNow().notNull(),
+	refreshingUntil: timestamp("refreshing_until", { withTimezone: true }),
+});
 
 export * from "./schema.auth.ts";

@@ -84,11 +84,11 @@
 	--border: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 10%));
 	--input: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 15%));
 	--ring: light-dark(oklch(0.708 0 0), oklch(0.556 0 0));
-	--chart-1: light-dark(oklch(0.87 0 0), oklch(0.87 0 0));
-	--chart-2: light-dark(oklch(0.556 0 0), oklch(0.556 0 0));
-	--chart-3: light-dark(oklch(0.439 0 0), oklch(0.439 0 0));
-	--chart-4: light-dark(oklch(0.371 0 0), oklch(0.371 0 0));
-	--chart-5: light-dark(oklch(0.269 0 0), oklch(0.269 0 0));
+	--chart-1: light-dark(oklch(0.28 0.02 260), oklch(0.87 0 0));
+	--chart-2: light-dark(oklch(0.5 0.14 255), oklch(0.68 0.14 255));
+	--chart-3: light-dark(oklch(0.56 0.14 160), oklch(0.72 0.14 160));
+	--chart-4: light-dark(oklch(0.62 0.15 65), oklch(0.78 0.15 70));
+	--chart-5: light-dark(oklch(0.55 0.18 25), oklch(0.7 0.18 25));
 	--radius: 0;
 	--sidebar: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
 	--sidebar-foreground: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
@@ -229,4 +229,62 @@ dialog:modal {
 dialog::backdrop {
 	overflow: hidden;
 	overscroll-behavior: contain;
+}
+
+.stats-table-wrapper {
+	overflow: auto;
+	max-inline-size: 100%;
+	container-type: inline-size;
+}
+
+.stats-leaderboard-table {
+	border-collapse: separate;
+	border-spacing: 0;
+}
+
+.stats-leaderboard-table thead {
+	position: sticky;
+	inset-block-start: 0;
+	z-index: 1;
+}
+
+@container (width < 560px) {
+	.stats-leaderboard-table,
+	.stats-leaderboard-table thead,
+	.stats-leaderboard-table tbody,
+	.stats-leaderboard-table tr,
+	.stats-leaderboard-table th,
+	.stats-leaderboard-table td {
+		display: block;
+	}
+
+	.stats-leaderboard-table thead {
+		display: none;
+	}
+
+	.stats-leaderboard-table tbody tr {
+		border-block-end: 1px solid var(--border);
+		padding: 0.5rem 0.625rem;
+	}
+
+	.stats-leaderboard-table tbody tr:last-child {
+		border-block-end: none;
+	}
+
+	.stats-leaderboard-table tbody th,
+	.stats-leaderboard-table tbody td {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		padding: 0.125rem 0;
+		border: 0;
+	}
+
+	.stats-leaderboard-table tbody td[data-label]::before {
+		content: attr(data-label);
+		color: var(--muted-foreground);
+		font-size: 0.7rem;
+		font-weight: 400;
+	}
 }

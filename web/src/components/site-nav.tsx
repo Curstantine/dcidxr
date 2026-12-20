@@ -49,7 +49,7 @@ export type SiteNavCurrent =
 	| "users";
 
 type SiteNavProps = {
-	current: SiteNavCurrent;
+	current?: SiteNavCurrent;
 	title: ReactNode;
 	isAdmin?: boolean;
 };
@@ -106,7 +106,7 @@ function SortableNavItem({
 	shouldSuppressClick,
 }: {
 	item: NavItem;
-	current: SiteNavCurrent;
+	current?: SiteNavCurrent;
 	isAdmin?: boolean;
 	pendingCount?: number;
 	onNavigate: () => void;
@@ -278,7 +278,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 		}
 	};
 
-	const helpTo = HELP_ROUTE_BY_CURRENT[current];
+	const helpTo = current ? HELP_ROUTE_BY_CURRENT[current] : undefined;
 
 	return (
 		<header

@@ -13,7 +13,7 @@ import { getServerMetaLabel } from "@/utils/grammar";
 import type { ServerMetaKey } from "@/types/meta";
 
 type PageShellProps = {
-	current: SiteNavCurrent;
+	current?: SiteNavCurrent;
 	title: ReactNode;
 	isAdmin?: boolean;
 	skipTo?: string;
@@ -51,6 +51,12 @@ export function PageShell({
 
 				<div className="flex-1" />
 				<ThemeSelector />
+				<Link
+					to="/stats"
+					className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+				>
+					Stats
+				</Link>
 				<Link
 					to="/legal"
 					className="text-xs text-muted-foreground transition-colors hover:text-foreground"
