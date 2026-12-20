@@ -1,5 +1,6 @@
+import { useSelector } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import {
@@ -73,12 +74,17 @@ export function SharedReleaseFormDialog({
 	const isFulfilling = fulfillingRequest !== null;
 	const titleId = useId();
 	const channelTag = getShareChannelTag(channel);
+	const [isDirty, setIsDirty] = useState(false);
 
 	return (
 		<Dialog
 			open={open}
+			preventDismiss={isDirty}
 			onOpenChange={(nextOpen) => {
-				if (!nextOpen) onClose();
+				if (!nextOpen) {
+					setIsDirty(false);
+					onClose();
+				}
 			}}
 		>
 			<DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-2xl">
@@ -114,6 +120,7 @@ export function SharedReleaseFormDialog({
 						fulfillingRequest={fulfillingRequest}
 						item={item}
 						onClose={onClose}
+						onDirtyChange={setIsDirty}
 					/>
 				)}
 			</DialogContent>
@@ -128,6 +135,7 @@ function SharedReleaseFormInner({
 	fulfillingRequest,
 	item,
 	onClose,
+	onDirtyChange,
 }: {
 	titleId: string;
 	channel: ShareChannel;
@@ -135,6 +143,7 @@ function SharedReleaseFormInner({
 	fulfillingRequest: UploadRequestItem | null;
 	item: SharingItem | null;
 	onClose: () => void;
+	onDirtyChange: (dirty: boolean) => void;
 }) {
 	const isEdit = item !== null;
 	const isMessageLocked = Boolean(item?.messageId);
@@ -144,6 +153,7 @@ function SharedReleaseFormInner({
 	const [serverError, setServerError] = useState<string | null>(null);
 	const {
 		images,
+		isDirty: areImagesDirty,
 		isUploading,
 		handleFilesSelected,
 		moveImage,
@@ -278,6 +288,14 @@ function SharedReleaseFormInner({
 			}
 		},
 	});
+
+	const isFormDirty = useSelector(form.store, (state) => state.isDirty);
+	const isDirty = isFormDirty || areImagesDirty;
+
+	useEffect(() => {
+		onDirtyChange(isDirty);
+		return () => onDirtyChange(false);
+	}, [isDirty, onDirtyChange]);
 
 	return (
 		<form

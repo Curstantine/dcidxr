@@ -1,5 +1,6 @@
+import { useSelector } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
@@ -80,12 +81,17 @@ export function SubmitReleaseDialog({
 	const isEdit = item !== null;
 	const isFulfilling = fulfillingRequest !== null;
 	const titleId = useId();
+	const [isDirty, setIsDirty] = useState(false);
 
 	return (
 		<Dialog
 			open={open}
+			preventDismiss={isDirty}
 			onOpenChange={(nextOpen) => {
-				if (!nextOpen) onClose();
+				if (!nextOpen) {
+					setIsDirty(false);
+					onClose();
+				}
 			}}
 		>
 			<DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-2xl">
@@ -124,6 +130,7 @@ export function SubmitReleaseDialog({
 						userName={userName}
 						isAdmin={isAdmin}
 						onClose={onClose}
+						onDirtyChange={setIsDirty}
 					/>
 				)}
 			</DialogContent>
@@ -139,6 +146,7 @@ function SubmitReleaseFormInner({
 	userName,
 	isAdmin,
 	onClose,
+	onDirtyChange,
 }: {
 	titleId: string;
 	initialChannel: ShareChannel;
@@ -147,6 +155,7 @@ function SubmitReleaseFormInner({
 	userName: string;
 	isAdmin: boolean;
 	onClose: () => void;
+	onDirtyChange: (dirty: boolean) => void;
 }) {
 	const isEdit = item !== null;
 	const queryClient = useQueryClient();
@@ -158,6 +167,7 @@ function SubmitReleaseFormInner({
 
 	const {
 		images,
+		isDirty: areImagesDirty,
 		isUploading,
 		handleFilesSelected,
 		moveImage,
@@ -281,6 +291,15 @@ function SubmitReleaseFormInner({
 			}
 		},
 	});
+
+	const isFormDirty = useSelector(form.store, (state) => state.isDirty);
+	const isAnonymousDirty = isAnonymous !== (item?.isAnonymous ?? false);
+	const isDirty = isFormDirty || isAnonymousDirty || areImagesDirty;
+
+	useEffect(() => {
+		onDirtyChange(isDirty);
+		return () => onDirtyChange(false);
+	}, [isDirty, onDirtyChange]);
 
 	return (
 		<form
@@ -736,6 +755,7 @@ export function RejectSubmissionDialog({
 	return (
 		<Dialog
 			open={item !== null}
+			preventDismiss={reviewNote.length > 0}
 			onOpenChange={(nextOpen) => {
 				if (!nextOpen) {
 					handleClose();

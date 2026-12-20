@@ -181,8 +181,15 @@ export function normalizeInfoLinkDrafts(links: InfoLinkDraft[]) {
 
 export function useSharingImageDrafts(initialImages: ImageDraftItem[] | (() => ImageDraftItem[])) {
 	const [images, setImages] = useState<ImageDraftItem[]>(initialImages);
+	const [initialKeys] = useState<string[]>(() =>
+		images.map((img) => (img.kind === "existing" ? img.key : img.id)),
+	);
 	const [isUploading, setIsUploading] = useState(false);
 	const imagesRef = useRef<ImageDraftItem[]>([]);
+
+	const isDirty =
+		images.length !== initialKeys.length ||
+		images.some((img, idx) => img.kind === "pending" || img.key !== initialKeys[idx]);
 
 	useEffect(() => {
 		imagesRef.current = images;
@@ -283,6 +290,7 @@ export function useSharingImageDrafts(initialImages: ImageDraftItem[] | (() => I
 
 	return {
 		images,
+		isDirty,
 		isUploading,
 		handleFilesSelected,
 		moveImage,

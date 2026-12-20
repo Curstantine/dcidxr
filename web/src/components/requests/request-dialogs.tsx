@@ -1,5 +1,6 @@
+import { useSelector } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { Checkbox } from "@/components/checkbox";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
@@ -60,12 +61,17 @@ export function UploadRequestFormDialog({
 }) {
 	const isEdit = item !== null;
 	const titleId = useId();
+	const [isDirty, setIsDirty] = useState(false);
 
 	return (
 		<Dialog
 			open={open}
+			preventDismiss={isDirty}
 			onOpenChange={(nextOpen) => {
-				if (!nextOpen) onClose();
+				if (!nextOpen) {
+					setIsDirty(false);
+					onClose();
+				}
 			}}
 		>
 			<DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-2xl">
@@ -90,6 +96,7 @@ export function UploadRequestFormDialog({
 						userName={userName}
 						isAdmin={isAdmin}
 						onClose={onClose}
+						onDirtyChange={setIsDirty}
 					/>
 				)}
 			</DialogContent>
@@ -103,12 +110,14 @@ function UploadRequestFormInner({
 	userName,
 	isAdmin,
 	onClose,
+	onDirtyChange,
 }: {
 	titleId: string;
 	item: UploadRequestItem | null;
 	userName: string;
 	isAdmin: boolean;
 	onClose: () => void;
+	onDirtyChange: (dirty: boolean) => void;
 }) {
 	const isEdit = item !== null;
 	const queryClient = useQueryClient();
@@ -134,6 +143,7 @@ function UploadRequestFormInner({
 
 	const {
 		images,
+		isDirty: areImagesDirty,
 		isUploading,
 		handleFilesSelected,
 		moveImage,
@@ -239,6 +249,17 @@ function UploadRequestFormInner({
 			}
 		},
 	});
+
+	const isFormDirty = useSelector(form.store, (state) => state.isDirty);
+	const isAnonymousDirty = isAnonymous !== (item?.isAnonymous ?? false);
+	const isLinkedReleaseDirty =
+		(linkedRelease?.id ?? null) !== (item?.fulfilledRelease?.id ?? null);
+	const isDirty = isFormDirty || isAnonymousDirty || isLinkedReleaseDirty || areImagesDirty;
+
+	useEffect(() => {
+		onDirtyChange(isDirty);
+		return () => onDirtyChange(false);
+	}, [isDirty, onDirtyChange]);
 
 	return (
 		<form

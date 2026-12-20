@@ -1,5 +1,6 @@
+import { useSelector } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { Button } from "@/components/button";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
@@ -71,6 +72,7 @@ export function MissingFormDialog({
 }) {
 	const isEdit = discographyId !== null;
 	const titleId = useId();
+	const [isDirty, setIsDirty] = useState(false);
 
 	const editQuery = useQuery({
 		...missingForEditQueryOptions(discographyId ?? 0),
@@ -82,8 +84,12 @@ export function MissingFormDialog({
 	return (
 		<Dialog
 			open={open}
+			preventDismiss={isDirty}
 			onOpenChange={(nextOpen) => {
-				if (!nextOpen) onClose();
+				if (!nextOpen) {
+					setIsDirty(false);
+					onClose();
+				}
 			}}
 		>
 			<DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-2xl">
@@ -119,6 +125,7 @@ export function MissingFormDialog({
 						titleId={titleId}
 						initial={isEdit ? (editQuery.data ?? null) : null}
 						onClose={onClose}
+						onDirtyChange={setIsDirty}
 					/>
 				) : null}
 			</DialogContent>
@@ -130,10 +137,12 @@ function MissingFormInner({
 	titleId,
 	initial,
 	onClose,
+	onDirtyChange,
 }: {
 	titleId: string;
 	initial: FetchMissingForEditShape | null;
 	onClose: () => void;
+	onDirtyChange: (dirty: boolean) => void;
 }) {
 	const isEdit = initial !== null;
 	const isMessageLocked = Boolean(initial?.messageId);
@@ -221,6 +230,13 @@ function MissingFormInner({
 			}
 		},
 	});
+
+	const isFormDirty = useSelector(form.store, (state) => state.isDirty);
+
+	useEffect(() => {
+		onDirtyChange(isFormDirty);
+		return () => onDirtyChange(false);
+	}, [isFormDirty, onDirtyChange]);
 
 	return (
 		<form

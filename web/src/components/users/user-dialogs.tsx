@@ -93,9 +93,12 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
 		createMutation.mutate(parsed.data);
 	};
 
+	const isDirty = email.length > 0 || name.length > 0 || password.length > 0;
+
 	return (
 		<Dialog
 			open={open}
+			preventDismiss={isDirty}
 			onOpenChange={(nextOpen) => {
 				if (!nextOpen) handleClose();
 			}}
@@ -249,9 +252,12 @@ export function ResetPasswordDialog({
 		resetMutation.mutate(parsed.data);
 	};
 
+	const isDirty = newPassword.length > 0 || !revokeSessions;
+
 	return (
 		<Dialog
 			open={user !== null}
+			preventDismiss={isDirty}
 			onOpenChange={(nextOpen) => {
 				if (!nextOpen) handleClose();
 			}}

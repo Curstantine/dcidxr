@@ -4,8 +4,33 @@ import * as React from "react";
 
 import { Button } from "@/components/button";
 
-function Dialog({ ...props }: DialogPrimitive.Root.Props) {
-	return <DialogPrimitive.Root data-slot="dialog" {...props} />;
+function Dialog({
+	preventDismiss = false,
+	disablePointerDismissal,
+	onOpenChange,
+	...props
+}: DialogPrimitive.Root.Props & {
+	preventDismiss?: boolean;
+}) {
+	return (
+		<DialogPrimitive.Root
+			data-slot="dialog"
+			disablePointerDismissal={disablePointerDismissal ?? preventDismiss}
+			onOpenChange={(open, eventDetails) => {
+				if (
+					!open &&
+					preventDismiss &&
+					(eventDetails.reason === "outside-press" ||
+						eventDetails.reason === "escape-key")
+				) {
+					eventDetails.cancel();
+					return;
+				}
+				onOpenChange?.(open, eventDetails);
+			}}
+			{...props}
+		/>
+	);
 }
 
 function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {

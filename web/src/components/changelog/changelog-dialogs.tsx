@@ -1,5 +1,6 @@
+import { useSelector } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import {
@@ -44,12 +45,17 @@ export function ChangeLogFormDialog({
 }) {
 	const isEdit = entry !== null;
 	const titleId = useId();
+	const [isDirty, setIsDirty] = useState(false);
 
 	return (
 		<Dialog
 			open={open}
+			preventDismiss={isDirty}
 			onOpenChange={(nextOpen) => {
-				if (!nextOpen) onClose();
+				if (!nextOpen) {
+					setIsDirty(false);
+					onClose();
+				}
 			}}
 		>
 			<DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-xl">
@@ -70,6 +76,7 @@ export function ChangeLogFormDialog({
 						titleId={titleId}
 						entry={entry}
 						onClose={onClose}
+						onDirtyChange={setIsDirty}
 					/>
 				)}
 			</DialogContent>
@@ -81,10 +88,12 @@ function ChangeLogFormInner({
 	titleId,
 	entry,
 	onClose,
+	onDirtyChange,
 }: {
 	titleId: string;
 	entry: ChangeLogItem | null;
 	onClose: () => void;
+	onDirtyChange: (dirty: boolean) => void;
 }) {
 	const isEdit = entry !== null;
 	const isMessageLocked = Boolean(entry?.messageId);
@@ -166,6 +175,13 @@ function ChangeLogFormInner({
 			}
 		},
 	});
+
+	const isFormDirty = useSelector(form.store, (state) => state.isDirty);
+
+	useEffect(() => {
+		onDirtyChange(isFormDirty);
+		return () => onDirtyChange(false);
+	}, [isFormDirty, onDirtyChange]);
 
 	return (
 		<form
