@@ -43,7 +43,7 @@ const DeleteMissingDialog = lazy(() =>
 
 export const Route = createFileRoute("/missing")({
 	head: () => ({
-		meta: [{ title: "#missing-discog | Doujin Cafe Indexer" }],
+		meta: [{ title: "Missing discography | Doujin Cafe Indexer" }],
 	}),
 	validateSearch: missingRouteSearchInput,
 	loaderDeps: ({ search }) => search,
@@ -78,11 +78,7 @@ function RouteComponent() {
 		<PageShell
 			current="missing"
 			isAdmin={isAdmin}
-			title={
-				<>
-					Doujin Cafe - <code className="bg-accent p-0.5">#missing-discogs</code> index
-				</>
-			}
+			title="Missing discography"
 			footer={<ServerMetaFooter keys={MISSING_META_KEYS} />}
 		>
 			<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />

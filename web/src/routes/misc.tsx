@@ -8,7 +8,7 @@ import { sharingRouteSearchInput } from "@/queries/sharing";
 
 export const Route = createFileRoute("/misc")({
 	head: () => ({
-		meta: [{ title: "#misc-sharing | Doujin Cafe Indexer" }],
+		meta: [{ title: "Misc | Doujin Cafe Indexer" }],
 	}),
 	validateSearch: sharingRouteSearchInput,
 	loaderDeps: ({ search }) => search,

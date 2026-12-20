@@ -109,7 +109,7 @@ function RouteComponent() {
 		<PageShell
 			current="requests"
 			isAdmin={isAdmin}
-			title="Doujin Cafe - Requests"
+			title="Requests"
 			skipTo="#requests"
 			skipLabel="Skip to requests"
 			footer={

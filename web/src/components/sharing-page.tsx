@@ -118,7 +118,6 @@ export function SharingPage({
 	releaseId,
 	sort,
 }: SharingPageProps) {
-	const channelTag = getShareChannelTag(channel);
 	const [showCovers, setShowCovers] = useShowCovers();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editTarget, setEditTarget] = useState<FetchSharingShape["releases"][number] | null>(
@@ -142,11 +141,7 @@ export function SharingPage({
 		<PageShell
 			current={channel}
 			isAdmin={isAdmin}
-			title={
-				<>
-					Doujin Cafe - <code className="bg-accent p-0.5">{channelTag}</code> index
-				</>
-			}
+			title={getShareChannelHeading(channel)}
 			footer={<ServerMetaFooter keys={META_KEY_BY_CHANNEL[channel]} />}
 		>
 			<SharingForm

@@ -51,7 +51,7 @@ const DeleteChangeLogDialog = lazy(() =>
 
 export const Route = createFileRoute("/changelog")({
 	head: () => ({
-		meta: [{ title: "#change-log | Doujin Cafe Indexer" }],
+		meta: [{ title: "Changelog | Doujin Cafe Indexer" }],
 	}),
 	validateSearch: changeLogRouteSearchInput,
 	loaderDeps: ({ search }) => search,
@@ -86,11 +86,7 @@ function RouteComponent() {
 		<PageShell
 			current="changelog"
 			isAdmin={isAdmin}
-			title={
-				<>
-					Doujin Cafe - <code className="bg-accent p-0.5">#change-log</code> index
-				</>
-			}
+			title="Changelog"
 			footer={<ServerMetaFooter keys={CHANGELOG_META_KEYS} />}
 		>
 			<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />

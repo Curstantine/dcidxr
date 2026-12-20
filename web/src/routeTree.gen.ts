@@ -11,7 +11,6 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ChangelogRouteImport } from './routes/changelog'
-import { Route as HelpRouteImport } from './routes/help'
 import { Route as LegalRouteImport } from './routes/legal'
 import { Route as MiscRouteImport } from './routes/misc'
 import { Route as MissingRouteImport } from './routes/missing'
@@ -21,6 +20,11 @@ import { Route as SubmissionsRouteImport } from './routes/submissions'
 import { Route as UploadRouteImport } from './routes/upload'
 import { Route as UsersRouteImport } from './routes/users'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
+import { Route as HelpChangelogRouteImport } from './routes/help/changelog'
+import { Route as HelpCollectionsRouteImport } from './routes/help/collections'
+import { Route as HelpMissingRouteImport } from './routes/help/missing'
+import { Route as HelpRequestsRouteImport } from './routes/help/requests'
+import { Route as HelpSharingRouteImport } from './routes/help/sharing'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const IndexRoute = IndexRouteImport.update({
@@ -31,11 +35,6 @@ const IndexRoute = IndexRouteImport.update({
 const ChangelogRoute = ChangelogRouteImport.update({
   id: '/changelog',
   path: '/changelog',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const HelpRoute = HelpRouteImport.update({
-  id: '/help',
-  path: '/help',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LegalRoute = LegalRouteImport.update({
@@ -83,6 +82,31 @@ const AuthLoginRoute = AuthLoginRouteImport.update({
   path: '/auth/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HelpChangelogRoute = HelpChangelogRouteImport.update({
+  id: '/help/changelog',
+  path: '/help/changelog',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HelpCollectionsRoute = HelpCollectionsRouteImport.update({
+  id: '/help/collections',
+  path: '/help/collections',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HelpMissingRoute = HelpMissingRouteImport.update({
+  id: '/help/missing',
+  path: '/help/missing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HelpRequestsRoute = HelpRequestsRouteImport.update({
+  id: '/help/requests',
+  path: '/help/requests',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HelpSharingRoute = HelpSharingRouteImport.update({
+  id: '/help/sharing',
+  path: '/help/sharing',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -92,7 +116,6 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/changelog': typeof ChangelogRoute
-  '/help': typeof HelpRoute
   '/legal': typeof LegalRoute
   '/misc': typeof MiscRoute
   '/missing': typeof MissingRoute
@@ -102,12 +125,16 @@ export interface FileRoutesByFullPath {
   '/upload': typeof UploadRoute
   '/users': typeof UsersRoute
   '/auth/login': typeof AuthLoginRoute
+  '/help/changelog': typeof HelpChangelogRoute
+  '/help/collections': typeof HelpCollectionsRoute
+  '/help/missing': typeof HelpMissingRoute
+  '/help/requests': typeof HelpRequestsRoute
+  '/help/sharing': typeof HelpSharingRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/changelog': typeof ChangelogRoute
-  '/help': typeof HelpRoute
   '/legal': typeof LegalRoute
   '/misc': typeof MiscRoute
   '/missing': typeof MissingRoute
@@ -117,13 +144,17 @@ export interface FileRoutesByTo {
   '/upload': typeof UploadRoute
   '/users': typeof UsersRoute
   '/auth/login': typeof AuthLoginRoute
+  '/help/changelog': typeof HelpChangelogRoute
+  '/help/collections': typeof HelpCollectionsRoute
+  '/help/missing': typeof HelpMissingRoute
+  '/help/requests': typeof HelpRequestsRoute
+  '/help/sharing': typeof HelpSharingRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/changelog': typeof ChangelogRoute
-  '/help': typeof HelpRoute
   '/legal': typeof LegalRoute
   '/misc': typeof MiscRoute
   '/missing': typeof MissingRoute
@@ -133,6 +164,11 @@ export interface FileRoutesById {
   '/upload': typeof UploadRoute
   '/users': typeof UsersRoute
   '/auth/login': typeof AuthLoginRoute
+  '/help/changelog': typeof HelpChangelogRoute
+  '/help/collections': typeof HelpCollectionsRoute
+  '/help/missing': typeof HelpMissingRoute
+  '/help/requests': typeof HelpRequestsRoute
+  '/help/sharing': typeof HelpSharingRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRouteTypes {
@@ -140,7 +176,6 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/changelog'
-    | '/help'
     | '/legal'
     | '/misc'
     | '/missing'
@@ -150,12 +185,16 @@ export interface FileRouteTypes {
     | '/upload'
     | '/users'
     | '/auth/login'
+    | '/help/changelog'
+    | '/help/collections'
+    | '/help/missing'
+    | '/help/requests'
+    | '/help/sharing'
     | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/changelog'
-    | '/help'
     | '/legal'
     | '/misc'
     | '/missing'
@@ -165,12 +204,16 @@ export interface FileRouteTypes {
     | '/upload'
     | '/users'
     | '/auth/login'
+    | '/help/changelog'
+    | '/help/collections'
+    | '/help/missing'
+    | '/help/requests'
+    | '/help/sharing'
     | '/api/auth/$'
   id:
     | '__root__'
     | '/'
     | '/changelog'
-    | '/help'
     | '/legal'
     | '/misc'
     | '/missing'
@@ -180,13 +223,17 @@ export interface FileRouteTypes {
     | '/upload'
     | '/users'
     | '/auth/login'
+    | '/help/changelog'
+    | '/help/collections'
+    | '/help/missing'
+    | '/help/requests'
+    | '/help/sharing'
     | '/api/auth/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ChangelogRoute: typeof ChangelogRoute
-  HelpRoute: typeof HelpRoute
   LegalRoute: typeof LegalRoute
   MiscRoute: typeof MiscRoute
   MissingRoute: typeof MissingRoute
@@ -196,6 +243,11 @@ export interface RootRouteChildren {
   UploadRoute: typeof UploadRoute
   UsersRoute: typeof UsersRoute
   AuthLoginRoute: typeof AuthLoginRoute
+  HelpChangelogRoute: typeof HelpChangelogRoute
+  HelpCollectionsRoute: typeof HelpCollectionsRoute
+  HelpMissingRoute: typeof HelpMissingRoute
+  HelpRequestsRoute: typeof HelpRequestsRoute
+  HelpSharingRoute: typeof HelpSharingRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -213,13 +265,6 @@ declare module '@tanstack/react-router' {
       path: '/changelog'
       fullPath: '/changelog'
       preLoaderRoute: typeof ChangelogRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/help': {
-      id: '/help'
-      path: '/help'
-      fullPath: '/help'
-      preLoaderRoute: typeof HelpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/legal': {
@@ -285,6 +330,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/help/changelog': {
+      id: '/help/changelog'
+      path: '/help/changelog'
+      fullPath: '/help/changelog'
+      preLoaderRoute: typeof HelpChangelogRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/help/collections': {
+      id: '/help/collections'
+      path: '/help/collections'
+      fullPath: '/help/collections'
+      preLoaderRoute: typeof HelpCollectionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/help/missing': {
+      id: '/help/missing'
+      path: '/help/missing'
+      fullPath: '/help/missing'
+      preLoaderRoute: typeof HelpMissingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/help/requests': {
+      id: '/help/requests'
+      path: '/help/requests'
+      fullPath: '/help/requests'
+      preLoaderRoute: typeof HelpRequestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/help/sharing': {
+      id: '/help/sharing'
+      path: '/help/sharing'
+      fullPath: '/help/sharing'
+      preLoaderRoute: typeof HelpSharingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -298,7 +378,6 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ChangelogRoute: ChangelogRoute,
-  HelpRoute: HelpRoute,
   LegalRoute: LegalRoute,
   MiscRoute: MiscRoute,
   MissingRoute: MissingRoute,
@@ -308,6 +387,11 @@ const rootRouteChildren: RootRouteChildren = {
   UploadRoute: UploadRoute,
   UsersRoute: UsersRoute,
   AuthLoginRoute: AuthLoginRoute,
+  HelpChangelogRoute: HelpChangelogRoute,
+  HelpCollectionsRoute: HelpCollectionsRoute,
+  HelpMissingRoute: HelpMissingRoute,
+  HelpRequestsRoute: HelpRequestsRoute,
+  HelpSharingRoute: HelpSharingRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport

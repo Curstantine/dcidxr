@@ -69,6 +69,23 @@ type NavItem = {
 	label: string;
 };
 
+type HelpRoute =
+	| "/help/collections"
+	| "/help/missing"
+	| "/help/sharing"
+	| "/help/requests"
+	| "/help/changelog";
+
+const HELP_ROUTE_BY_CURRENT: Partial<Record<SiteNavCurrent, HelpRoute>> = {
+	index: "/help/collections",
+	missing: "/help/missing",
+	upload: "/help/sharing",
+	ost: "/help/sharing",
+	misc: "/help/sharing",
+	requests: "/help/requests",
+	changelog: "/help/changelog",
+};
+
 const BASE_NAV_ITEMS: readonly NavItem[] = [
 	{ key: "index", to: "/", label: "Collections" },
 	{ key: "missing", to: "/missing", label: "Missing" },
@@ -261,6 +278,8 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 		}
 	};
 
+	const helpTo = HELP_ROUTE_BY_CURRENT[current];
+
 	return (
 		<header
 			ref={headerRef}
@@ -271,17 +290,22 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 		>
 			<div className="flex h-10 items-center justify-between gap-2 py-1.5">
 				<div className="flex flex-1 items-center">
-					<Button
-						size="icon-sm"
-						variant="ghost"
-						nativeButton={false}
-						aria-label="Search guide"
-						title="Search guide"
-						render={<Link to="/help" />}
-						className="-ml-1.5 text-muted-foreground hover:text-foreground"
-					>
-						<span className="iconify size-3.5 lucide--circle-help" aria-hidden="true" />
-					</Button>
+					{helpTo && (
+						<Button
+							size="icon-sm"
+							variant="ghost"
+							nativeButton={false}
+							aria-label="Help"
+							title="Help"
+							render={<Link to={helpTo} />}
+							className="-ml-1.5 text-muted-foreground hover:text-foreground"
+						>
+							<span
+								className="iconify size-3.5 lucide--circle-help"
+								aria-hidden="true"
+							/>
+						</Button>
+					)}
 				</div>
 
 				<h1 className="truncate text-sm font-normal">{title}</h1>

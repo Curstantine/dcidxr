@@ -44,7 +44,7 @@ const DeleteCircleDialog = lazy(() =>
 export const Route = createFileRoute("/")({
 	validateSearch: circlesRouteSearchInput,
 	head: () => ({
-		meta: [{ title: "#collections | Doujin Cafe Indexer" }],
+		meta: [{ title: "Collections | Doujin Cafe Indexer" }],
 	}),
 	loaderDeps: ({ search }) => search,
 	loader: async ({ context, deps }) => {
@@ -75,11 +75,7 @@ function RouteComponent() {
 		<PageShell
 			current="index"
 			isAdmin={isAdmin}
-			title={
-				<>
-					Doujin Cafe - <code className="bg-accent p-0.5">#collections</code> index
-				</>
-			}
+			title="Collections"
 			footer={<ServerMetaFooter keys={COLLECTIONS_META_KEYS} />}
 		>
 			<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />

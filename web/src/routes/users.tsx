@@ -71,7 +71,7 @@ function RouteComponent() {
 		<PageShell
 			current="users"
 			isAdmin
-			title="Doujin Cafe - Users"
+			title="Users"
 			skipTo="#users"
 			skipLabel="Skip to users"
 			footer={
