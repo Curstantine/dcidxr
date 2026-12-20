@@ -206,6 +206,29 @@ function RouteComponent() {
 					</p>
 				</section>
 
+				<section aria-labelledby="upload-requests-guide" className="space-y-2">
+					<h2 id="upload-requests-guide" className="font-medium">
+						Upload requests
+					</h2>
+					<p className="text-muted-foreground">
+						The{" "}
+						<Link to="/requests" className="underline underline-offset-4">
+							Requests
+						</Link>{" "}
+						page lets anyone request a release for the community to share. Click{" "}
+						<strong>Fulfill</strong> on an open request to prefill a submission to{" "}
+						<code className="bg-accent px-1 py-0.5 text-foreground">
+							#upload-sharing
+						</code>
+						,{" "}
+						<code className="bg-accent px-1 py-0.5 text-foreground">#ost-sharing</code>,
+						or{" "}
+						<code className="bg-accent px-1 py-0.5 text-foreground">#misc-sharing</code>
+						. Admins can also manually link or unlink a fulfilling release when editing
+						a request.
+					</p>
+				</section>
+
 				<section aria-labelledby="changelog-guide" className="space-y-2">
 					<h2 id="changelog-guide" className="font-medium">
 						Changelog

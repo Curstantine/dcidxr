@@ -7,7 +7,7 @@ import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem, ResultsFallback } from "@/components/results-list";
-import { AdminCardActions, SearchBar } from "@/components/search-bar";
+import { ActiveFilterBanner, AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 import {
 	CopyLinksButton,
@@ -75,6 +75,7 @@ export function loadSharingRoute(
 		searchType: ShareSearchType;
 		format: ShareFormatFilter;
 		linkStatus: ShareLinkStatusFilter;
+		releaseId?: number;
 		sort?: SortOption;
 	},
 ) {
@@ -87,6 +88,7 @@ export function loadSharingRoute(
 				searchType: deps.searchType,
 				format: deps.format,
 				linkStatus: deps.linkStatus,
+				releaseId: deps.releaseId,
 				sort: deps.sort,
 			}),
 		)
@@ -101,6 +103,7 @@ type SharingPageProps = {
 	searchType: ShareSearchType;
 	format: ShareFormatFilter;
 	linkStatus: ShareLinkStatusFilter;
+	releaseId?: number;
 	sort?: SortOption;
 };
 
@@ -112,6 +115,7 @@ export function SharingPage({
 	searchType,
 	format,
 	linkStatus,
+	releaseId,
 	sort,
 }: SharingPageProps) {
 	const channelTag = getShareChannelTag(channel);
@@ -152,6 +156,7 @@ export function SharingPage({
 				searchType={searchType}
 				format={format}
 				linkStatus={linkStatus}
+				releaseId={releaseId}
 				sort={sort}
 				showCovers={showCovers}
 				onShowCoversChange={setShowCovers}
@@ -166,6 +171,7 @@ export function SharingPage({
 					searchType={searchType}
 					format={format}
 					linkStatus={linkStatus}
+					releaseId={releaseId}
 					sort={sort}
 					showCovers={showCovers}
 					onEdit={setEditTarget}
@@ -234,6 +240,7 @@ function SharingForm({
 	searchType,
 	format,
 	linkStatus,
+	releaseId,
 	sort,
 	showCovers,
 	onShowCoversChange,
@@ -245,6 +252,7 @@ function SharingForm({
 	searchType: ShareSearchType;
 	format: ShareFormatFilter;
 	linkStatus: ShareLinkStatusFilter;
+	releaseId?: number;
 	sort?: SortOption;
 	showCovers: boolean;
 	onShowCoversChange: (next: boolean) => void;
@@ -257,89 +265,107 @@ function SharingForm({
 	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
 		to: routePath,
 		debouncerKey: `HandleSharingSearchChange_${channel}`,
-		currentSearch: { search, searchType, format, linkStatus, sort },
+		currentSearch: { search, searchType, format, linkStatus, releaseId, sort },
 	});
 
 	return (
-		<SearchBar
-			onSubmit={handleSubmit}
-			className={cn(
-				"grid items-center gap-1",
-				"grid-cols-[7rem_1fr_1fr_auto] sm:grid-cols-[repeat(5,1fr)_auto] lg:grid-cols-[6.5rem_1fr_6.5rem_7rem_9rem_auto_auto]",
+		<>
+			<SearchBar
+				onSubmit={handleSubmit}
+				className={cn(
+					"grid items-center gap-1",
+					"grid-cols-[7rem_1fr_1fr_auto] sm:grid-cols-[repeat(5,1fr)_auto] lg:grid-cols-[6.5rem_1fr_6.5rem_7rem_9rem_auto_auto]",
+				)}
+			>
+				<FilterSelect<ShareSearchType>
+					name="searchType"
+					items={SHARE_SEARCH_TYPE_ITEMS}
+					value={searchType}
+					ariaLabel="Search type"
+					placeholder="Query"
+					onValueChange={(value) => navigateWithSearch({ searchType: value })}
+				/>
+
+				<SearchInput
+					id={`${channel}-search-input`}
+					label={`Search ${getShareChannelHeading(channel)} releases`}
+					inputRef={inputRef}
+					placeholder={`Search ${getShareChannelTag(channel)}...`}
+					defaultValue={search}
+					// className="col-span-2 sm:col-span-4 lg:col-span-1"
+					className="order-998 col-span-3 sm:col-span-5 lg:order-[unset] lg:col-span-1"
+					onChange={(value) => queueSearchPreload.maybeExecute(value)}
+				/>
+
+				<FilterSelect<ShareFormatFilter>
+					name="format"
+					items={SHARE_FORMAT_ITEMS}
+					value={format}
+					ariaLabel="Audio format"
+					placeholder="Format"
+					onValueChange={(value) => navigateWithSearch({ format: value })}
+				/>
+
+				<FilterSelect<ShareLinkStatusFilter>
+					name="linkStatus"
+					items={SHARE_LINK_STATUS_ITEMS}
+					value={linkStatus}
+					ariaLabel="Link status"
+					placeholder="Links"
+					triggerClassName="col-span-2 sm:col-span-1"
+					onValueChange={(value) => navigateWithSearch({ linkStatus: value })}
+				/>
+
+				<SortSelect
+					value={effectiveSort}
+					showRelevance={hasSearch}
+					triggerClassName="col-span-2 sm:col-span-1"
+					onValueChange={(value) => navigateWithSearch({ sort: value })}
+				/>
+
+				<Toggle
+					variant="outline"
+					title="Show covers"
+					pressed={showCovers}
+					className="col-span-2 lg:col-span-1"
+					onPressedChange={onShowCoversChange}
+				>
+					<span className="iconify lucide--images" aria-hidden="true" />
+					Show covers
+				</Toggle>
+
+				<Button
+					type="button"
+					size="icon"
+					aria-label={
+						isAdmin
+							? `Add ${getShareChannelHeading(channel)} release`
+							: `Submit release to ${getShareChannelTag(channel)}`
+					}
+					title={isAdmin ? "Add release" : "Submit release for approval"}
+					className="order-last"
+					onClick={onOpenCreate}
+				>
+					<span className="iconify lucide--plus" aria-hidden="true" />
+				</Button>
+			</SearchBar>
+
+			{releaseId !== undefined && (
+				<ActiveFilterBanner
+					message="Showing linked release"
+					clearTo={routePath}
+					clearSearch={{
+						search,
+						searchType,
+						format,
+						linkStatus,
+						releaseId: undefined,
+						sort,
+					}}
+					clearLabel="Show all"
+				/>
 			)}
-		>
-			<FilterSelect<ShareSearchType>
-				name="searchType"
-				items={SHARE_SEARCH_TYPE_ITEMS}
-				value={searchType}
-				ariaLabel="Search type"
-				placeholder="Query"
-				onValueChange={(value) => navigateWithSearch({ searchType: value })}
-			/>
-
-			<SearchInput
-				id={`${channel}-search-input`}
-				label={`Search ${getShareChannelHeading(channel)} releases`}
-				inputRef={inputRef}
-				placeholder={`Search ${getShareChannelTag(channel)}...`}
-				defaultValue={search}
-				// className="col-span-2 sm:col-span-4 lg:col-span-1"
-				className="order-998 col-span-3 sm:col-span-5 lg:order-[unset] lg:col-span-1"
-				onChange={(value) => queueSearchPreload.maybeExecute(value)}
-			/>
-
-			<FilterSelect<ShareFormatFilter>
-				name="format"
-				items={SHARE_FORMAT_ITEMS}
-				value={format}
-				ariaLabel="Audio format"
-				placeholder="Format"
-				onValueChange={(value) => navigateWithSearch({ format: value })}
-			/>
-
-			<FilterSelect<ShareLinkStatusFilter>
-				name="linkStatus"
-				items={SHARE_LINK_STATUS_ITEMS}
-				value={linkStatus}
-				ariaLabel="Link status"
-				placeholder="Links"
-				triggerClassName="col-span-2 sm:col-span-1"
-				onValueChange={(value) => navigateWithSearch({ linkStatus: value })}
-			/>
-
-			<SortSelect
-				value={effectiveSort}
-				showRelevance={hasSearch}
-				triggerClassName="col-span-2 sm:col-span-1"
-				onValueChange={(value) => navigateWithSearch({ sort: value })}
-			/>
-
-			<Toggle
-				variant="outline"
-				title="Show covers"
-				pressed={showCovers}
-				className="col-span-2 lg:col-span-1"
-				onPressedChange={onShowCoversChange}
-			>
-				<span className="iconify lucide--images" aria-hidden="true" />
-				Show covers
-			</Toggle>
-
-			<Button
-				type="button"
-				size="icon"
-				aria-label={
-					isAdmin
-						? `Add ${getShareChannelHeading(channel)} release`
-						: `Submit release to ${getShareChannelTag(channel)}`
-				}
-				title={isAdmin ? "Add release" : "Submit release for approval"}
-				className="order-last"
-				onClick={onOpenCreate}
-			>
-				<span className="iconify lucide--plus" aria-hidden="true" />
-			</Button>
-		</SearchBar>
+		</>
 	);
 }
 
@@ -350,6 +376,7 @@ function SharingResults({
 	searchType,
 	format,
 	linkStatus,
+	releaseId,
 	sort,
 	showCovers,
 	onEdit,
@@ -362,6 +389,7 @@ function SharingResults({
 	searchType: ShareSearchType;
 	format: ShareFormatFilter;
 	linkStatus: ShareLinkStatusFilter;
+	releaseId?: number;
 	sort?: SortOption;
 	showCovers: boolean;
 	onEdit: (item: FetchSharingShape["releases"][number]) => void;
@@ -369,7 +397,15 @@ function SharingResults({
 	onOpenLightbox: (images: string[], title: string) => void;
 }) {
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
-		sharingInfiniteQueryOptions({ channel, search, searchType, format, linkStatus, sort }),
+		sharingInfiniteQueryOptions({
+			channel,
+			search,
+			searchType,
+			format,
+			linkStatus,
+			releaseId,
+			sort,
+		}),
 	);
 
 	const releases = data.pages.flatMap((p) => p.releases);

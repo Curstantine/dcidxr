@@ -33,7 +33,7 @@ func isHelpToken(s string) bool {
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, `Usage:
   crawler [--dir <path>] [--force-full] [--skip-link-check] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] all
-  crawler [--dir <path>] [--entity <all|collections|missing|change-log|sharing|misc|ost|upload>] [--id <id>] [--force-full] [--skip-link-check] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] sync-pending
+  crawler [--dir <path>] [--entity <all|collections|missing|change-log|sharing|misc|ost|upload|requests>] [--id <id>] [--force-full] [--skip-link-check] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] sync-pending
   crawler [--dir <path>] [--force-full] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] check-links
   crawler [--dir <path>] [--force-full] collections all
   crawler [--dir <path>] collections fetch [outputPath] [channelId]
@@ -90,7 +90,7 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 	aliveTTLFlag := fs.Duration("alive-ttl", linkcheck.DefaultAliveTTL, "TTL before re-checking alive links")
 	unknownTTLFlag := fs.Duration("unknown-ttl", linkcheck.DefaultUnknownTTL, "TTL before re-checking unknown links")
 	limitFlag := fs.Int("limit", 0, "maximum number of unique URLs or pending rows to process per run (0 = unlimited)")
-	entityFlag := fs.String("entity", syncpending.EntityAll, "entity scope for 'sync-pending' (all, collections, missing, change-log, sharing, misc, ost, upload)")
+	entityFlag := fs.String("entity", syncpending.EntityAll, "entity scope for 'sync-pending' (all, collections, missing, change-log, sharing, misc, ost, upload, requests)")
 	idFlag := fs.Int("id", 0, "target a specific entity ID in 'sync-pending' (requires --entity != all)")
 
 	var positional []string

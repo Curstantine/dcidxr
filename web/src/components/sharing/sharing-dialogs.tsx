@@ -26,6 +26,7 @@ import {
 } from "@/components/sharing/sharing-form-sections";
 import { toast } from "@/components/toast";
 
+import type { UploadRequestItem } from "@/queries/requests";
 import {
 	cleanupSharingImages,
 	createSharedRelease,
@@ -39,7 +40,12 @@ import {
 
 import { FormAlert, useAppForm } from "@/integrations/form";
 import { toDateTimeLocalValue } from "@/utils/date";
-import { getShareChannelTag, SHARE_FORMAT_VALUE_ITEMS } from "@/utils/grammar";
+import {
+	getRequestFormatLabel,
+	getShareChannelTag,
+	SHARE_CHANNEL_VALUE_ITEMS,
+	SHARE_FORMAT_VALUE_ITEMS,
+} from "@/utils/grammar";
 
 import type { ShareChannel, ShareFormatKind } from "@/types/sharing";
 import type * as z from "zod/mini";
@@ -51,15 +57,20 @@ type SharingItem = FetchSharingShape["releases"][number];
 export function SharedReleaseFormDialog({
 	channel,
 	item,
+	allowChannelSelect = false,
+	fulfillingRequest = null,
 	open,
 	onClose,
 }: {
 	channel: ShareChannel;
 	item: SharingItem | null;
+	allowChannelSelect?: boolean;
+	fulfillingRequest?: UploadRequestItem | null;
 	open: boolean;
 	onClose: () => void;
 }) {
 	const isEdit = item !== null;
+	const isFulfilling = fulfillingRequest !== null;
 	const titleId = useId();
 	const channelTag = getShareChannelTag(channel);
 
@@ -73,20 +84,34 @@ export function SharedReleaseFormDialog({
 			<DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-2xl">
 				<DialogHeader>
 					<DialogTitle id={titleId}>
-						{isEdit ? `Edit ${channelTag} release` : `Add ${channelTag} release`}
+						{isFulfilling
+							? "Fulfill upload request"
+							: isEdit
+								? `Edit ${channelTag} release`
+								: `Add ${channelTag} release`}
 					</DialogTitle>
 					<DialogDescription>
-						{isEdit
-							? "Update release metadata, links, and cover images."
-							: `Create a new release entry in ${channelTag}.`}
+						{isFulfilling
+							? "Publish a release to any sharing channel and mark the linked request fulfilled."
+							: isEdit
+								? "Update release metadata, links, and cover images."
+								: `Create a new release entry in ${channelTag}.`}
 					</DialogDescription>
 				</DialogHeader>
 
 				{open && (
 					<SharedReleaseFormInner
-						key={item ? `edit-${item.id}` : "create"}
+						key={
+							item
+								? `edit-${item.id}`
+								: fulfillingRequest
+									? `fulfill-${fulfillingRequest.id}`
+									: "create"
+						}
 						titleId={titleId}
 						channel={channel}
+						allowChannelSelect={allowChannelSelect || isFulfilling}
+						fulfillingRequest={fulfillingRequest}
 						item={item}
 						onClose={onClose}
 					/>
@@ -99,11 +124,15 @@ export function SharedReleaseFormDialog({
 function SharedReleaseFormInner({
 	titleId,
 	channel,
+	allowChannelSelect,
+	fulfillingRequest,
 	item,
 	onClose,
 }: {
 	titleId: string;
 	channel: ShareChannel;
+	allowChannelSelect: boolean;
+	fulfillingRequest: UploadRequestItem | null;
 	item: SharingItem | null;
 	onClose: () => void;
 }) {
@@ -120,7 +149,7 @@ function SharedReleaseFormInner({
 		moveImage,
 		removeImage,
 		uploadPendingAndMerge,
-	} = useSharingImageDrafts(() => toExistingImageDrafts(item));
+	} = useSharingImageDrafts(() => toExistingImageDrafts(item ?? fulfillingRequest));
 
 	const createMutation = useMutation({
 		mutationFn: async (input: z.infer<typeof createSharedReleaseInput>) =>
@@ -132,24 +161,32 @@ function SharedReleaseFormInner({
 			updateSharedRelease({ data: input }),
 	});
 
+	const initialFormatKind =
+		item?.formatKind ??
+		(fulfillingRequest && fulfillingRequest.formatKind !== "any"
+			? fulfillingRequest.formatKind
+			: "lossless");
+
 	const form = useAppForm({
 		defaultValues: {
-			title: item?.title ?? "",
-			artist: item?.artist ?? "",
-			event: item?.event ?? "",
-			catalog: item?.catalog ?? "",
-			genre: item?.genre ?? "",
-			formatKind: (item?.formatKind ?? "lossless") as string,
-			format: item?.format ?? "",
+			channel: channel as string,
+			title: item?.title ?? fulfillingRequest?.title ?? "",
+			artist: item?.artist ?? fulfillingRequest?.artist ?? "",
+			event: item?.event ?? fulfillingRequest?.event ?? "",
+			catalog: item?.catalog ?? fulfillingRequest?.catalog ?? "",
+			genre: item?.genre ?? fulfillingRequest?.genre ?? "",
+			formatKind: initialFormatKind as string,
+			format: item?.format ?? fulfillingRequest?.format ?? "",
 			authorName: item?.authorName ?? "",
 			createdAt: item ? toDateTimeLocalValue(item.createdAt) : toDateTimeLocalValue(),
 			messageId: item?.messageId ?? "",
 			downloadLinks: toDownloadLinkDrafts(item?.downloadLinks),
-			infoLinks: toInfoLinkDrafts(item?.infoLinks),
+			infoLinks: toInfoLinkDrafts(item?.infoLinks ?? fulfillingRequest?.infoLinks),
 			notes: item?.notes ?? "",
 		},
 		onSubmit: async ({ value }) => {
 			setServerError(null);
+			const targetChannel = (allowChannelSelect ? value.channel : channel) as ShareChannel;
 
 			const normalizedDownloads = normalizeDownloadLinkDrafts(value.downloadLinks);
 			const normalizedInfos = normalizeInfoLinkDrafts(value.infoLinks);
@@ -160,7 +197,7 @@ function SharedReleaseFormInner({
 			try {
 				const uploaded = await uploadPendingAndMerge(async (files) => {
 					const formData = new FormData();
-					formData.set("channel", channel);
+					formData.set("channel", targetChannel);
 					for (const file of files) {
 						formData.append("files", file);
 					}
@@ -176,7 +213,7 @@ function SharedReleaseFormInner({
 			}
 
 			const payload = {
-				channel,
+				channel: targetChannel,
 				title: value.title,
 				artist: value.artist || null,
 				event: value.event || null,
@@ -196,7 +233,9 @@ function SharedReleaseFormInner({
 				if (isEdit && item) {
 					const parsed = updateSharedReleaseInput.parse({ id: item.id, ...payload });
 					const saved = await updateMutation.mutateAsync(parsed);
-					await queryClient.invalidateQueries({ queryKey: ["sharedReleases", channel] });
+					await queryClient.invalidateQueries({
+						queryKey: ["sharedReleases", targetChannel],
+					});
 					toast.add({
 						type: "success",
 						title: `Updated ${saved.title}`,
@@ -205,12 +244,24 @@ function SharedReleaseFormInner({
 							: "Queued search indexing.",
 					});
 				} else {
-					const parsed = createSharedReleaseInput.parse(payload);
+					const parsed = createSharedReleaseInput.parse({
+						...payload,
+						...(fulfillingRequest ? { fulfillRequestId: fulfillingRequest.id } : {}),
+					});
 					const saved = await createMutation.mutateAsync(parsed);
-					await queryClient.invalidateQueries({ queryKey: ["sharedReleases", channel] });
+					await Promise.all([
+						queryClient.invalidateQueries({
+							queryKey: ["sharedReleases", targetChannel],
+						}),
+						...(fulfillingRequest
+							? [queryClient.invalidateQueries({ queryKey: ["uploadRequests"] })]
+							: []),
+					]);
 					toast.add({
 						type: "success",
-						title: `Created ${saved.title}`,
+						title: fulfillingRequest
+							? `Published ${saved.title} & fulfilled request`
+							: `Created ${saved.title}`,
 						description: saved.hasPendingLinks
 							? "Queued link check and indexing."
 							: "Queued search indexing.",
@@ -220,7 +271,7 @@ function SharedReleaseFormInner({
 			} catch (err) {
 				if (newlyUploadedKeys.length > 0) {
 					void cleanupSharingImages({
-						data: { channel, keys: newlyUploadedKeys },
+						data: { channel: targetChannel, keys: newlyUploadedKeys },
 					}).catch(() => {});
 				}
 				setServerError(err instanceof Error ? err.message : "Failed to save release.");
@@ -240,25 +291,79 @@ function SharedReleaseFormInner({
 			className="flex min-h-0 flex-1 flex-col gap-3"
 		>
 			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+				{fulfillingRequest && (
+					<div className="flex flex-col gap-1 rounded-md border border-border bg-muted/40 px-2.5 py-2 text-xs">
+						<div className="flex flex-wrap items-center gap-1.5">
+							<span className="text-muted-foreground">Fulfilling request:</span>
+							<span className="font-medium text-foreground">
+								{fulfillingRequest.title}
+							</span>
+							<span className="text-muted-foreground">
+								(
+								{fulfillingRequest.format ??
+									getRequestFormatLabel(fulfillingRequest.formatKind)}
+								)
+							</span>
+						</div>
+						{fulfillingRequest.notes && (
+							<p className="whitespace-pre-line text-muted-foreground">
+								{fulfillingRequest.notes}
+							</p>
+						)}
+					</div>
+				)}
+
 				<FormAlert error={serverError} />
 
-				<form.AppField
-					name="title"
-					validators={{
-						onChange: ({ value }) =>
-							value.trim().length === 0 ? "Title is required" : undefined,
-					}}
-				>
-					{(field) => (
-						<field.TextField
-							label="Title"
-							tooltip={SHARE_TITLE_TOOLTIP}
-							placeholder="Release title"
-							autoFocus
-							required
-						/>
-					)}
-				</form.AppField>
+				{allowChannelSelect ? (
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-[12rem_1fr]">
+						<form.AppField name="channel">
+							{(field) => (
+								<field.SelectField
+									label="Channel"
+									items={SHARE_CHANNEL_VALUE_ITEMS}
+									placeholder="Select channel"
+								/>
+							)}
+						</form.AppField>
+
+						<form.AppField
+							name="title"
+							validators={{
+								onChange: ({ value }) =>
+									value.trim().length === 0 ? "Title is required" : undefined,
+							}}
+						>
+							{(field) => (
+								<field.TextField
+									label="Title"
+									tooltip={SHARE_TITLE_TOOLTIP}
+									placeholder="Release title"
+									autoFocus
+									required
+								/>
+							)}
+						</form.AppField>
+					</div>
+				) : (
+					<form.AppField
+						name="title"
+						validators={{
+							onChange: ({ value }) =>
+								value.trim().length === 0 ? "Title is required" : undefined,
+						}}
+					>
+						{(field) => (
+							<field.TextField
+								label="Title"
+								tooltip={SHARE_TITLE_TOOLTIP}
+								placeholder="Release title"
+								autoFocus
+								required
+							/>
+						)}
+					</form.AppField>
+				)}
 
 				<form.AppField name="artist">
 					{(field) => <field.TextField label="Artist / Circle" placeholder="Optional" />}

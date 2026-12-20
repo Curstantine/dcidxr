@@ -3,7 +3,7 @@ import { setResponseStatus } from "@tanstack/react-start/server";
 import { env as cfEnv } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
 
-import { sharedRelease, sharedReleaseSubmission } from "db/schema";
+import { sharedRelease, sharedReleaseSubmission, uploadRequest } from "db/schema";
 
 import { extractUrlHost } from "@/utils/links";
 
@@ -21,7 +21,9 @@ const MAX_ANIMATED_IMAGE_BYTES = 2 * 1024 * 1024;
 
 function isValidChannelImageKey(channel: string, key: string): boolean {
 	return (
-		(key.startsWith(`${channel}/`) || key.startsWith("submissions/")) &&
+		(key.startsWith(`${channel}/`) ||
+			key.startsWith("submissions/") ||
+			key.startsWith("requests/")) &&
 		!key.includes("..") &&
 		!key.startsWith("/")
 	);
@@ -29,6 +31,10 @@ function isValidChannelImageKey(channel: string, key: string): boolean {
 
 export function isOwnedSubmissionImageKey(userId: string, key: string): boolean {
 	return key.startsWith(`submissions/${userId}/`) && !key.includes("..") && !key.startsWith("/");
+}
+
+export function isOwnedRequestImageKey(userId: string, key: string): boolean {
+	return key.startsWith(`requests/${userId}/`) && !key.includes("..") && !key.startsWith("/");
 }
 
 export function resolveR2ImageUrls(keys: string[]): string[] {
@@ -171,6 +177,10 @@ export const deleteUnreferencedR2Keys = createServerOnlyFn(async (keys: string[]
 				FROM ${sharedReleaseSubmission}
 				WHERE ${sharedReleaseSubmission.status} = 'pending'
 				  AND ${sharedReleaseSubmission.images} && ${keysArray}
+				UNION ALL
+				SELECT unnest(${uploadRequest.images}) AS key
+				FROM ${uploadRequest}
+				WHERE ${uploadRequest.images} && ${keysArray}
 			) AS refs
 			WHERE key = ANY(${keysArray})
 		`);

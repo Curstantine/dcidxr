@@ -13,6 +13,7 @@ import (
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/changelog"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/collections"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/missing"
+	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/requests"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/sharing"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -26,6 +27,7 @@ const (
 	EntityMisc        = "misc"
 	EntityOST         = "ost"
 	EntityUpload      = "upload"
+	EntityRequests    = "requests"
 )
 
 // Options configures a unified sync-pending run.
@@ -45,9 +47,9 @@ func ValidateScope(entity string, id int32) (string, error) {
 		norm = EntityAll
 	}
 	switch norm {
-	case EntityAll, EntityCollections, EntityMissing, EntityChangeLog, EntitySharing, EntityMisc, EntityOST, EntityUpload:
+	case EntityAll, EntityCollections, EntityMissing, EntityChangeLog, EntitySharing, EntityMisc, EntityOST, EntityUpload, EntityRequests:
 	default:
-		return "", fmt.Errorf("unknown --entity %q: expected one of all, collections, missing, change-log, sharing, misc, ost, upload", entity)
+		return "", fmt.Errorf("unknown --entity %q: expected one of all, collections, missing, change-log, sharing, misc, ost, upload, requests", entity)
 	}
 	if id > 0 && norm == EntityAll {
 		return "", errors.New("--id requires a specific --entity (cannot be used with --entity all)")
@@ -141,6 +143,19 @@ func Run(ctx context.Context, cfg config.Config, opts Options, existingPool *pgx
 					Limit:     opts.Limit,
 				}, pool, linkOpts); err != nil {
 					addErr("sharing", err)
+				}
+			}()
+		}
+
+		if scope == EntityAll || scope == EntityRequests {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := requests.SyncPending(ctx, cfg, requests.SyncPendingOptions{
+					ID:    opts.ID,
+					Limit: opts.Limit,
+				}, pool); err != nil {
+					addErr("requests", err)
 				}
 			}()
 		}

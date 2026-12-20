@@ -1,3 +1,5 @@
+import { Link } from "@tanstack/react-router";
+
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { ResultListItem } from "@/components/results-list";
@@ -188,6 +190,27 @@ export function SubmissionCard({
 			</div>
 
 			<ReleaseDownloadLinks links={item.downloadLinks} />
+
+			{item.uploadRequest && (
+				<div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-md border border-border/60 bg-muted/40 px-2 py-1 text-xs text-muted-foreground">
+					<span className="iconify size-3 lucide--git-pull-request" aria-hidden="true" />
+					<span>Fulfilling request:</span>
+					<Link
+						to="/requests"
+						search={{
+							searchType: "all",
+							status: "all",
+							format: "all",
+							requestId: item.uploadRequest.id,
+						}}
+						className="font-medium text-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:text-primary"
+					>
+						{item.uploadRequest.artist
+							? `${item.uploadRequest.artist} - ${item.uploadRequest.title}`
+							: item.uploadRequest.title}
+					</Link>
+				</div>
+			)}
 
 			{item.notes && (
 				<p className="border-t border-border/60 py-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">

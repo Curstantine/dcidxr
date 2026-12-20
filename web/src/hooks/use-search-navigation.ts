@@ -2,7 +2,15 @@ import { useAsyncDebouncer } from "@tanstack/react-pacer";
 import { useRouter } from "@tanstack/react-router";
 import { type SubmitEvent, useRef } from "react";
 
-type SearchRoutePath = "/" | "/missing" | "/changelog" | "/misc" | "/ost" | "/upload" | "/users";
+type SearchRoutePath =
+	| "/"
+	| "/missing"
+	| "/changelog"
+	| "/misc"
+	| "/ost"
+	| "/upload"
+	| "/requests"
+	| "/users";
 
 export function useSearchNavigation<TSearch extends { search?: string }>({
 	to,

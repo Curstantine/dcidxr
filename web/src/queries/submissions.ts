@@ -11,6 +11,7 @@ import {
 	sharedRelease,
 	sharedReleaseSubmission,
 	submissionStatusEnum,
+	uploadRequest,
 	user,
 } from "db/schema";
 
@@ -130,6 +131,7 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 					reviewedAt: true,
 					reviewNote: true,
 					approvedReleaseId: true,
+					requestId: true,
 					createdAt: true,
 					updatedAt: true,
 				},
@@ -145,6 +147,14 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 						columns: {
 							id: true,
 							name: true,
+						},
+					},
+					uploadRequest: {
+						columns: {
+							id: true,
+							title: true,
+							artist: true,
+							status: true,
 						},
 					},
 				},
@@ -202,6 +212,15 @@ export const fetchSubmissions = createServerFn({ method: "GET" })
 				reviewedAt: row.reviewedAt,
 				reviewNote: row.reviewNote,
 				approvedReleaseId: row.approvedReleaseId,
+				requestId: row.requestId,
+				uploadRequest: row.uploadRequest
+					? {
+							id: row.uploadRequest.id,
+							title: row.uploadRequest.title,
+							artist: row.uploadRequest.artist,
+							status: row.uploadRequest.status,
+						}
+					: null,
 				createdAt: row.createdAt,
 				updatedAt: row.updatedAt,
 				sortCursor: (row as typeof row & { sortCursor?: string }).sortCursor,
@@ -371,7 +390,10 @@ const submissionMutationFields = {
 	isAnonymous: z._default(z.optional(z.boolean()), false),
 };
 
-export const createSharedReleaseSubmissionInput = z.object(submissionMutationFields);
+export const createSharedReleaseSubmissionInput = z.object({
+	...submissionMutationFields,
+	requestId: z.optional(z.nullable(positiveIdSchema)),
+});
 
 export const updateSharedReleaseSubmissionInput = z.object({
 	id: positiveIdSchema,
@@ -411,7 +433,34 @@ export const createSharedReleaseSubmission = createServerFn({ method: "POST" })
 			);
 		}
 
-		const images = validateUserSubmissionImageKeys(userId, data.imageKeys);
+		let allowedRequestImages: string[] = [];
+		if (data.requestId) {
+			const [linkedRequest] = await db
+				.select({
+					id: uploadRequest.id,
+					status: uploadRequest.status,
+					images: uploadRequest.images,
+				})
+				.from(uploadRequest)
+				.where(eq(uploadRequest.id, data.requestId))
+				.limit(1);
+
+			if (!linkedRequest) {
+				setResponseStatus(404);
+				throw new Error("Linked upload request not found.");
+			}
+			if (linkedRequest.status !== "open") {
+				setResponseStatus(409);
+				throw new Error("This upload request has already been fulfilled.");
+			}
+			allowedRequestImages = linkedRequest.images;
+		}
+
+		const images = validateUserSubmissionImageKeys(
+			userId,
+			data.imageKeys,
+			allowedRequestImages,
+		);
 		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
 		const meta = normalizeSharedReleaseMetadata(data);
 
@@ -422,6 +471,7 @@ export const createSharedReleaseSubmission = createServerFn({ method: "POST" })
 				status: "pending",
 				submittedByUserId: userId,
 				isAnonymous: data.isAnonymous,
+				requestId: data.requestId ?? null,
 				title: data.title,
 				event: meta.event,
 				artist: meta.artist,
@@ -607,6 +657,7 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 						submittedByUserId: sharedReleaseSubmission.submittedByUserId,
 						isAnonymous: sharedReleaseSubmission.isAnonymous,
 						images: sharedReleaseSubmission.images,
+						requestId: sharedReleaseSubmission.requestId,
 					})
 					.from(sharedReleaseSubmission)
 					.where(eq(sharedReleaseSubmission.id, data.id))
@@ -698,7 +749,28 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 					})
 					.where(eq(sharedReleaseSubmission.id, data.id));
 
-				return inserted;
+				let fulfilledRequestId: number | null = null;
+				if (existing.requestId !== null) {
+					const [fulfilled] = await tx
+						.update(uploadRequest)
+						.set({
+							status: "fulfilled",
+							fulfilledReleaseId: inserted.id,
+							fulfilledAt: now,
+							updatedAt: now,
+						})
+						.where(
+							and(
+								eq(uploadRequest.id, existing.requestId),
+								eq(uploadRequest.status, "open"),
+								sql`${uploadRequest.fulfilledReleaseId} IS NULL`,
+							),
+						)
+						.returning({ id: uploadRequest.id });
+					fulfilledRequestId = fulfilled?.id ?? null;
+				}
+
+				return { ...inserted, fulfilledRequestId };
 			});
 
 			const removedKeys = previousImages.filter((k) => !images.includes(k));

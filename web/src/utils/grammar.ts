@@ -3,6 +3,12 @@ import type { CircleStatus, SearchType } from "@/types/circle";
 import type { ServerMetaKey, StatusAnnouncementSeverity } from "@/types/meta";
 import type { MissingFormat, MissingFormatFilter } from "@/types/missing";
 import type {
+	RequestFormatFilter,
+	RequestFormatKind,
+	UploadRequestStatus,
+	UploadRequestStatusFilter,
+} from "@/types/requests";
+import type {
 	ShareChannel,
 	ShareFormatFilter,
 	ShareFormatKind,
@@ -95,6 +101,37 @@ export const SHARE_FORMAT_ITEMS: readonly SelectOption<ShareFormatFilter>[] = bu
 
 export function getShareFormatLabel(format: ShareFormatKind): string {
 	return SHARE_FORMAT_LABELS[format] ?? "";
+}
+
+const REQUEST_FORMAT_LABELS: Record<RequestFormatKind, string> = {
+	any: "Any Format",
+	lossless: "Lossless",
+	lossy: "Lossy",
+	other: "Other",
+};
+
+export const REQUEST_FORMAT_VALUE_ITEMS: readonly SelectOption<RequestFormatKind>[] =
+	buildSelectItems(REQUEST_FORMAT_LABELS);
+
+export const REQUEST_FORMAT_ITEMS: readonly SelectOption<RequestFormatFilter>[] = buildFilterItems(
+	"All formats",
+	REQUEST_FORMAT_LABELS,
+);
+
+export function getRequestFormatLabel(format: RequestFormatKind): string {
+	return REQUEST_FORMAT_LABELS[format] ?? "";
+}
+
+const REQUEST_STATUS_LABELS: Record<UploadRequestStatus, string> = {
+	open: "Open",
+	fulfilled: "Fulfilled",
+};
+
+export const REQUEST_STATUS_ITEMS: readonly SelectOption<UploadRequestStatusFilter>[] =
+	buildFilterItems("All statuses", REQUEST_STATUS_LABELS);
+
+export function getRequestStatusLabel(status: UploadRequestStatus): string {
+	return REQUEST_STATUS_LABELS[status] ?? "";
 }
 
 export const SHARE_LINK_STATUS_ITEMS: readonly SelectOption<ShareLinkStatusFilter>[] = [

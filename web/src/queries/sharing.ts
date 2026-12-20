@@ -1,16 +1,16 @@
-import { infiniteQueryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
-import { shareChannelEnum, sharedRelease, shareFormatKindEnum } from "db/schema";
+import { shareChannelEnum, sharedRelease, shareFormatKindEnum, uploadRequest } from "db/schema";
 
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 import { deriveReleaseLinkStatus } from "@/utils/links";
 
-import type { ShareLinkStatus } from "@/types/sharing";
+import type { ShareChannel, ShareFormatKind, ShareLinkStatus } from "@/types/sharing";
 
 import {
 	normalizeNullableText,
@@ -19,7 +19,9 @@ import {
 } from "./mutation-helpers";
 import {
 	applySearchAndSort,
+	buildPrefixTsQuerySql,
 	cursorInputFields,
+	escapeLikePattern,
 	getSortNextPageParam,
 	normalizeSearch,
 	type QueryTable,
@@ -48,6 +50,7 @@ import {
 	httpUrlSchema,
 	infoLinkMutationInput,
 	nullableTrimmedStringSchema,
+	positiveCoercedIdSchema,
 	positiveIdSchema,
 } from "./validation-helpers";
 
@@ -60,6 +63,7 @@ const sharingRouteSearchFields = {
 	searchType: z._default(z.optional(z.enum(["all", "artist", "title", "event"])), "all"),
 	format: z._default(z.optional(z.enum(["all", ...shareFormatKindEnum.enumValues])), "all"),
 	linkStatus: z._default(z.optional(z.enum(["all", "available", "alive", "dead"])), "all"),
+	releaseId: positiveCoercedIdSchema,
 	sort: sortOptionSchema,
 };
 
@@ -85,6 +89,7 @@ export const fetchSharing = createServerFn({ method: "GET" })
 				searchType,
 				format,
 				linkStatus,
+				releaseId,
 				sort,
 			},
 		}) => {
@@ -120,14 +125,17 @@ export const fetchSharing = createServerFn({ method: "GET" })
 
 			const where = {
 				channel,
-				...(format !== "all" ? { formatKind: format } : {}),
-				...(linkStatus === "available"
+				...(releaseId !== undefined ? { id: releaseId } : {}),
+				...(releaseId === undefined && format !== "all" ? { formatKind: format } : {}),
+				...(releaseId === undefined && linkStatus === "available"
 					? { linkStatus: { ne: "dead" as ShareLinkStatus } }
 					: {}),
-				...(linkStatus === "alive"
+				...(releaseId === undefined && linkStatus === "alive"
 					? { linkStatus: { in: ["alive", "partial"] as ShareLinkStatus[] } }
 					: {}),
-				...(linkStatus === "dead" ? { linkStatus: "dead" as ShareLinkStatus } : {}),
+				...(releaseId === undefined && linkStatus === "dead"
+					? { linkStatus: "dead" as ShareLinkStatus }
+					: {}),
 				...(sortResult.rawWhere ? { RAW: sortResult.rawWhere } : {}),
 			};
 
@@ -175,6 +183,7 @@ export const sharingInfiniteQueryOptions = ({
 	searchType,
 	format,
 	linkStatus,
+	releaseId,
 	sort,
 }: {
 	channel: z.input<typeof fetchSharingInput>["channel"];
@@ -183,7 +192,16 @@ export const sharingInfiniteQueryOptions = ({
 	const effectiveSort = resolveEffectiveSort(sort, hasSearch);
 
 	return infiniteQueryOptions({
-		queryKey: ["sharedReleases", channel, search, searchType, format, linkStatus, sort],
+		queryKey: [
+			"sharedReleases",
+			channel,
+			search,
+			searchType,
+			format,
+			linkStatus,
+			releaseId,
+			sort,
+		],
 		initialPageParam: undefined as SortPageParam,
 		queryFn: ({ pageParam }) =>
 			fetchSharing({
@@ -193,6 +211,7 @@ export const sharingInfiniteQueryOptions = ({
 					searchType,
 					format,
 					linkStatus,
+					releaseId,
 					sort,
 					...pageParam,
 				},
@@ -206,6 +225,90 @@ export const sharingInfiniteQueryOptions = ({
 			),
 	});
 };
+
+export type SharedReleaseOption = {
+	id: number;
+	channel: ShareChannel;
+	title: string;
+	artist: string | null;
+	event: string | null;
+	catalog: string | null;
+	format: string | null;
+	formatKind: ShareFormatKind;
+};
+
+const searchSharedReleaseOptionsInput = z.object({
+	search: z.optional(z.string().check(z.trim())),
+	channel: z._default(z.optional(z.enum(["all", ...shareChannelEnum.enumValues])), "all"),
+});
+
+export const searchSharedReleaseOptions = createServerFn({ method: "GET" })
+	.validator(searchSharedReleaseOptionsInput)
+	.middleware([authMiddleware, loggingMiddleware])
+	.handler(async ({ data: { search, channel } }) => {
+		const sv = search?.trim() ?? "";
+		const channelCond = channel !== "all" ? eq(sharedRelease.channel, channel) : undefined;
+
+		const columns = {
+			id: sharedRelease.id,
+			channel: sharedRelease.channel,
+			title: sharedRelease.title,
+			artist: sharedRelease.artist,
+			event: sharedRelease.event,
+			catalog: sharedRelease.catalog,
+			format: sharedRelease.format,
+			formatKind: sharedRelease.formatKind,
+		};
+
+		if (!sv) {
+			const releases = await db
+				.select(columns)
+				.from(sharedRelease)
+				.where(channelCond)
+				.orderBy(desc(sharedRelease.createdAt), desc(sharedRelease.id))
+				.limit(25);
+			return { releases };
+		}
+
+		const lowerSv = sv.toLowerCase();
+		const pattern = `%${escapeLikePattern(sv)}%`;
+		const tsQuery = buildPrefixTsQuerySql(sv);
+		const searchCond = or(
+			sql`${sharedRelease.searchVector} @@ ${tsQuery}`,
+			ilike(sharedRelease.title, pattern),
+			ilike(sharedRelease.artist, pattern),
+			ilike(sharedRelease.catalog, pattern),
+		);
+
+		const releases = await db
+			.select(columns)
+			.from(sharedRelease)
+			.where(channelCond ? and(channelCond, searchCond) : searchCond)
+			.orderBy(
+				sql`CASE
+					WHEN lower(${sharedRelease.title}) = ${lowerSv} THEN 0
+					WHEN starts_with(lower(${sharedRelease.title}), ${lowerSv}) THEN 1
+					WHEN lower(COALESCE(${sharedRelease.catalog}, '')) = ${lowerSv} THEN 1
+					ELSE 2
+				END asc`,
+				desc(sharedRelease.createdAt),
+				desc(sharedRelease.id),
+			)
+			.limit(25);
+
+		return { releases };
+	});
+
+export const sharedReleaseOptionsQueryOptions = (
+	search: string,
+	channel: "all" | z.infer<typeof fetchSharingInput>["channel"] = "all",
+) =>
+	queryOptions({
+		queryKey: ["sharedReleaseOptions", channel, search],
+		queryFn: () => searchSharedReleaseOptions({ data: { search, channel } }),
+		staleTime: 30_000,
+		placeholderData: keepPreviousData,
+	});
 
 export const uploadSharingImages = createServerFn({ method: "POST" })
 	.validator(assertFormData)
@@ -270,7 +373,10 @@ const sharingMutationFields = {
 	messageId: nullableTrimmedStringSchema,
 };
 
-export const createSharedReleaseInput = z.object(sharingMutationFields);
+export const createSharedReleaseInput = z.object({
+	...sharingMutationFields,
+	fulfillRequestId: z.optional(z.nullable(positiveIdSchema)),
+});
 
 export const updateSharedReleaseInput = z.object({
 	id: positiveIdSchema,
@@ -309,6 +415,23 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 
 		try {
 			const inserted = await db.transaction(async (tx) => {
+				if (data.fulfillRequestId) {
+					const [req] = await tx
+						.select({ id: uploadRequest.id, status: uploadRequest.status })
+						.from(uploadRequest)
+						.where(eq(uploadRequest.id, data.fulfillRequestId))
+						.for("update");
+
+					if (!req) {
+						setResponseStatus(404);
+						throw new Error("Upload request not found.");
+					}
+					if (req.status !== "open") {
+						setResponseStatus(409);
+						throw new Error("Upload request has already been fulfilled.");
+					}
+				}
+
 				const [row] = await tx
 					.insert(sharedRelease)
 					.values({
@@ -332,13 +455,25 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 					})
 					.returning({ id: sharedRelease.id, title: sharedRelease.title });
 
+				if (data.fulfillRequestId) {
+					await tx
+						.update(uploadRequest)
+						.set({
+							status: "fulfilled",
+							fulfilledReleaseId: row.id,
+							fulfilledAt: now,
+							updatedAt: now,
+						})
+						.where(eq(uploadRequest.id, data.fulfillRequestId));
+				}
+
 				await enqueuePendingSync(
 					tx,
 					[{ entityType: "shared_release", entityId: row.id }],
 					now,
 				);
 
-				return row;
+				return { ...row, fulfilledRequestId: data.fulfillRequestId ?? null };
 			});
 
 			dispatchPendingSyncWorkflow({
@@ -488,6 +623,16 @@ export const deleteSharedRelease = createServerFn({ method: "POST" })
 				.returning({ id: sharedRelease.id, images: sharedRelease.images });
 
 			if (row) {
+				await tx
+					.update(uploadRequest)
+					.set({
+						status: "open",
+						fulfilledReleaseId: null,
+						fulfilledAt: null,
+						updatedAt: new Date(),
+					})
+					.where(eq(uploadRequest.fulfilledReleaseId, id));
+
 				await deletePendingSync(tx, { entityType: "shared_release", entityId: id });
 			}
 			return row;

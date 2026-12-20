@@ -18,6 +18,7 @@ func TestValidateScope(t *testing.T) {
 		{entity: "misc", id: 1, want: "misc"},
 		{entity: "ost", id: 2, want: "ost"},
 		{entity: "upload", id: 3, want: "upload"},
+		{entity: "requests", id: 4, want: "requests"},
 		{entity: "all", id: 5, wantErr: true},
 		{entity: "", id: 5, wantErr: true},
 		{entity: "collections", id: -1, wantErr: true},

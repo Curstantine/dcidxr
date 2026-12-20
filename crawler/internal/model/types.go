@@ -120,6 +120,7 @@ const (
 	SyncEntityMissingDiscography SyncEntityType = "missing_discography"
 	SyncEntityChangeLog          SyncEntityType = "change_log"
 	SyncEntitySharedRelease      SyncEntityType = "shared_release"
+	SyncEntityUploadRequest      SyncEntityType = "upload_request"
 )
 
 // Discord export types

@@ -43,6 +43,7 @@ export type SiteNavCurrent =
 	| "upload"
 	| "ost"
 	| "misc"
+	| "requests"
 	| "changelog"
 	| "submissions"
 	| "users";
@@ -55,7 +56,16 @@ type SiteNavProps = {
 
 type NavItem = {
 	key: SiteNavCurrent;
-	to: "/" | "/missing" | "/upload" | "/ost" | "/misc" | "/changelog" | "/submissions" | "/users";
+	to:
+		| "/"
+		| "/missing"
+		| "/upload"
+		| "/ost"
+		| "/misc"
+		| "/requests"
+		| "/changelog"
+		| "/submissions"
+		| "/users";
 	label: string;
 };
 
@@ -66,6 +76,7 @@ const BASE_NAV_ITEMS: readonly NavItem[] = [
 	{ key: "upload", to: "/upload", label: "Upload" },
 	{ key: "ost", to: "/ost", label: "OST" },
 	{ key: "misc", to: "/misc", label: "Misc" },
+	{ key: "requests", to: "/requests", label: "Requests" },
 	{ key: "submissions", to: "/submissions", label: "Submissions" },
 ];
 

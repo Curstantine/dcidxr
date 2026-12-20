@@ -14,9 +14,11 @@ export const relations = defineRelations(schema, (r) => ({
 		sessions: r.many.session(),
 		submissions: r.many.sharedReleaseSubmission({ alias: "submitted_by" }),
 		reviewedSubmissions: r.many.sharedReleaseSubmission({ alias: "reviewed_by" }),
+		uploadRequests: r.many.uploadRequest(),
 	},
 	sharedRelease: {
 		submissions: r.many.sharedReleaseSubmission(),
+		fulfilledRequests: r.many.uploadRequest(),
 	},
 	sharedReleaseSubmission: {
 		submittedBy: r.one.user({
@@ -33,6 +35,21 @@ export const relations = defineRelations(schema, (r) => ({
 			from: r.sharedReleaseSubmission.approvedReleaseId,
 			to: r.sharedRelease.id,
 		}),
+		uploadRequest: r.one.uploadRequest({
+			from: r.sharedReleaseSubmission.requestId,
+			to: r.uploadRequest.id,
+		}),
+	},
+	uploadRequest: {
+		requestedBy: r.one.user({
+			from: r.uploadRequest.requestedByUserId,
+			to: r.user.id,
+		}),
+		fulfilledRelease: r.one.sharedRelease({
+			from: r.uploadRequest.fulfilledReleaseId,
+			to: r.sharedRelease.id,
+		}),
+		submissions: r.many.sharedReleaseSubmission(),
 	},
 	collectionRelease: {
 		circle: r.one.collectionCircle({

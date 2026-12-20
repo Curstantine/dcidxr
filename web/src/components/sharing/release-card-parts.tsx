@@ -9,8 +9,9 @@ import type { InfoLink, SharedDownloadLink } from "db/schema";
 
 import { copyToClipboard } from "@/utils/clipboard";
 import { formatDateDisplay } from "@/utils/date";
-import { getShareFormatLabel } from "@/utils/grammar";
+import { getRequestFormatLabel, getShareFormatLabel } from "@/utils/grammar";
 
+import type { RequestFormatKind } from "@/types/requests";
 import type { ShareFormatKind } from "@/types/sharing";
 
 import { useCachedImageLoad } from "@/hooks/use-cached-image";
@@ -21,7 +22,7 @@ export type ReleaseTitleFields = {
 	event: string | null;
 	catalog: string | null;
 	format: string | null;
-	formatKind: ShareFormatKind;
+	formatKind: ShareFormatKind | RequestFormatKind;
 };
 
 function stripBracketedToken(text: string, token: string): string {
@@ -95,7 +96,7 @@ export function formatReleaseDisplayTitle(item: ReleaseTitleFields): string {
 	if (item.format) {
 		result = stripBracketedToken(result, item.format);
 	}
-	if (item.formatKind !== "other") {
+	if (item.formatKind !== "other" && item.formatKind !== "any") {
 		const kindLabel = getShareFormatLabel(item.formatKind);
 		if (kindLabel) {
 			result = stripBracketedToken(result, kindLabel);
@@ -122,9 +123,10 @@ export function ReleaseFormatBadge({
 	formatKind,
 }: {
 	format: string | null;
-	formatKind: ShareFormatKind;
+	formatKind: ShareFormatKind | RequestFormatKind;
 }) {
-	const label = format ?? (formatKind !== "other" ? getShareFormatLabel(formatKind) : null);
+	const label =
+		format ?? (formatKind !== "other" ? getRequestFormatLabel(formatKind) || null : null);
 	if (!label) return null;
 
 	return (

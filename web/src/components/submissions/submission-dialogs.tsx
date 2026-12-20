@@ -32,6 +32,7 @@ import {
 import { Textarea } from "@/components/textarea";
 import { toast } from "@/components/toast";
 
+import type { UploadRequestItem } from "@/queries/requests";
 import {
 	approveSharedReleaseSubmission,
 	cleanupSubmissionImages,
@@ -48,6 +49,7 @@ import {
 
 import { FormAlert, useAppForm } from "@/integrations/form";
 import {
+	getRequestFormatLabel,
 	getShareChannelTag,
 	SHARE_CHANNEL_VALUE_ITEMS,
 	SHARE_FORMAT_VALUE_ITEMS,
@@ -63,6 +65,7 @@ export function SubmitReleaseDialog({
 	onClose,
 	initialChannel = "upload",
 	item = null,
+	fulfillingRequest = null,
 	userName,
 	isAdmin = false,
 }: {
@@ -70,10 +73,12 @@ export function SubmitReleaseDialog({
 	onClose: () => void;
 	initialChannel?: ShareChannel;
 	item?: SubmissionItem | null;
+	fulfillingRequest?: UploadRequestItem | null;
 	userName: string;
 	isAdmin?: boolean;
 }) {
 	const isEdit = item !== null;
+	const isFulfilling = fulfillingRequest !== null;
 	const titleId = useId();
 
 	return (
@@ -86,23 +91,36 @@ export function SubmitReleaseDialog({
 			<DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-2xl">
 				<DialogHeader>
 					<DialogTitle id={titleId}>
-						{isEdit ? "Edit pending submission" : "Submit release for approval"}
+						{isFulfilling
+							? "Fulfill upload request"
+							: isEdit
+								? "Edit pending submission"
+								: "Submit release for approval"}
 					</DialogTitle>
 					<DialogDescription>
-						{isEdit
-							? isAdmin
-								? "Update this pending submission before approving or rejecting it."
-								: "Update your pending submission before an admin reviews it."
-							: "Submitted releases are reviewed by an admin before appearing on the channel page."}
+						{isFulfilling
+							? "Submit a release to any sharing channel. Once approved, the request will be marked fulfilled."
+							: isEdit
+								? isAdmin
+									? "Update this pending submission before approving or rejecting it."
+									: "Update your pending submission before an admin reviews it."
+								: "Submitted releases are reviewed by an admin before appearing on the channel page."}
 					</DialogDescription>
 				</DialogHeader>
 
 				{open && (
 					<SubmitReleaseFormInner
-						key={item ? `edit-sub-${item.id}` : `create-sub-${initialChannel}`}
+						key={
+							item
+								? `edit-sub-${item.id}`
+								: fulfillingRequest
+									? `fulfill-sub-${fulfillingRequest.id}`
+									: `create-sub-${initialChannel}`
+						}
 						titleId={titleId}
 						initialChannel={initialChannel}
 						item={item}
+						fulfillingRequest={fulfillingRequest}
 						userName={userName}
 						isAdmin={isAdmin}
 						onClose={onClose}
@@ -117,6 +135,7 @@ function SubmitReleaseFormInner({
 	titleId,
 	initialChannel,
 	item,
+	fulfillingRequest,
 	userName,
 	isAdmin,
 	onClose,
@@ -124,6 +143,7 @@ function SubmitReleaseFormInner({
 	titleId: string;
 	initialChannel: ShareChannel;
 	item: SubmissionItem | null;
+	fulfillingRequest: UploadRequestItem | null;
 	userName: string;
 	isAdmin: boolean;
 	onClose: () => void;
@@ -143,7 +163,7 @@ function SubmitReleaseFormInner({
 		moveImage,
 		removeImage,
 		uploadPendingAndMerge,
-	} = useSharingImageDrafts(() => toExistingImageDrafts(item));
+	} = useSharingImageDrafts(() => toExistingImageDrafts(item ?? fulfillingRequest));
 
 	const createMutation = useMutation({
 		mutationFn: async (input: z.infer<typeof createSharedReleaseSubmissionInput>) =>
@@ -155,18 +175,24 @@ function SubmitReleaseFormInner({
 			updateSharedReleaseSubmission({ data: input }),
 	});
 
+	const initialFormatKind =
+		item?.formatKind ??
+		(fulfillingRequest && fulfillingRequest.formatKind !== "any"
+			? fulfillingRequest.formatKind
+			: "lossless");
+
 	const form = useAppForm({
 		defaultValues: {
 			channel: (item?.channel ?? initialChannel) as string,
-			title: item?.title ?? "",
-			artist: item?.artist ?? "",
-			event: item?.event ?? "",
-			catalog: item?.catalog ?? "",
-			genre: item?.genre ?? "",
-			formatKind: (item?.formatKind ?? "lossless") as string,
-			format: item?.format ?? "",
+			title: item?.title ?? fulfillingRequest?.title ?? "",
+			artist: item?.artist ?? fulfillingRequest?.artist ?? "",
+			event: item?.event ?? fulfillingRequest?.event ?? "",
+			catalog: item?.catalog ?? fulfillingRequest?.catalog ?? "",
+			genre: item?.genre ?? fulfillingRequest?.genre ?? "",
+			formatKind: initialFormatKind as string,
+			format: item?.format ?? fulfillingRequest?.format ?? "",
 			downloadLinks: toDownloadLinkDrafts(item?.downloadLinks),
-			infoLinks: toInfoLinkDrafts(item?.infoLinks),
+			infoLinks: toInfoLinkDrafts(item?.infoLinks ?? fulfillingRequest?.infoLinks),
 			notes: item?.notes ?? "",
 		},
 		onSubmit: async ({ value }) => {
@@ -228,9 +254,17 @@ function SubmitReleaseFormInner({
 					await queryClient.invalidateQueries({ queryKey: ["submissions"] });
 					toast.add({ type: "success", title: `Updated submission "${saved.title}"` });
 				} else {
-					const parsed = createSharedReleaseSubmissionInput.parse(payload);
+					const parsed = createSharedReleaseSubmissionInput.parse({
+						...payload,
+						...(fulfillingRequest ? { requestId: fulfillingRequest.id } : {}),
+					});
 					const saved = await createMutation.mutateAsync(parsed);
-					await queryClient.invalidateQueries({ queryKey: ["submissions"] });
+					await Promise.all([
+						queryClient.invalidateQueries({ queryKey: ["submissions"] }),
+						...(fulfillingRequest
+							? [queryClient.invalidateQueries({ queryKey: ["uploadRequests"] })]
+							: []),
+					]);
 					toast.add({
 						type: "success",
 						title: `Submitted "${saved.title}" to ${getShareChannelTag(saved.channel)}`,
@@ -260,6 +294,28 @@ function SubmitReleaseFormInner({
 			className="flex min-h-0 flex-1 flex-col gap-3"
 		>
 			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+				{fulfillingRequest && (
+					<div className="flex flex-col gap-1 rounded-md border border-border bg-muted/40 px-2.5 py-2 text-xs">
+						<div className="flex flex-wrap items-center gap-1.5">
+							<span className="text-muted-foreground">Fulfilling request:</span>
+							<span className="font-medium text-foreground">
+								{fulfillingRequest.title}
+							</span>
+							<span className="text-muted-foreground">
+								(
+								{fulfillingRequest.format ??
+									getRequestFormatLabel(fulfillingRequest.formatKind)}
+								)
+							</span>
+						</div>
+						{fulfillingRequest.notes && (
+							<p className="whitespace-pre-line text-muted-foreground">
+								{fulfillingRequest.notes}
+							</p>
+						)}
+					</div>
+				)}
+
 				{isAdmin && item && (
 					<div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1.5 text-xs">
 						<span className="text-muted-foreground">Submitted by:</span>
@@ -587,9 +643,15 @@ export function QuickApproveSubmissionDialog({
 					reviewNote: null,
 				},
 			}),
-		invalidateKeys: (_target, saved) => [["submissions"], ["sharedReleases", saved.channel]],
+		invalidateKeys: (_target, saved) => [
+			["submissions"],
+			["sharedReleases", saved.channel],
+			...(saved.fulfilledRequestId ? [["uploadRequests"]] : []),
+		],
 		successMessage: (_target, saved) =>
-			`Approved & published "${saved.title}" to ${getShareChannelTag(saved.channel)}`,
+			saved.fulfilledRequestId
+				? `Approved "${saved.title}" to ${getShareChannelTag(saved.channel)} & fulfilled request`
+				: `Approved & published "${saved.title}" to ${getShareChannelTag(saved.channel)}`,
 		successDescription: (_target, saved) =>
 			saved.hasPendingLinks ? "Queued link check and indexing." : "Queued search indexing.",
 		errorMessage: "Failed to approve submission.",
@@ -614,6 +676,16 @@ export function QuickApproveSubmissionDialog({
 						<span className="font-medium text-foreground">
 							{item.isAnonymous ? "Anonymous" : (item.submittedBy?.name ?? "Unknown")}
 						</span>
+						{item.uploadRequest?.status === "open" ? (
+							<>
+								{" "}
+								and mark request{" "}
+								<code className="bg-accent px-1 py-0.5 text-foreground">
+									{item.uploadRequest.title}
+								</code>{" "}
+								as fulfilled
+							</>
+						) : null}
 						?
 					</>
 				) : null

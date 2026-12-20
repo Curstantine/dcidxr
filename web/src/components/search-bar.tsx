@@ -33,7 +33,7 @@ export function ActiveFilterBanner({
 	clearLabel,
 }: {
 	message: string;
-	clearTo: "/" | "/missing";
+	clearTo: "/" | "/missing" | "/upload" | "/ost" | "/misc" | "/requests";
 	clearSearch: Record<string, unknown>;
 	clearLabel: string;
 }) {

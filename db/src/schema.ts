@@ -22,6 +22,13 @@ export const entrySourceEnum = pgEnum("entry_source", ["discord", "web"]);
 export const missingFormatEnum = pgEnum("missing_format", ["any", "lossless", "log100", "other"]);
 export const shareChannelEnum = pgEnum("share_channel", ["misc", "ost", "upload"]);
 export const shareFormatKindEnum = pgEnum("share_format_kind", ["lossless", "lossy", "other"]);
+export const requestFormatKindEnum = pgEnum("request_format_kind", [
+	"any",
+	"lossless",
+	"lossy",
+	"other",
+]);
+export const uploadRequestStatusEnum = pgEnum("upload_request_status", ["open", "fulfilled"]);
 export const shareLinkStatusEnum = pgEnum("share_link_status", [
 	"unchecked",
 	"alive",
@@ -60,6 +67,7 @@ export const syncEntityTypeEnum = pgEnum("sync_entity_type", [
 	"missing_discography",
 	"change_log",
 	"shared_release",
+	"upload_request",
 ]);
 
 export type SharedLinkCheckStatus = "alive" | "dead" | "unknown";
@@ -317,6 +325,9 @@ export const sharedReleaseSubmission = pgTable(
 		approvedReleaseId: integer("approved_release_id").references(() => sharedRelease.id, {
 			onDelete: "set null",
 		}),
+		requestId: integer("request_id").references(() => uploadRequest.id, {
+			onDelete: "set null",
+		}),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		updatedAt: timestamp("updated_at", { withTimezone: true })
 			.defaultNow()
@@ -353,6 +364,71 @@ export const sharedReleaseSubmission = pgTable(
 		index("shared_release_submissions_created_at_id_idx").on(table.createdAt, table.id),
 		index("shared_release_submissions_updated_at_id_idx").on(table.updatedAt, table.id),
 		index("shared_release_submissions_approved_release_idx").on(table.approvedReleaseId),
+		index("shared_release_submissions_request_id_idx").on(table.requestId),
+	],
+);
+
+export const uploadRequest = pgTable(
+	"upload_request",
+	{
+		id: serial("id").primaryKey(),
+		status: uploadRequestStatusEnum("status").notNull().default("open"),
+		requestedByUserId: text("requested_by_user_id").references(() => user.id, {
+			onDelete: "set null",
+		}),
+		isAnonymous: boolean("is_anonymous").notNull().default(false),
+		title: text("title").notNull(),
+		artist: text("artist"),
+		event: text("event"),
+		catalog: text("catalog"),
+		format: text("format"),
+		formatKind: requestFormatKindEnum("format_kind").notNull().default("any"),
+		genre: text("genre"),
+		infoLinks: jsonb("info_links")
+			.$type<InfoLink[]>()
+			.notNull()
+			.default(sql`'[]'::jsonb`),
+		images: text("images")
+			.array()
+			.notNull()
+			.default(sql`ARRAY[]::text[]`),
+		notes: text("notes"),
+		fulfilledReleaseId: integer("fulfilled_release_id").references(() => sharedRelease.id, {
+			onDelete: "set null",
+		}),
+		fulfilledAt: timestamp("fulfilled_at", { withTimezone: true }),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
+			.defaultNow()
+			.$onUpdate(() => /* @__PURE__ */ new Date())
+			.notNull(),
+		searchVector: tsvector("search_vector")
+			.notNull()
+			.default(sql`''::tsvector`),
+	},
+	(table) => [
+		index("upload_requests_status_created_at_idx").on(
+			table.status,
+			table.createdAt.desc(),
+			table.id.desc(),
+		),
+		index("upload_requests_status_lower_title_id_idx").on(
+			table.status,
+			sql`lower(${table.title})`,
+			table.id,
+		),
+		index("upload_requests_format_created_at_idx").on(
+			table.formatKind,
+			table.createdAt.desc(),
+			table.id.desc(),
+		),
+		index("upload_requests_created_at_id_idx").on(table.createdAt, table.id),
+		index("upload_requests_updated_at_id_idx").on(table.updatedAt, table.id),
+		index("upload_requests_lower_title_id_idx").on(sql`lower(${table.title})`, table.id),
+		index("upload_requests_user_status_idx").on(table.requestedByUserId, table.status),
+		index("upload_requests_fulfilled_release_idx").on(table.fulfilledReleaseId),
+		index("upload_requests_images_gin_idx").using("gin", table.images),
+		index("upload_requests_search_vector_idx").using("gin", table.searchVector),
 	],
 );
 

@@ -16,6 +16,7 @@ import { Route as LegalRouteImport } from './routes/legal'
 import { Route as MiscRouteImport } from './routes/misc'
 import { Route as MissingRouteImport } from './routes/missing'
 import { Route as OstRouteImport } from './routes/ost'
+import { Route as RequestsRouteImport } from './routes/requests'
 import { Route as SubmissionsRouteImport } from './routes/submissions'
 import { Route as UploadRouteImport } from './routes/upload'
 import { Route as UsersRouteImport } from './routes/users'
@@ -57,6 +58,11 @@ const OstRoute = OstRouteImport.update({
   path: '/ost',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RequestsRoute = RequestsRouteImport.update({
+  id: '/requests',
+  path: '/requests',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SubmissionsRoute = SubmissionsRouteImport.update({
   id: '/submissions',
   path: '/submissions',
@@ -91,6 +97,7 @@ export interface FileRoutesByFullPath {
   '/misc': typeof MiscRoute
   '/missing': typeof MissingRoute
   '/ost': typeof OstRoute
+  '/requests': typeof RequestsRoute
   '/submissions': typeof SubmissionsRoute
   '/upload': typeof UploadRoute
   '/users': typeof UsersRoute
@@ -105,6 +112,7 @@ export interface FileRoutesByTo {
   '/misc': typeof MiscRoute
   '/missing': typeof MissingRoute
   '/ost': typeof OstRoute
+  '/requests': typeof RequestsRoute
   '/submissions': typeof SubmissionsRoute
   '/upload': typeof UploadRoute
   '/users': typeof UsersRoute
@@ -120,6 +128,7 @@ export interface FileRoutesById {
   '/misc': typeof MiscRoute
   '/missing': typeof MissingRoute
   '/ost': typeof OstRoute
+  '/requests': typeof RequestsRoute
   '/submissions': typeof SubmissionsRoute
   '/upload': typeof UploadRoute
   '/users': typeof UsersRoute
@@ -136,6 +145,7 @@ export interface FileRouteTypes {
     | '/misc'
     | '/missing'
     | '/ost'
+    | '/requests'
     | '/submissions'
     | '/upload'
     | '/users'
@@ -150,6 +160,7 @@ export interface FileRouteTypes {
     | '/misc'
     | '/missing'
     | '/ost'
+    | '/requests'
     | '/submissions'
     | '/upload'
     | '/users'
@@ -164,6 +175,7 @@ export interface FileRouteTypes {
     | '/misc'
     | '/missing'
     | '/ost'
+    | '/requests'
     | '/submissions'
     | '/upload'
     | '/users'
@@ -179,6 +191,7 @@ export interface RootRouteChildren {
   MiscRoute: typeof MiscRoute
   MissingRoute: typeof MissingRoute
   OstRoute: typeof OstRoute
+  RequestsRoute: typeof RequestsRoute
   SubmissionsRoute: typeof SubmissionsRoute
   UploadRoute: typeof UploadRoute
   UsersRoute: typeof UsersRoute
@@ -237,6 +250,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OstRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/requests': {
+      id: '/requests'
+      path: '/requests'
+      fullPath: '/requests'
+      preLoaderRoute: typeof RequestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/submissions': {
       id: '/submissions'
       path: '/submissions'
@@ -283,6 +303,7 @@ const rootRouteChildren: RootRouteChildren = {
   MiscRoute: MiscRoute,
   MissingRoute: MissingRoute,
   OstRoute: OstRoute,
+  RequestsRoute: RequestsRoute,
   SubmissionsRoute: SubmissionsRoute,
   UploadRoute: UploadRoute,
   UsersRoute: UsersRoute,
