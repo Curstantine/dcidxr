@@ -113,7 +113,7 @@ export function ImageLightbox({
 			aria-labelledby={titleId}
 			onClose={onClose}
 			onKeyDown={handleKeyDown}
-			className="m-auto max-h-[calc(100dvh-2rem)] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-border bg-popover p-0 text-popover-foreground shadow-xl backdrop:bg-black/80 backdrop:backdrop-blur-xs open:flex"
+			className="m-auto max-h-[calc(100dvh-2rem)] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-border bg-popover p-0 text-popover-foreground shadow-xl backdrop:bg-black/10 backdrop:backdrop-blur-xs open:flex"
 			{...closedByAttr}
 		>
 			{open && currentImage && (

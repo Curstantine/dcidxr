@@ -250,7 +250,7 @@ export function SubmissionCard({
 						images={item.images}
 						title={displayTitle}
 						index={index}
-						size="sm"
+						size="md"
 						onOpenLightbox={onOpenLightbox}
 					/>
 					<div className="min-w-0 flex-1">{cardContent}</div>
