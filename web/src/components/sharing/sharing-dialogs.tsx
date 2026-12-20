@@ -358,7 +358,7 @@ function SharedReleaseFormInner({
 						>
 							{dlField.state.value.map((link, idx) => (
 								<div key={link.key} className="flex flex-col gap-1">
-									<div className="grid grid-cols-[1fr_auto] items-start gap-1.5 sm:grid-cols-[auto_1fr_9rem_auto]">
+									<div className="grid grid-cols-[1fr_auto] items-center gap-1.5 sm:grid-cols-[auto_1fr_9rem_auto]">
 										<form.Subscribe
 											selector={(s) => s.values.downloadLinks[idx]?.url ?? ""}
 										>
