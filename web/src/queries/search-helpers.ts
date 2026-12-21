@@ -66,7 +66,7 @@ function weightFilterLiteral(weight: SearchWeight) {
 }
 
 export function buildPrefixTsQuerySql(sv: string): SQL {
-	return sql`to_tsquery('simple', regexp_replace(websearch_to_tsquery('simple', ${sv})::text, '''((?:[^'']|'''')+)''', '''\\1'':*', 'g'))`;
+	return sql`regexp_replace(websearch_to_tsquery('simple', ${sv})::text, '''((?:[^'']|'''')+)''', '''\\1'':*', 'g')::tsquery`;
 }
 
 export function buildFtsMatchSql<T extends FtsTable>(
