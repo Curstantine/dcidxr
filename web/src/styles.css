@@ -157,11 +157,11 @@
 	--border: light-dark(oklch(0.8576 0 0), oklch(0.329 0 0));
 	--input: light-dark(oklch(0.9067 0 0), oklch(0.3092 0 0));
 	--ring: light-dark(oklch(0.4891 0 0), oklch(0.7058 0 0));
-	--chart-1: light-dark(oklch(0.4891 0 0), oklch(0.7058 0 0));
-	--chart-2: light-dark(oklch(0.4863 0.0361 196.0278), oklch(0.6714 0.0339 206.3482));
-	--chart-3: light-dark(oklch(0.6534 0 0), oklch(0.5452 0 0));
-	--chart-4: light-dark(oklch(0.7316 0 0), oklch(0.4604 0 0));
-	--chart-5: light-dark(oklch(0.8078 0 0), oklch(0.3715 0 0));
+	--chart-1: light-dark(oklch(0.28 0.02 260), oklch(0.87 0 0));
+	--chart-2: light-dark(oklch(0.5 0.14 255), oklch(0.68 0.14 255));
+	--chart-3: light-dark(oklch(0.56 0.14 160), oklch(0.72 0.14 160));
+	--chart-4: light-dark(oklch(0.62 0.15 65), oklch(0.78 0.15 70));
+	--chart-5: light-dark(oklch(0.55 0.18 25), oklch(0.7 0.18 25));
 	--sidebar: light-dark(oklch(0.937 0 0), oklch(0.2393 0 0));
 	--sidebar-foreground: light-dark(oklch(0.3211 0 0), oklch(0.8853 0 0));
 	--sidebar-primary: light-dark(oklch(0.4891 0 0), oklch(0.7058 0 0));
