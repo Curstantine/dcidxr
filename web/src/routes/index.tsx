@@ -78,6 +78,7 @@ export const Route = createFileRoute("/")({
 
 function RouteComponent() {
 	const { isAdmin } = Route.useRouteContext();
+	const search = Route.useSearch();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editCircleId, setEditCircleId] = useState<number | null>(null);
 	const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
@@ -93,6 +94,7 @@ function RouteComponent() {
 
 			<Suspense fallback={<ResultsFallback />}>
 				<Results
+					key={JSON.stringify(search)}
 					isAdmin={isAdmin}
 					onEdit={(id) => setEditCircleId(id)}
 					onDelete={(circle) => setDeleteTarget(circle)}
@@ -247,6 +249,7 @@ function Results({
 }) {
 	const queryClient = useQueryClient();
 	const { search, searchType, includeTracks, favoritesOnly, circleId, sort } = Route.useSearch();
+	const [expandedCircleId, setExpandedCircleId] = useState<number | null>(null);
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
 		circlesInfiniteQueryOptions({
 			search,
@@ -337,6 +340,10 @@ function Results({
 							circleName: circle.name,
 						})
 					}
+					expanded={expandedCircleId === circle.id}
+					onToggle={() =>
+						setExpandedCircleId((current) => (current === circle.id ? null : circle.id))
+					}
 					onEdit={() => onEdit(circle.id)}
 					onDelete={() => onDelete({ id: circle.id, name: circle.name })}
 				/>
@@ -358,12 +365,16 @@ function CircleLine({
 	deferred,
 	isAdmin,
 	onToggleFavorite,
+	expanded,
+	onToggle,
 	onEdit,
 	onDelete,
 }: FetchCirclesShape["circles"][number] & {
 	deferred?: boolean;
 	isAdmin: boolean;
 	onToggleFavorite: () => void;
+	expanded: boolean;
+	onToggle: () => void;
 	onEdit: () => void;
 	onDelete: () => void;
 }) {
@@ -371,7 +382,27 @@ function CircleLine({
 		<ResultListItem deferred={deferred}>
 			<div className="flex items-start justify-between gap-2 pb-2">
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-					<h2 className="font-medium">{name}</h2>
+					<h2 className="font-medium">
+						{releases.length > 0 || infoLinks.length > 0 ? (
+							<button
+								type="button"
+								aria-expanded={expanded}
+								className="inline-flex min-h-6 items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2"
+								onClick={onToggle}
+							>
+								<span>{name}</span>
+								<span
+									className={cn(
+										"iconify size-4 shrink-0 lucide--chevron-right",
+										expanded && "rotate-90",
+									)}
+									aria-hidden="true"
+								/>
+							</button>
+						) : (
+							name
+						)}
+					</h2>
 					<StatusIndicator status={status} statusText={statusText} />
 				</div>
 
@@ -424,12 +455,14 @@ function CircleLine({
 					)}
 				</div>
 			</div>
-			<ul className="space-y-3 text-xs text-muted-foreground sm:space-y-0 sm:text-sm">
-				{releases.map((release) => (
-					<ReleaseLine key={release.id} release={release} />
-				))}
-			</ul>
-			<InfoLinksRow links={infoLinks} className="mt-2" />
+			<div hidden={!expanded}>
+				<ul className="space-y-3 text-xs text-muted-foreground sm:space-y-0 sm:text-sm">
+					{releases.map((release) => (
+						<ReleaseLine key={release.id} release={release} />
+					))}
+				</ul>
+				<InfoLinksRow links={infoLinks} className="mt-2" />
+			</div>
 		</ResultListItem>
 	);
 }
