@@ -94,7 +94,7 @@ function RouteComponent() {
 
 			<Suspense fallback={<ResultsFallback />}>
 				<Results
-					key={JSON.stringify(search)}
+					key={JSON.stringify({ ...search, includeTracks: undefined })}
 					isAdmin={isAdmin}
 					onEdit={(id) => setEditCircleId(id)}
 					onDelete={(circle) => setDeleteTarget(circle)}
