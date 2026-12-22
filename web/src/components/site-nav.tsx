@@ -24,6 +24,7 @@ import { type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStor
 import { authClient } from "@/auth/client";
 
 import { Button } from "@/components/button";
+import { NotificationCenterTrigger } from "@/components/notifications/notification-center";
 import { StatusAnnouncementTrigger } from "@/components/status-announcement";
 
 import { pendingSubmissionsCountQueryOptions } from "@/queries/submissions";
@@ -36,6 +37,8 @@ import {
 	saveNavOrder,
 	subscribeNavOrder,
 } from "@/utils/nav-order";
+
+import { unregisterCurrentDevicePushOnLogout } from "@/hooks/use-push-notifications";
 
 export type SiteNavCurrent =
 	| "index"
@@ -311,6 +314,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 				<h1 className="truncate text-sm font-normal">{title}</h1>
 
 				<div className="flex flex-1 items-center justify-end gap-1">
+					<NotificationCenterTrigger />
 					{isAdmin && <StatusAnnouncementTrigger />}
 					<Button
 						type="button"
@@ -318,6 +322,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 						variant="ghost"
 						aria-label="Logout"
 						onClick={async () => {
+							await unregisterCurrentDevicePushOnLogout();
 							await authClient.signOut();
 							queryClient.removeQueries({ queryKey: ["session"] });
 							router.navigate({ to: "/auth/login" });

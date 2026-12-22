@@ -59,17 +59,18 @@ func printUsage(w io.Writer) {
 }
 
 type cliOptions struct {
-	baseDir       string
-	forceFull     bool
-	skipLinkCheck bool
-	recheckDead   bool
-	aliveTTL      time.Duration
-	unknownTTL    time.Duration
-	limit         int
-	entity        string
-	id            int
-	positional    []string
-	showHelp      bool
+	baseDir           string
+	forceFull         bool
+	skipLinkCheck     bool
+	skipNotifications bool
+	recheckDead       bool
+	aliveTTL          time.Duration
+	unknownTTL        time.Duration
+	limit             int
+	entity            string
+	id                int
+	positional        []string
+	showHelp          bool
 }
 
 func parseCLIArgs(args []string) (cliOptions, error) {
@@ -86,6 +87,7 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 	dirFlag := fs.String("dir", ".", "working directory for .env.local and dist/")
 	forceFullFlag := fs.Bool("force-full", false, "ignore modified_at timestamps and perform a full sync")
 	skipLinkCheckFlag := fs.Bool("skip-link-check", false, "skip incremental link checking in 'all' or 'sync-pending' runs")
+	skipNotificationsFlag := fs.Bool("skip-notifications", false, "skip inserting and dispatching release notifications")
 	recheckDeadFlag := fs.Bool("recheck-dead", false, "re-check links previously marked dead")
 	aliveTTLFlag := fs.Duration("alive-ttl", linkcheck.DefaultAliveTTL, "TTL before re-checking alive links")
 	unknownTTLFlag := fs.Duration("unknown-ttl", linkcheck.DefaultUnknownTTL, "TTL before re-checking unknown links")
@@ -99,16 +101,17 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 		if err := fs.Parse(rem); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				return cliOptions{
-					baseDir:       *dirFlag,
-					forceFull:     *forceFullFlag,
-					skipLinkCheck: *skipLinkCheckFlag,
-					recheckDead:   *recheckDeadFlag,
-					aliveTTL:      *aliveTTLFlag,
-					unknownTTL:    *unknownTTLFlag,
-					limit:         *limitFlag,
-					entity:        *entityFlag,
-					id:            *idFlag,
-					showHelp:      true,
+					baseDir:           *dirFlag,
+					forceFull:         *forceFullFlag,
+					skipLinkCheck:     *skipLinkCheckFlag,
+					skipNotifications: *skipNotificationsFlag,
+					recheckDead:       *recheckDeadFlag,
+					aliveTTL:          *aliveTTLFlag,
+					unknownTTL:        *unknownTTLFlag,
+					limit:             *limitFlag,
+					entity:            *entityFlag,
+					id:                *idFlag,
+					showHelp:          true,
 				}, nil
 			}
 			return cliOptions{}, err
@@ -122,16 +125,17 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 	}
 
 	return cliOptions{
-		baseDir:       *dirFlag,
-		forceFull:     *forceFullFlag,
-		skipLinkCheck: *skipLinkCheckFlag,
-		recheckDead:   *recheckDeadFlag,
-		aliveTTL:      *aliveTTLFlag,
-		unknownTTL:    *unknownTTLFlag,
-		limit:         *limitFlag,
-		entity:        *entityFlag,
-		id:            *idFlag,
-		positional:    positional,
+		baseDir:           *dirFlag,
+		forceFull:         *forceFullFlag,
+		skipLinkCheck:     *skipLinkCheckFlag,
+		skipNotifications: *skipNotificationsFlag,
+		recheckDead:       *recheckDeadFlag,
+		aliveTTL:          *aliveTTLFlag,
+		unknownTTL:        *unknownTTLFlag,
+		limit:             *limitFlag,
+		entity:            *entityFlag,
+		id:                *idFlag,
+		positional:        positional,
 	}, nil
 }
 
@@ -308,6 +312,7 @@ func run(ctx context.Context, args []string) error {
 	cfg := config.Load(opts.baseDir)
 	cfg.ForceFull = opts.forceFull
 	cfg.SkipLinkCheck = opts.skipLinkCheck
+	cfg.SkipNotifications = opts.skipNotifications
 	cfg.LinkCheck.RecheckDead = opts.recheckDead
 	cfg.LinkCheck.AliveTTL = opts.aliveTTL
 	cfg.LinkCheck.UnknownTTL = opts.unknownTTL

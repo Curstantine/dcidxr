@@ -57,6 +57,8 @@ jobs:
         working-directory: crawler
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          WEB_BASE_URL: ${{ secrets.WEB_BASE_URL }}
+          NOTIFICATION_DISPATCH_SECRET: ${{ secrets.NOTIFICATION_DISPATCH_SECRET }}
           ENTITY: ${{ inputs.entity }}
           TARGET_ID: ${{ inputs.id }}
           FORCE: ${{ inputs.force }}

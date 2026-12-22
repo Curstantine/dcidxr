@@ -10,6 +10,7 @@ import {
 	collectionRelease,
 	collectionTrack,
 	missingDiscography,
+	userFavoriteCircle,
 } from "db/schema";
 
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
@@ -45,12 +46,18 @@ import {
 } from "./validation-helpers";
 
 import { db } from "@/db";
+import {
+	createCircleReleaseNotifications,
+	filterTrulyNewReleaseNames,
+	triggerPendingPushDispatch,
+} from "@/notifications/dispatch";
 
 const PAGE_SIZE = 100;
 
 const circlesRouteSearchFields = {
 	...circleReleaseSearchFields,
 	includeTracks: z._default(z.optional(z.boolean()), false),
+	favoritesOnly: z._default(z.optional(z.boolean()), false),
 	circleId: positiveCoercedIdSchema,
 	sort: sortOptionSchema,
 };
@@ -67,6 +74,7 @@ export const fetchCircles = createServerFn({ method: "GET" })
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(
 		async ({
+			context,
 			data: {
 				search,
 				cursor,
@@ -74,10 +82,12 @@ export const fetchCircles = createServerFn({ method: "GET" })
 				cursorRank,
 				searchType,
 				includeTracks,
+				favoritesOnly,
 				circleId,
 				sort,
 			},
 		}) => {
+			const userId = context.auth.session.user.id;
 			const { sv } = normalizeSearch(search);
 
 			const hasSearch = sv !== undefined;
@@ -123,9 +133,23 @@ export const fetchCircles = createServerFn({ method: "GET" })
 				}),
 			});
 
+			const combinedRawWhere =
+				favoritesOnly || sortResult.rawWhere
+					? (t: CircleTable) => {
+							const favClause = favoritesOnly
+								? sql`EXISTS (SELECT 1 FROM ${userFavoriteCircle} WHERE ${userFavoriteCircle.userId} = ${userId} AND ${userFavoriteCircle.circleId} = ${t.id})`
+								: undefined;
+							const sortClause = sortResult.rawWhere?.(t);
+							if (favClause && sortClause) {
+								return sql`(${favClause} AND ${sortClause})`;
+							}
+							return (favClause ?? sortClause)!;
+						}
+					: undefined;
+
 			const where = {
 				...(circleId !== undefined ? { id: circleId } : {}),
-				...(sortResult.rawWhere ? { RAW: sortResult.rawWhere } : {}),
+				...(combinedRawWhere ? { RAW: combinedRawWhere } : {}),
 			};
 
 			const circles = await db.query.collectionCircle.findMany({
@@ -154,6 +178,8 @@ export const fetchCircles = createServerFn({ method: "GET" })
 					...sortResult.extras,
 					hasMissing: (t) =>
 						sql<boolean>`EXISTS (SELECT 1 FROM ${missingDiscography} WHERE ${missingDiscography.circleId} = ${t.id})`,
+					isFavorited: (t) =>
+						sql<boolean>`EXISTS (SELECT 1 FROM ${userFavoriteCircle} WHERE ${userFavoriteCircle.userId} = ${userId} AND ${userFavoriteCircle.circleId} = ${t.id})`,
 				},
 				orderBy: sortResult.orderBy,
 			});
@@ -168,6 +194,7 @@ export const circlesInfiniteQueryOptions = ({
 	search,
 	searchType,
 	includeTracks,
+	favoritesOnly,
 	circleId,
 	sort,
 }: z.input<typeof circlesRouteSearchInput>) => {
@@ -175,7 +202,7 @@ export const circlesInfiniteQueryOptions = ({
 	const effectiveSort = resolveEffectiveSort(sort, hasSearch);
 
 	return infiniteQueryOptions({
-		queryKey: ["circles", search, searchType, includeTracks, circleId, sort],
+		queryKey: ["circles", search, searchType, includeTracks, favoritesOnly, circleId, sort],
 		initialPageParam: undefined as SortPageParam,
 		queryFn: ({ pageParam }) =>
 			fetchCircles({
@@ -183,6 +210,7 @@ export const circlesInfiniteQueryOptions = ({
 					search,
 					searchType,
 					includeTracks,
+					favoritesOnly,
 					circleId,
 					sort,
 					...pageParam,
@@ -638,7 +666,23 @@ export const updateCircle = createServerFn({ method: "POST" })
 				now,
 			);
 
-			return row;
+			const deletedReleaseNames = existingReleases
+				.filter((r) => !incomingIds.has(r.id))
+				.map((r) => r.name);
+			const addedReleaseNames = filterTrulyNewReleaseNames(
+				newReleases.map((r) => r.name),
+				deletedReleaseNames,
+			);
+			const notifiedCount =
+				addedReleaseNames.length > 0
+					? await createCircleReleaseNotifications(tx, {
+							circleId: row.id,
+							circleName: row.name,
+							addedReleaseNames,
+						})
+					: 0;
+
+			return { ...row, notifiedCount };
 		});
 
 		dispatchPendingSyncWorkflow({
@@ -648,7 +692,16 @@ export const updateCircle = createServerFn({ method: "POST" })
 			label: updatedCircle.name,
 		});
 
-		return { ...updatedCircle, syncQueued: true, hasMegaLinks: megaLinks.length > 0 };
+		if (updatedCircle.notifiedCount > 0) {
+			triggerPendingPushDispatch();
+		}
+
+		return {
+			id: updatedCircle.id,
+			name: updatedCircle.name,
+			syncQueued: true,
+			hasMegaLinks: megaLinks.length > 0,
+		};
 	});
 
 export const deleteCircle = createServerFn({ method: "POST" })

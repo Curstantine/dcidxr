@@ -1,19 +1,28 @@
 {
+	"id": "/",
 	"short_name": "dcidxr",
 	"name": "Doujin Cafe Indexer",
 	"icons": [
 		{
-			"src": "icon.png",
+			"src": "/icon.png",
 			"type": "image/png",
-			"sizes": "256x256"
+			"sizes": "256x256",
+			"purpose": "any"
 		},
 		{
-			"src": "favicon.ico",
+			"src": "/apple-touch.png",
+			"type": "image/png",
+			"sizes": "180x180",
+			"purpose": "any"
+		},
+		{
+			"src": "/favicon.ico",
 			"sizes": "32x32",
 			"type": "image/x-icon"
 		}
 	],
-	"start_url": ".",
+	"start_url": "/",
+	"scope": "/",
 	"display": "standalone",
 	"theme_color": "#1a1a2e",
 	"background_color": "#1a1a2e"

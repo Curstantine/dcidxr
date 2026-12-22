@@ -129,6 +129,7 @@ type preparedCirclePlan struct {
 	circleName          string
 	isNew               bool
 	toDeleteIDs         []int32
+	toDeleteNames       []string
 	releasesToInsert    []releaseInsertItem
 	releasesToUpdate    []releaseUpdateItem
 	releaseIDsClearTrk  []int32
@@ -147,10 +148,11 @@ type preparedCirclePlan struct {
 }
 
 type chunkStat struct {
-	inserted     int
-	updated      int
-	deleted      int
-	modAtUpdated int
+	inserted      int
+	updated       int
+	deleted       int
+	modAtUpdated  int
+	releaseEvents []db.CircleReleaseEvent
 }
 
 func normalizeStringPtr(s *string) *string {
@@ -425,6 +427,7 @@ func loadChunkReleasesAndTracks(ctx context.Context, pool *pgxpool.Pool, circleI
 
 type releaseDiff struct {
 	toDeleteIDs         []int32
+	toDeleteNames       []string
 	releasesToInsert    []releaseInsertItem
 	releasesToUpdate    []releaseUpdateItem
 	releaseIDsClearTrk  []int32
@@ -458,6 +461,7 @@ func diffReleasesAndTracks(
 	for _, r := range existing {
 		if _, ok := incoming[r.MegaLink]; !ok {
 			diff.toDeleteIDs = append(diff.toDeleteIDs, r.ID)
+			diff.toDeleteNames = append(diff.toDeleteNames, r.Name)
 		}
 	}
 
@@ -577,6 +581,7 @@ func planCircleSync(
 		circleName:          group.Circle,
 		isNew:               isNew,
 		toDeleteIDs:         diff.toDeleteIDs,
+		toDeleteNames:       diff.toDeleteNames,
 		releasesToInsert:    diff.releasesToInsert,
 		releasesToUpdate:    diff.releasesToUpdate,
 		releaseIDsClearTrk:  diff.releaseIDsClearTrk,
@@ -844,6 +849,24 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 
 		return nil
 	})
+	if err == nil {
+		for _, plan := range plans {
+			if plan.isNew || len(plan.releasesToInsert) == 0 {
+				continue
+			}
+			insertedNames := make([]string, len(plan.releasesToInsert))
+			for i, r := range plan.releasesToInsert {
+				insertedNames[i] = r.name
+			}
+			if added := db.FilterTrulyNewReleases(insertedNames, plan.toDeleteNames); len(added) > 0 {
+				stat.releaseEvents = append(stat.releaseEvents, db.CircleReleaseEvent{
+					CircleID:      plan.circleID,
+					CircleName:    plan.circleName,
+					AddedReleases: added,
+				})
+			}
+		}
+	}
 	return stat, err
 }
 
@@ -1037,14 +1060,31 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 		}
 
 		var iCount, uCount, dCount int
+		var releaseEvents []db.CircleReleaseEvent
 		for _, s := range stats {
 			iCount += s.inserted
 			uCount += s.updated
 			dCount += s.deleted
+			releaseEvents = append(releaseEvents, s.releaseEvents...)
 		}
 
 		if err := db.UpdateServerMeta(ctx, pool, model.MetaLastIndexed); err != nil {
 			return err
+		}
+
+		var notifiedCount int64
+		if !cfg.SkipNotifications && len(releaseEvents) > 0 {
+			insertedNotifs, notifErr := db.InsertCircleReleaseNotifications(ctx, pool, releaseEvents)
+			if notifErr != nil {
+				slog.Error("failed to insert collection release notifications", "events", len(releaseEvents), "err", notifErr)
+			} else {
+				notifiedCount = insertedNotifs
+				if insertedNotifs > 0 {
+					if dispatchErr := db.DispatchNotifications(ctx, cfg, nil); dispatchErr != nil {
+						slog.Error("failed to dispatch push notifications", "notifications", insertedNotifs, "err", dispatchErr)
+					}
+				}
+			}
 		}
 
 		var relCount, errCount int
@@ -1061,6 +1101,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 			"insertions", iCount,
 			"updates", uCount,
 			"deletions", dCount,
+			"notifications", notifiedCount,
 		)
 		return nil
 	})

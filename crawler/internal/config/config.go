@@ -51,18 +51,26 @@ func (c R2Config) Configured() bool {
 
 // Config holds the resolved runtime configuration for the crawler CLI.
 type Config struct {
-	BaseDir         string
-	DatabaseURL     string
-	DiscordBotToken string
-	R2              R2Config
-	ForceFull       bool
-	SkipLinkCheck   bool
-	LinkCheck       linkcheck.Options
+	BaseDir                    string
+	DatabaseURL                string
+	DiscordBotToken            string
+	R2                         R2Config
+	WebBaseURL                 string
+	NotificationDispatchSecret string
+	ForceFull                  bool
+	SkipLinkCheck              bool
+	SkipNotifications          bool
+	LinkCheck                  linkcheck.Options
 }
 
 // HasDiscord reports whether a Discord bot token is configured.
 func (c Config) HasDiscord() bool {
 	return c.DiscordBotToken != ""
+}
+
+// HasNotificationDispatch reports whether the web notification dispatch webhook is configured.
+func (c Config) HasNotificationDispatch() bool {
+	return c.WebBaseURL != "" && c.NotificationDispatchSecret != ""
 }
 
 // ResolvePath resolves arg relative to c.BaseDir, or falls back to defaultRel.
@@ -89,7 +97,9 @@ func Load(baseDir string) Config {
 			SecretAccessKey: strings.TrimSpace(os.Getenv("R2_SECRET_ACCESS_KEY")),
 			Bucket:          strings.TrimSpace(os.Getenv("R2_BUCKET_NAME")),
 		},
-		LinkCheck: linkcheck.DefaultOptions(),
+		WebBaseURL:                 strings.TrimRight(strings.TrimSpace(os.Getenv("WEB_BASE_URL")), "/"),
+		NotificationDispatchSecret: strings.TrimSpace(os.Getenv("NOTIFICATION_DISPATCH_SECRET")),
+		LinkCheck:                  linkcheck.DefaultOptions(),
 	}
 }
 

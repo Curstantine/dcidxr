@@ -56,6 +56,10 @@ import {
 } from "./validation-helpers";
 
 import { db } from "@/db";
+import {
+	createPersonalAccountNotification,
+	triggerPendingPushDispatch,
+} from "@/notifications/dispatch";
 
 export const MAX_OPEN_REQUESTS_PER_USER = 10;
 const PAGE_SIZE = 50;
@@ -539,6 +543,11 @@ export const updateUploadRequest = createServerFn({ method: "POST" })
 		let nextStatus = existing.status;
 		let nextFulfilledReleaseId = existing.fulfilledReleaseId;
 		let nextFulfilledAt = existing.fulfilledAt;
+		let fulfilledReleaseInfo: {
+			id: number;
+			channel: string;
+			title: string;
+		} | null = null;
 
 		if (isAdmin && data.fulfilledReleaseId !== undefined) {
 			if (data.fulfilledReleaseId === null) {
@@ -547,7 +556,11 @@ export const updateUploadRequest = createServerFn({ method: "POST" })
 				nextFulfilledAt = null;
 			} else {
 				const [release] = await db
-					.select({ id: sharedRelease.id })
+					.select({
+						id: sharedRelease.id,
+						channel: sharedRelease.channel,
+						title: sharedRelease.title,
+					})
 					.from(sharedRelease)
 					.where(eq(sharedRelease.id, data.fulfilledReleaseId))
 					.limit(1);
@@ -557,6 +570,7 @@ export const updateUploadRequest = createServerFn({ method: "POST" })
 					throw new Error("Selected release does not exist.");
 				}
 
+				fulfilledReleaseInfo = release;
 				nextStatus = "fulfilled";
 				nextFulfilledReleaseId = release.id;
 				nextFulfilledAt =
@@ -625,7 +639,26 @@ export const updateUploadRequest = createServerFn({ method: "POST" })
 				);
 			}
 
-			return row;
+			let notified = false;
+			if (
+				existing.status === "open" &&
+				nextStatus === "fulfilled" &&
+				fulfilledReleaseInfo !== null &&
+				existing.requestedByUserId &&
+				existing.requestedByUserId !== userId
+			) {
+				notified = await createPersonalAccountNotification(tx, {
+					userId: existing.requestedByUserId,
+					kind: "upload_request_fulfilled",
+					title: "Upload request fulfilled",
+					body: `Your request "${row.title}" has been fulfilled.`,
+					url: `/${fulfilledReleaseInfo.channel}?search=${encodeURIComponent(fulfilledReleaseInfo.title)}`,
+					payload: { channel: fulfilledReleaseInfo.channel },
+					dedupeKey: `upload_request_fulfilled:${row.id}`,
+				});
+			}
+
+			return { ...row, notified };
 		});
 
 		const removedKeys = existing.images.filter((k) => !images.includes(k));
@@ -642,7 +675,16 @@ export const updateUploadRequest = createServerFn({ method: "POST" })
 			});
 		}
 
-		return { ...updated, syncQueued: searchChanged };
+		if (updated.notified) {
+			triggerPendingPushDispatch();
+		}
+
+		return {
+			id: updated.id,
+			title: updated.title,
+			status: updated.status,
+			syncQueued: searchChanged,
+		};
 	});
 
 export const deleteUploadRequest = createServerFn({ method: "POST" })

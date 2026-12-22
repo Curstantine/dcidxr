@@ -50,6 +50,7 @@ go test ./...
 
 Pass `--dir <path>` to override the working directory for `.env.local` and `dist/`.
 Pass `--force-full` to ignore `modified_at` timestamps and perform a full crawl/push sync (and force re-check on explicit `check-links`).
+Pass `--skip-notifications` to skip creating and dispatching collection release notifications during a run.
 Link checking supports `--skip-link-check`, `--recheck-dead`, `--alive-ttl <dur>`, `--unknown-ttl <dur>`, and `--limit <n>`.
 
 ## Environment Variables
@@ -60,6 +61,7 @@ Copy [`.env.example`](./.env.example) to `.env.local` (or `.env`) in `crawler/`:
 - `DISCORD_BOT_TOKEN` - Discord bot token used by `fetch` commands (and by `all` / `<group> all` when configured)
 - `R2_ACCOUNT_ID` - Cloudflare account ID for R2
 - `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_NAME` - Cloudflare R2 S3 credentials and bucket
+- `WEB_BASE_URL` / `NOTIFICATION_DISPATCH_SECRET` - Optional web Worker base URL and shared Bearer secret for triggering Web Push fan-out after new collection releases are indexed
 
 ## Project Structure
 

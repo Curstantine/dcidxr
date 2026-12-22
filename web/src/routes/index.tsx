@@ -1,4 +1,10 @@
-import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
+import {
+	type InfiniteData,
+	noop,
+	useMutation,
+	useQueryClient,
+	useSuspenseInfiniteQuery,
+} from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { lazy, Suspense, useState } from "react";
@@ -14,6 +20,7 @@ import { SearchInput } from "@/components/search-input";
 import { CopyLinksButton, InfoLinksRow } from "@/components/sharing/release-card-parts";
 import { SortSelect } from "@/components/sort-select";
 import { StatusIndicator } from "@/components/status-indicator";
+import { toast } from "@/components/toast";
 import { Toggle } from "@/components/toggle";
 
 import {
@@ -21,6 +28,7 @@ import {
 	circlesRouteSearchInput,
 	type FetchCirclesShape,
 } from "@/queries/circle";
+import { toggleFavoriteCircle } from "@/queries/favorites";
 import { COLLECTIONS_META_KEYS, serverMetaQueryOptions } from "@/queries/meta";
 import { resolveEffectiveSort } from "@/queries/search-helpers";
 
@@ -55,6 +63,7 @@ export const Route = createFileRoute("/")({
 					search: deps.search,
 					searchType: deps.searchType,
 					includeTracks: deps.includeTracks,
+					favoritesOnly: deps.favoritesOnly,
 					circleId: deps.circleId,
 					sort: deps.sort,
 				}),
@@ -114,7 +123,7 @@ function RouteComponent() {
 }
 
 function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
-	const { search, searchType, includeTracks, circleId, sort } = Route.useSearch();
+	const { search, searchType, includeTracks, favoritesOnly, circleId, sort } = Route.useSearch();
 
 	const hasSearch = Boolean(search?.trim());
 	const effectiveSort = resolveEffectiveSort(sort, hasSearch);
@@ -122,7 +131,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
 		to: "/",
 		debouncerKey: "HandleSearchChange",
-		currentSearch: { search, searchType, includeTracks, circleId, sort },
+		currentSearch: { search, searchType, includeTracks, favoritesOnly, circleId, sort },
 	});
 
 	return (
@@ -132,8 +141,8 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				className={cn(
 					"items-center gap-1",
 					isAdmin
-						? "grid-cols-[7rem_1fr_1fr_auto] md:grid-cols-[7rem_1fr_9.5rem_auto_auto]"
-						: "grid-cols-[7rem_1fr_1fr] md:grid-cols-[7rem_1fr_9.5rem_auto]",
+						? "grid-cols-[7rem_1fr_auto_auto] md:grid-cols-[7rem_1fr_9.5rem_auto_auto_auto]"
+						: "grid-cols-[7rem_1fr_auto_auto] md:grid-cols-[7rem_1fr_9.5rem_auto_auto]",
 				)}
 			>
 				<FilterSelect<SearchType>
@@ -167,12 +176,29 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				<Toggle
 					variant="outline"
 					title="Include tracks"
+					aria-label="Include tracks"
 					pressed={includeTracks}
-					className={isAdmin ? "col-span-2 md:col-span-1" : undefined}
 					onPressedChange={(p) => navigateWithSearch({ includeTracks: p })}
 				>
 					<span className="iconify lucide--music-2" aria-hidden="true" />
-					Include tracks
+					<span className="hidden sm:inline">Tracks</span>
+				</Toggle>
+
+				<Toggle
+					variant="outline"
+					title="Show favorited circles only"
+					aria-label="Favorites only"
+					pressed={favoritesOnly}
+					onPressedChange={(p) => navigateWithSearch({ favoritesOnly: p })}
+				>
+					<span
+						className={cn(
+							"iconify lucide--star",
+							favoritesOnly && "text-amber-500 dark:text-amber-400",
+						)}
+						aria-hidden="true"
+					/>
+					<span className="hidden sm:inline">Favorites</span>
 				</Toggle>
 
 				{isAdmin && (
@@ -197,6 +223,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 						search,
 						searchType,
 						includeTracks,
+						favoritesOnly,
 						circleId: undefined,
 						sort,
 					}}
@@ -216,10 +243,67 @@ function Results({
 	onEdit: (id: number) => void;
 	onDelete: (circle: { id: number; name: string }) => void;
 }) {
-	const { search, searchType, includeTracks, circleId, sort } = Route.useSearch();
+	const queryClient = useQueryClient();
+	const { search, searchType, includeTracks, favoritesOnly, circleId, sort } = Route.useSearch();
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
-		circlesInfiniteQueryOptions({ search, searchType, includeTracks, circleId, sort }),
+		circlesInfiniteQueryOptions({
+			search,
+			searchType,
+			includeTracks,
+			favoritesOnly,
+			circleId,
+			sort,
+		}),
 	);
+
+	const favoriteMutation = useMutation({
+		mutationFn: (vars: { circleId: number; favorited: boolean; circleName: string }) =>
+			toggleFavoriteCircle({
+				data: { circleId: vars.circleId, favorited: vars.favorited },
+			}),
+		onMutate: async ({ circleId: targetId, favorited }) => {
+			await queryClient.cancelQueries({ queryKey: ["circles"] });
+			const previous = queryClient.getQueriesData<InfiniteData<FetchCirclesShape>>({
+				queryKey: ["circles"],
+			});
+
+			queryClient.setQueriesData<InfiniteData<FetchCirclesShape>>(
+				{ queryKey: ["circles"] },
+				(old) => {
+					if (!old) return old;
+					return {
+						...old,
+						pages: old.pages.map((page) => ({
+							...page,
+							circles: page.circles.map((c) =>
+								c.id === targetId ? { ...c, isFavorited: favorited } : c,
+							),
+						})),
+					};
+				},
+			);
+
+			return { previous };
+		},
+		onError: (err, _vars, ctx) => {
+			if (ctx?.previous) {
+				for (const [key, value] of ctx.previous) {
+					queryClient.setQueryData(key, value);
+				}
+			}
+			toast.add({
+				type: "error",
+				title: err instanceof Error ? err.message : "Failed to update favorite",
+			});
+		},
+		onSuccess: (_res, vars) => {
+			void queryClient.invalidateQueries({ queryKey: ["favoriteCount"] });
+			void queryClient.invalidateQueries({ queryKey: ["notificationSettings"] });
+			if (favoritesOnly && !vars.favorited) {
+				void queryClient.invalidateQueries({ queryKey: ["circles"] });
+			}
+		},
+	});
 
 	const circles = data.pages.flatMap((p) => p.circles);
 
@@ -240,9 +324,17 @@ function Results({
 					megaLinks={circle.megaLinks}
 					infoLinks={circle.infoLinks}
 					hasMissing={circle.hasMissing}
+					isFavorited={circle.isFavorited}
 					releases={circle.releases}
 					deferred={index >= 6}
 					isAdmin={isAdmin}
+					onToggleFavorite={() =>
+						favoriteMutation.mutate({
+							circleId: circle.id,
+							favorited: !circle.isFavorited,
+							circleName: circle.name,
+						})
+					}
 					onEdit={() => onEdit(circle.id)}
 					onDelete={() => onDelete({ id: circle.id, name: circle.name })}
 				/>
@@ -260,13 +352,16 @@ function CircleLine({
 	megaLinks,
 	infoLinks,
 	hasMissing,
+	isFavorited,
 	deferred,
 	isAdmin,
+	onToggleFavorite,
 	onEdit,
 	onDelete,
 }: FetchCirclesShape["circles"][number] & {
 	deferred?: boolean;
 	isAdmin: boolean;
+	onToggleFavorite: () => void;
 	onEdit: () => void;
 	onDelete: () => void;
 }) {
@@ -289,6 +384,30 @@ function CircleLine({
 							Missing
 						</Button>
 					)}
+					<Button
+						type="button"
+						size="icon-sm"
+						variant="ghost"
+						aria-pressed={isFavorited}
+						aria-label={
+							isFavorited
+								? `Remove ${name} from favorites`
+								: `Favorite ${name} for release notifications`
+						}
+						title={
+							isFavorited
+								? "Favorited (notified on new releases)"
+								: "Favorite for release notifications"
+						}
+						onClick={onToggleFavorite}
+						className={cn(
+							isFavorited
+								? "text-amber-500 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300"
+								: "text-muted-foreground hover:text-foreground",
+						)}
+					>
+						<span className="iconify size-3.5 lucide--star" aria-hidden="true" />
+					</Button>
 					<CopyLinksButton
 						urls={megaLinks}
 						successMessage="Copied all links to clipboard"
