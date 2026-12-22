@@ -24,6 +24,8 @@ Copy [`.env.example`](./.env.example) to `.env.local` and fill in the required v
 - `R2_PUBLIC_URL` - Optional public Cloudflare R2 URL (custom domain or `r2.dev` URL) prepended to sharing channel cover image keys (when omitted, cover images are disabled)
 - `GITHUB_DISPATCH_TOKEN` - Optional fine-grained GitHub PAT (`Actions: Read and write` on the repository) used by the Worker to dispatch the unified pending-sync workflow when entries are created, updated, or approved
 - `GITHUB_REPO` / `GITHUB_SYNC_WORKFLOW` / `GITHUB_SYNC_REF` - Optional GitHub repository (`owner/repo`), workflow filename (default `sync-pending.yml`), and branch ref (default `master`) for `workflow_dispatch`
+- `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` - Optional Web Push VAPID credentials (generate with `pnpm --filter web vapid:generate`) for delivering browser/PWA push notifications
+- `NOTIFICATION_DISPATCH_SECRET` - Optional shared Bearer secret authenticating `POST /api/internal/notifications/dispatch` calls from the Go crawler
 
 ## Getting Started
 
@@ -61,6 +63,7 @@ The application will be available at `http://localhost:3000`.
 - `pnpm preview` - Build and preview locally (`vite preview`)
 - `pnpm cf-typegen` - Generate Cloudflare Worker binding types (`cf workers types`)
 - `pnpm seed:users` - Seed admin users from `ADMIN_USERS` (`tsx scripts/seed-users.ts`)
+- `pnpm vapid:generate` - Generate a Base64URL ECDSA P-256 VAPID keypair for Web Push notifications
 - `pnpm format` - Format code with `oxfmt`
 - `pnpm lint` - Lint code with `oxlint`
 - `pnpm check` - Run `oxlint`, `oxfmt --check`, and `tsc --noEmit`
@@ -103,4 +106,4 @@ src/
 
 ## Deployment
 
-Built with Vite and `@cloudflare/vite-plugin` (`vite build`), and deployed to Cloudflare Workers via `pnpm deploy` (`cf deploy`). Worker configuration and bindings (`HYPERDRIVE_CACHE_DISABLED`, `ASSETS` R2 bucket, and `IMAGES`) live in [`cloudflare.config.ts`](./cloudflare.config.ts). Ensure all required runtime secrets and environment variables from [`.env.example`](./.env.example) are configured in your Cloudflare Workers environment.
+Built with Vite and `@cloudflare/vite-plugin` (`vite build`), and deployed to Cloudflare Workers via `pnpm deploy` (`cf deploy`). Worker configuration and bindings (`HYPERDRIVE_CACHE_DISABLED`, `ASSETS` R2 bucket, `IMAGES`, and `NOTIFICATIONS_QUEUE`) live in [`cloudflare.config.ts`](./cloudflare.config.ts). Ensure all required runtime secrets and environment variables from [`.env.example`](./.env.example) are configured in your Cloudflare Workers environment, and provision the queue once with `pnpm --filter web exec cf queues create --queue-name dcidxr-notifications`.

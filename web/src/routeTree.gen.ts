@@ -27,6 +27,7 @@ import { Route as HelpMissingRouteImport } from './routes/help/missing'
 import { Route as HelpRequestsRouteImport } from './routes/help/requests'
 import { Route as HelpSharingRouteImport } from './routes/help/sharing'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiInternalNotificationsDispatchRouteImport } from './routes/api/internal/notifications/dispatch'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -118,6 +119,12 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiInternalNotificationsDispatchRoute =
+  ApiInternalNotificationsDispatchRouteImport.update({
+    id: '/api/internal/notifications/dispatch',
+    path: '/api/internal/notifications/dispatch',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -138,6 +145,7 @@ export interface FileRoutesByFullPath {
   '/help/requests': typeof HelpRequestsRoute
   '/help/sharing': typeof HelpSharingRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/internal/notifications/dispatch': typeof ApiInternalNotificationsDispatchRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -158,6 +166,7 @@ export interface FileRoutesByTo {
   '/help/requests': typeof HelpRequestsRoute
   '/help/sharing': typeof HelpSharingRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/internal/notifications/dispatch': typeof ApiInternalNotificationsDispatchRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -179,6 +188,7 @@ export interface FileRoutesById {
   '/help/requests': typeof HelpRequestsRoute
   '/help/sharing': typeof HelpSharingRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/internal/notifications/dispatch': typeof ApiInternalNotificationsDispatchRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -201,6 +211,7 @@ export interface FileRouteTypes {
     | '/help/requests'
     | '/help/sharing'
     | '/api/auth/$'
+    | '/api/internal/notifications/dispatch'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -221,6 +232,7 @@ export interface FileRouteTypes {
     | '/help/requests'
     | '/help/sharing'
     | '/api/auth/$'
+    | '/api/internal/notifications/dispatch'
   id:
     | '__root__'
     | '/'
@@ -241,6 +253,7 @@ export interface FileRouteTypes {
     | '/help/requests'
     | '/help/sharing'
     | '/api/auth/$'
+    | '/api/internal/notifications/dispatch'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -262,6 +275,7 @@ export interface RootRouteChildren {
   HelpRequestsRoute: typeof HelpRequestsRoute
   HelpSharingRoute: typeof HelpSharingRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiInternalNotificationsDispatchRoute: typeof ApiInternalNotificationsDispatchRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -392,6 +406,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/internal/notifications/dispatch': {
+      id: '/api/internal/notifications/dispatch'
+      path: '/api/internal/notifications/dispatch'
+      fullPath: '/api/internal/notifications/dispatch'
+      preLoaderRoute: typeof ApiInternalNotificationsDispatchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -414,6 +435,7 @@ const rootRouteChildren: RootRouteChildren = {
   HelpRequestsRoute: HelpRequestsRoute,
   HelpSharingRoute: HelpSharingRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiInternalNotificationsDispatchRoute: ApiInternalNotificationsDispatchRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

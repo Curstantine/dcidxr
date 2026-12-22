@@ -450,6 +450,7 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 		indexedCount := 0
 		crawledCount := 0
 		changedCount := 0
+		var releaseEvents []db.CircleReleaseEvent
 
 		// Index search_vector and clear pending_sync for circles with no MEGA links.
 		for _, idx := range noLinkIndices {
@@ -511,6 +512,19 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 			if diff.hasChanges() {
 				changedCount++
 			}
+			if len(diff.releasesToInsert) > 0 {
+				insertedNames := make([]string, len(diff.releasesToInsert))
+				for i, r := range diff.releasesToInsert {
+					insertedNames[i] = r.name
+				}
+				if added := db.FilterTrulyNewReleases(insertedNames, diff.toDeleteNames); len(added) > 0 {
+					releaseEvents = append(releaseEvents, db.CircleReleaseEvent{
+						CircleID:      a.row.id,
+						CircleName:    a.row.name,
+						AddedReleases: added,
+					})
+				}
+			}
 			slog.Info("synced targeted circle",
 				"circleId", a.row.id,
 				"circle", a.row.name,
@@ -542,6 +556,21 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 			}
 		}
 
+		var notifiedCount int64
+		if !cfg.SkipNotifications && len(releaseEvents) > 0 {
+			insertedNotifs, notifErr := db.InsertCircleReleaseNotifications(ctx, pool, releaseEvents)
+			if notifErr != nil {
+				slog.Error("failed to insert targeted collection release notifications", "events", len(releaseEvents), "err", notifErr)
+			} else {
+				notifiedCount = insertedNotifs
+				if insertedNotifs > 0 {
+					if dispatchErr := db.DispatchNotifications(ctx, cfg, nil); dispatchErr != nil {
+						slog.Error("failed to dispatch targeted push notifications", "notifications", insertedNotifs, "err", dispatchErr)
+					}
+				}
+			}
+		}
+
 		slog.Info("targeted collection sync complete",
 			"targets", len(targets),
 			"crawled", crawledCount,
@@ -549,6 +578,7 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 			"changed", changedCount,
 			"withoutLinks", len(noLinkIndices),
 			"failed", len(failedIndices),
+			"notifications", notifiedCount,
 		)
 
 		return errors.Join(syncErrs...)

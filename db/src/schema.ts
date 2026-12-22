@@ -69,6 +69,12 @@ export const syncEntityTypeEnum = pgEnum("sync_entity_type", [
 	"shared_release",
 	"upload_request",
 ]);
+export const notificationKindEnum = pgEnum("notification_kind", [
+	"collection_release",
+	"collection_status",
+	"upload_request_fulfilled",
+	"submission_reviewed",
+]);
 
 export type SharedLinkCheckStatus = "alive" | "dead" | "unknown";
 
@@ -84,6 +90,15 @@ export type SharedDownloadLink = {
 export type InfoLink = {
 	label: string;
 	url: string;
+};
+
+export type NotificationPayload = {
+	circleName?: string;
+	releaseNames?: string[];
+	totalAdded?: number;
+	status?: string;
+	channel?: string;
+	reviewNote?: string | null;
 };
 
 const sharedReleaseContentColumns = () => ({
@@ -523,5 +538,99 @@ export const statsCache = pgTable("stats_cache", {
 	computedAt: timestamp("computed_at", { withTimezone: true }).defaultNow().notNull(),
 	refreshingUntil: timestamp("refreshing_until", { withTimezone: true }),
 });
+
+export const userFavoriteCircle = pgTable(
+	"user_favorite_circle",
+	{
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		circleId: integer("circle_id")
+			.notNull()
+			.references(() => collectionCircle.id, { onDelete: "cascade" }),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.userId, table.circleId] }),
+		index("user_favorite_circles_circle_user_idx").on(table.circleId, table.userId),
+		index("user_favorite_circles_user_created_idx").on(table.userId, table.createdAt.desc()),
+	],
+);
+
+export const pushSubscription = pgTable(
+	"push_subscription",
+	{
+		id: serial("id").primaryKey(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		endpoint: text("endpoint").notNull(),
+		p256dh: text("p256dh").notNull(),
+		auth: text("auth").notNull(),
+		userAgent: text("user_agent"),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+		lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+		consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+	},
+	(table) => [
+		uniqueIndex("push_subscriptions_endpoint_idx").on(table.endpoint),
+		index("push_subscriptions_user_id_idx").on(table.userId),
+	],
+);
+
+export const userNotificationPreference = pgTable("user_notification_preference", {
+	userId: text("user_id")
+		.primaryKey()
+		.references(() => user.id, { onDelete: "cascade" }),
+	pushEnabled: boolean("push_enabled").notNull().default(true),
+	collectionReleases: boolean("collection_releases").notNull().default(true),
+	uploadRequestFulfilled: boolean("upload_request_fulfilled").notNull().default(true),
+	submissionReviewed: boolean("submission_reviewed").notNull().default(true),
+	updatedAt: timestamp("updated_at", { withTimezone: true })
+		.defaultNow()
+		.$onUpdate(() => /* @__PURE__ */ new Date())
+		.notNull(),
+});
+
+export const userNotification = pgTable(
+	"user_notification",
+	{
+		id: serial("id").primaryKey(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		kind: notificationKindEnum("kind").notNull(),
+		circleId: integer("circle_id").references(() => collectionCircle.id, {
+			onDelete: "set null",
+		}),
+		title: text("title").notNull(),
+		body: text("body").notNull(),
+		url: text("url").notNull(),
+		payload: jsonb("payload")
+			.$type<NotificationPayload>()
+			.notNull()
+			.default(sql`'{}'::jsonb`),
+		dedupeKey: text("dedupe_key"),
+		readAt: timestamp("read_at", { withTimezone: true }),
+		pushEnqueuedAt: timestamp("push_enqueued_at", { withTimezone: true }),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		index("user_notifications_user_created_idx").on(
+			table.userId,
+			table.createdAt.desc(),
+			table.id.desc(),
+		),
+		index("user_notifications_user_unread_idx")
+			.on(table.userId)
+			.where(sql`${table.readAt} IS NULL`),
+		uniqueIndex("user_notifications_user_dedupe_idx")
+			.on(table.userId, table.dedupeKey)
+			.where(sql`${table.dedupeKey} IS NOT NULL`),
+		index("user_notifications_pending_push_idx")
+			.on(table.createdAt)
+			.where(sql`${table.pushEnqueuedAt} IS NULL`),
+	],
+);
 
 export * from "./schema.auth.ts";

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Curstantine/dcidxr/crawler/internal/db"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
 )
 
@@ -321,5 +322,31 @@ func TestMatchExistingCirclesAndRenamePlan(t *testing.T) {
 	// 4. Unrelated circle with same base but different links & messageID does not steal DB row
 	if _, ok := matched["Foo (New)"]; ok {
 		t.Error("expected Foo (New) with differing links/messageID not to match id=40")
+	}
+}
+
+func TestDiffReleasesCapturesDeletedNamesForNotificationFiltering(t *testing.T) {
+	existing := []existingReleaseRow{
+		{ID: 1, Name: "[C103] Existing Album", MegaLink: "https://mega.nz/folder/old#1/folder/a", CircleID: 7},
+		{ID: 2, Name: "[C104] Stable Album", MegaLink: "https://mega.nz/folder/stable#1/folder/b", CircleID: 7},
+	}
+	incoming := []model.Release{
+		{Name: "[C103] Existing Album", Link: "https://mega.nz/folder/new#2/folder/a"},
+		{Name: "[C104] Stable Album", Link: "https://mega.nz/folder/stable#1/folder/b"},
+		{Name: "[C105] Truly New Album", Link: "https://mega.nz/folder/new#2/folder/c"},
+	}
+
+	diff := diffReleasesAndTracks(7, incoming, existing, map[int32][]string{})
+	if !slices.Equal(diff.toDeleteNames, []string{"[C103] Existing Album"}) {
+		t.Fatalf("toDeleteNames = %v, want [[C103] Existing Album]", diff.toDeleteNames)
+	}
+
+	insertedNames := make([]string, len(diff.releasesToInsert))
+	for i, r := range diff.releasesToInsert {
+		insertedNames[i] = r.name
+	}
+	trulyNew := db.FilterTrulyNewReleases(insertedNames, diff.toDeleteNames)
+	if !slices.Equal(trulyNew, []string{"[C105] Truly New Album"}) {
+		t.Fatalf("FilterTrulyNewReleases = %v, want [[C105] Truly New Album]", trulyNew)
 	}
 }

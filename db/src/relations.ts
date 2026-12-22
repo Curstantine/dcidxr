@@ -15,6 +15,13 @@ export const relations = defineRelations(schema, (r) => ({
 		submissions: r.many.sharedReleaseSubmission({ alias: "submitted_by" }),
 		reviewedSubmissions: r.many.sharedReleaseSubmission({ alias: "reviewed_by" }),
 		uploadRequests: r.many.uploadRequest(),
+		favoriteCircles: r.many.userFavoriteCircle(),
+		pushSubscriptions: r.many.pushSubscription(),
+		notificationPreference: r.one.userNotificationPreference({
+			from: r.user.id,
+			to: r.userNotificationPreference.userId,
+		}),
+		notifications: r.many.userNotification(),
 	},
 	sharedRelease: {
 		submissions: r.many.sharedReleaseSubmission(),
@@ -73,6 +80,40 @@ export const relations = defineRelations(schema, (r) => ({
 		tracks: r.many.collectionTrack(),
 		missingDiscographies: r.many.missingDiscography(),
 		changeLogs: r.many.changeLog(),
+		favoritedBy: r.many.userFavoriteCircle(),
+		notifications: r.many.userNotification(),
+	},
+	userFavoriteCircle: {
+		user: r.one.user({
+			from: r.userFavoriteCircle.userId,
+			to: r.user.id,
+		}),
+		circle: r.one.collectionCircle({
+			from: r.userFavoriteCircle.circleId,
+			to: r.collectionCircle.id,
+		}),
+	},
+	pushSubscription: {
+		user: r.one.user({
+			from: r.pushSubscription.userId,
+			to: r.user.id,
+		}),
+	},
+	userNotificationPreference: {
+		user: r.one.user({
+			from: r.userNotificationPreference.userId,
+			to: r.user.id,
+		}),
+	},
+	userNotification: {
+		user: r.one.user({
+			from: r.userNotification.userId,
+			to: r.user.id,
+		}),
+		circle: r.one.collectionCircle({
+			from: r.userNotification.circleId,
+			to: r.collectionCircle.id,
+		}),
 	},
 	missingDiscography: {
 		circle: r.one.collectionCircle({

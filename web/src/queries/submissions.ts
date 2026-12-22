@@ -55,6 +55,10 @@ import {
 } from "./validation-helpers";
 
 import { db } from "@/db";
+import {
+	createPersonalAccountNotification,
+	triggerPendingPushDispatch,
+} from "@/notifications/dispatch";
 
 export const MAX_PENDING_SUBMISSIONS_PER_USER = 10;
 const PAGE_SIZE = 30;
@@ -750,6 +754,8 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 					.where(eq(sharedReleaseSubmission.id, data.id));
 
 				let fulfilledRequestId: number | null = null;
+				let fulfilledRequestedByUserId: string | null = null;
+				let fulfilledRequestTitle: string | null = null;
 				if (existing.requestId !== null) {
 					const [fulfilled] = await tx
 						.update(uploadRequest)
@@ -766,11 +772,50 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 								sql`${uploadRequest.fulfilledReleaseId} IS NULL`,
 							),
 						)
-						.returning({ id: uploadRequest.id });
+						.returning({
+							id: uploadRequest.id,
+							requestedByUserId: uploadRequest.requestedByUserId,
+							title: uploadRequest.title,
+						});
 					fulfilledRequestId = fulfilled?.id ?? null;
+					fulfilledRequestedByUserId = fulfilled?.requestedByUserId ?? null;
+					fulfilledRequestTitle = fulfilled?.title ?? null;
 				}
 
-				return { ...inserted, fulfilledRequestId };
+				let notified = false;
+				const releaseUrl = `/${inserted.channel}?search=${encodeURIComponent(inserted.title)}`;
+				if (existing.submittedByUserId && existing.submittedByUserId !== adminId) {
+					notified =
+						(await createPersonalAccountNotification(tx, {
+							userId: existing.submittedByUserId,
+							kind: "submission_reviewed",
+							title: "Submission approved",
+							body: `"${inserted.title}" was published to ${inserted.channel}.`,
+							url: releaseUrl,
+							payload: { channel: inserted.channel, reviewNote },
+							dedupeKey: `submission_reviewed:${data.id}:approved`,
+						})) || notified;
+				}
+
+				if (
+					fulfilledRequestId !== null &&
+					fulfilledRequestedByUserId &&
+					fulfilledRequestedByUserId !== adminId &&
+					fulfilledRequestedByUserId !== existing.submittedByUserId
+				) {
+					notified =
+						(await createPersonalAccountNotification(tx, {
+							userId: fulfilledRequestedByUserId,
+							kind: "upload_request_fulfilled",
+							title: "Upload request fulfilled",
+							body: `Your request "${fulfilledRequestTitle ?? inserted.title}" has been fulfilled.`,
+							url: releaseUrl,
+							payload: { channel: inserted.channel },
+							dedupeKey: `upload_request_fulfilled:${fulfilledRequestId}`,
+						})) || notified;
+				}
+
+				return { ...inserted, fulfilledRequestId, notified };
 			});
 
 			const removedKeys = previousImages.filter((k) => !images.includes(k));
@@ -785,7 +830,18 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 				label: result.title,
 			});
 
-			return { ...result, syncQueued: true, hasPendingLinks };
+			if (result.notified) {
+				triggerPendingPushDispatch();
+			}
+
+			return {
+				id: result.id,
+				title: result.title,
+				channel: result.channel,
+				fulfilledRequestId: result.fulfilledRequestId,
+				syncQueued: true,
+				hasPendingLinks,
+			};
 		} catch (error) {
 			rethrowDbConstraintError(error, "Failed to approve submission due to a conflict.");
 		}
@@ -810,9 +866,14 @@ export const rejectSharedReleaseSubmission = createServerFn({ method: "POST" })
 		const reviewNote = normalizeNullableText(data.reviewNote);
 		const reviewedAt = new Date();
 
-		const result = await db.execute<{ id: number; images: string[] }>(sql`
+		const result = await db.execute<{
+			id: number;
+			images: string[];
+			submitted_by_user_id: string | null;
+			title: string;
+		}>(sql`
 			WITH target AS (
-				SELECT id, images
+				SELECT id, images, submitted_by_user_id, title
 				FROM ${sharedReleaseSubmission}
 				WHERE id = ${data.id} AND status = 'pending'
 				FOR UPDATE
@@ -826,7 +887,7 @@ export const rejectSharedReleaseSubmission = createServerFn({ method: "POST" })
 				updated_at = ${reviewedAt}
 			FROM target
 			WHERE s.id = target.id
-			RETURNING s.id, target.images
+			RETURNING s.id, target.images, target.submitted_by_user_id, target.title
 		`);
 
 		const rejected = result.rows[0];
@@ -848,6 +909,23 @@ export const rejectSharedReleaseSubmission = createServerFn({ method: "POST" })
 
 		if (rejected.images.length > 0) {
 			await deleteUnreferencedR2Keys(rejected.images);
+		}
+
+		if (rejected.submitted_by_user_id && rejected.submitted_by_user_id !== adminId) {
+			const notified = await createPersonalAccountNotification(db, {
+				userId: rejected.submitted_by_user_id,
+				kind: "submission_reviewed",
+				title: "Submission rejected",
+				body: reviewNote
+					? `"${rejected.title}" was rejected: ${reviewNote}`
+					: `"${rejected.title}" was rejected.`,
+				url: "/submissions?status=rejected",
+				payload: { reviewNote },
+				dedupeKey: `submission_reviewed:${data.id}:rejected`,
+			});
+			if (notified) {
+				triggerPendingPushDispatch();
+			}
 		}
 
 		return { ok: true };

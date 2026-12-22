@@ -74,6 +74,16 @@ function RouteComponent() {
 								</code>{" "}
 								and are not sent to external analytics services.
 							</li>
+							<li>
+								<strong className="font-medium text-foreground">
+									Favorites &amp; push notifications:
+								</strong>{" "}
+								Your favorited collection circles, notification preferences, and
+								(when you opt in) browser Web Push subscription endpoints and
+								encryption keys are stored with your account solely to deliver
+								release notifications and can be removed at any time in notification
+								settings.
+							</li>
 						</ul>
 					</div>
 

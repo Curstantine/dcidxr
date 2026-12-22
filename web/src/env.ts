@@ -22,6 +22,10 @@ export const env = createEnv({
 		GITHUB_REPO: z.optional(z.string()),
 		GITHUB_SYNC_WORKFLOW: z.optional(z.string()),
 		GITHUB_SYNC_REF: z.optional(z.string()),
+		VAPID_PUBLIC_KEY: z.optional(z.string()),
+		VAPID_PRIVATE_KEY: z.optional(z.string()),
+		VAPID_SUBJECT: z.optional(z.string()),
+		NOTIFICATION_DISPATCH_SECRET: z.optional(z.string()),
 	},
 
 	/**
