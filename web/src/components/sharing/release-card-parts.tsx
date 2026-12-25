@@ -3,6 +3,7 @@ import { cn } from "cn";
 import { Badge, badgeVariants } from "@/components/badge";
 import { Button } from "@/components/button";
 import { DownloadHostIcon } from "@/components/download-host-icon";
+import { ResultListItem } from "@/components/results-list";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/tooltip";
 
 import type { InfoLink, SharedDownloadLink } from "db/schema";
@@ -14,6 +15,7 @@ import { renderTextWithLinks } from "@/utils/links";
 
 import type { RequestFormatKind } from "@/types/requests";
 import type { ShareFormatKind } from "@/types/sharing";
+import type { ReactNode } from "react";
 
 import { useCachedImageLoad } from "@/hooks/use-cached-image";
 
@@ -397,5 +399,44 @@ export function ReleaseCoverThumbnail({
 				</span>
 			)}
 		</button>
+	);
+}
+
+export function ReleaseCardLayout({
+	images,
+	title,
+	index,
+	deferred,
+	showCovers,
+	onOpenLightbox,
+	children,
+}: {
+	images: string[];
+	title: string;
+	index: number;
+	deferred?: boolean;
+	showCovers: boolean;
+	onOpenLightbox: (images: string[], title: string) => void;
+	children: ReactNode;
+}) {
+	const hasCover = showCovers && images.length > 0;
+
+	return (
+		<ResultListItem deferred={deferred}>
+			{hasCover ? (
+				<div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+					<ReleaseCoverThumbnail
+						images={images}
+						title={title}
+						index={index}
+						size="md"
+						onOpenLightbox={onOpenLightbox}
+					/>
+					<div className="min-w-0 flex-1">{children}</div>
+				</div>
+			) : (
+				children
+			)}
+		</ResultListItem>
 	);
 }
