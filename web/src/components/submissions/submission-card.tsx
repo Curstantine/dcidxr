@@ -1,5 +1,7 @@
 import { Link } from "@tanstack/react-router";
 
+import { m } from "@/paraglide/messages";
+
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { ResultListItem } from "@/components/results-list";
@@ -17,6 +19,7 @@ import type { SubmissionItem } from "@/queries/submissions";
 import { formatDateDisplay } from "@/utils/date";
 import { getShareChannelTag, getSubmissionStatusLabel } from "@/utils/grammar";
 import { renderTextWithLinks } from "@/utils/links";
+import { renderRichMessage } from "@/utils/rich-text";
 
 const STATUS_BADGE_VARIANT: Record<
 	SubmissionItem["status"],
@@ -91,8 +94,8 @@ export function SubmissionCard({
 								type="button"
 								size="icon-sm"
 								variant="outline"
-								aria-label={`Edit ${displayTitle}`}
-								title="Edit"
+								aria-label={m.common_edit_item({ name: displayTitle })}
+								title={m.common_edit()}
 								onClick={() => onEditPending(item)}
 							>
 								<span className="iconify lucide--pencil" aria-hidden="true" />
@@ -101,8 +104,8 @@ export function SubmissionCard({
 								type="button"
 								size="icon-sm"
 								variant="default"
-								aria-label={`Approve ${displayTitle}`}
-								title="Approve"
+								aria-label={m.submissions_approve_aria({ title: displayTitle })}
+								title={m.submissions_approve()}
 								onClick={() => onQuickApprove(item)}
 							>
 								<span className="iconify lucide--check" aria-hidden="true" />
@@ -111,8 +114,8 @@ export function SubmissionCard({
 								type="button"
 								size="icon-sm"
 								variant="destructive"
-								aria-label={`Reject ${displayTitle}`}
-								title="Reject"
+								aria-label={m.submissions_reject_aria({ title: displayTitle })}
+								title={m.submissions_reject()}
 								onClick={() => onReject(item)}
 							>
 								<span className="iconify lucide--x" aria-hidden="true" />
@@ -126,8 +129,8 @@ export function SubmissionCard({
 								type="button"
 								size="icon-sm"
 								variant="outline"
-								aria-label={`Edit ${displayTitle}`}
-								title="Edit"
+								aria-label={m.common_edit_item({ name: displayTitle })}
+								title={m.common_edit()}
 								onClick={() => onEditPending(item)}
 							>
 								<span className="iconify lucide--pencil" aria-hidden="true" />
@@ -136,8 +139,8 @@ export function SubmissionCard({
 								type="button"
 								size="icon-sm"
 								variant="destructive"
-								aria-label={`Withdraw ${displayTitle}`}
-								title="Withdraw"
+								aria-label={m.submissions_withdraw_aria({ title: displayTitle })}
+								title={m.submissions_withdraw()}
 								onClick={() => onWithdrawPending(item)}
 							>
 								<span className="iconify lucide--trash-2" aria-hidden="true" />
@@ -150,23 +153,31 @@ export function SubmissionCard({
 			<div className="flex flex-wrap items-center gap-1 pb-2 text-xs text-muted-foreground">
 				{created.label && (
 					<span>
-						Submitted <time dateTime={created.iso}>{created.label}</time>
+						{renderRichMessage(m.submissions_submitted_on({ date: created.label }), {
+							date: (children) => <time dateTime={created.iso}>{children}</time>,
+						})}
 					</span>
 				)}
 				{isAdmin ? (
 					<>
 						<span>•</span>
 						<span>
-							by{" "}
-							<span className="text-foreground">
-								{item.submittedBy
-									? `${item.submittedBy.name}${item.submittedBy.email ? ` (${item.submittedBy.email})` : ""}`
-									: "Deleted user"}
-							</span>
+							{renderRichMessage(
+								m.common_by_author_rich({
+									name: item.submittedBy
+										? `${item.submittedBy.name}${item.submittedBy.email ? ` (${item.submittedBy.email})` : ""}`
+										: m.common_deleted_user(),
+								}),
+								{
+									author: (children) => (
+										<span className="text-foreground">{children}</span>
+									),
+								},
+							)}
 						</span>
 						{item.isAnonymous && (
 							<Badge variant="outline" className="ml-1">
-								Anonymous
+								{m.common_anonymous()}
 							</Badge>
 						)}
 					</>
@@ -174,17 +185,25 @@ export function SubmissionCard({
 					<>
 						<span>•</span>
 						<span>
-							Posting as{" "}
-							<span className="text-foreground">
-								{item.isAnonymous ? "Anonymous" : (item.submittedBy?.name ?? "You")}
-							</span>
+							{renderRichMessage(
+								m.submissions_posting_as({
+									name: item.isAnonymous
+										? m.common_anonymous()
+										: (item.submittedBy?.name ?? m.common_you()),
+								}),
+								{
+									author: (children) => (
+										<span className="text-foreground">{children}</span>
+									),
+								},
+							)}
 						</span>
 					</>
 				)}
 				{item.genre && (
 					<>
 						<span>•</span>
-						<span>Genre: {item.genre}</span>
+						<span>{m.common_genre_value({ genre: item.genre })}</span>
 					</>
 				)}
 			</div>
@@ -194,7 +213,7 @@ export function SubmissionCard({
 			{item.uploadRequest && (
 				<div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-md border border-border/60 bg-muted/40 px-2 py-1 text-xs text-muted-foreground">
 					<span className="iconify size-3 lucide--git-pull-request" aria-hidden="true" />
-					<span>Fulfilling request:</span>
+					<span>{m.submissions_fulfilling_request()}</span>
 					<Link
 						to="/requests"
 						search={{
@@ -223,14 +242,59 @@ export function SubmissionCard({
 			{item.status !== "pending" && (
 				<div className="mt-2 flex flex-col gap-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
 					<div>
-						{item.status === "approved" ? "Approved" : "Rejected"}
-						{item.reviewedBy ? ` by ${item.reviewedBy.name}` : ""}
-						{reviewed?.label ? (
-							<>
-								{" "}
-								on <time dateTime={reviewed.iso}>{reviewed.label}</time>
-							</>
-						) : null}
+						{item.status === "approved"
+							? item.reviewedBy && reviewed?.label
+								? renderRichMessage(
+										m.submissions_approved_by_on({
+											name: item.reviewedBy.name,
+											date: reviewed.label,
+										}),
+										{
+											date: (children) => (
+												<time dateTime={reviewed.iso}>{children}</time>
+											),
+										},
+									)
+								: item.reviewedBy
+									? m.submissions_approved_by({ name: item.reviewedBy.name })
+									: reviewed?.label
+										? renderRichMessage(
+												m.submissions_approved_on({ date: reviewed.label }),
+												{
+													date: (children) => (
+														<time dateTime={reviewed.iso}>
+															{children}
+														</time>
+													),
+												},
+											)
+										: m.submissions_approved_plain()
+							: item.reviewedBy && reviewed?.label
+								? renderRichMessage(
+										m.submissions_rejected_by_on({
+											name: item.reviewedBy.name,
+											date: reviewed.label,
+										}),
+										{
+											date: (children) => (
+												<time dateTime={reviewed.iso}>{children}</time>
+											),
+										},
+									)
+								: item.reviewedBy
+									? m.submissions_rejected_by({ name: item.reviewedBy.name })
+									: reviewed?.label
+										? renderRichMessage(
+												m.submissions_rejected_on({ date: reviewed.label }),
+												{
+													date: (children) => (
+														<time dateTime={reviewed.iso}>
+															{children}
+														</time>
+													),
+												},
+											)
+										: m.submissions_rejected_plain()}
 					</div>
 					{item.reviewNote && (
 						<p className="rounded-md border border-border/60 bg-muted/40 px-2.5 py-1.5 whitespace-pre-line text-foreground">

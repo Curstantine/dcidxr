@@ -137,7 +137,7 @@ export function UploaderLeaderboard({
 
 			{visibleEntries.length === 0 ? (
 				<div className="py-6 text-center text-xs text-muted-foreground">
-					No attributed uploads in this timeframe yet.
+					{m.stats_leaderboard_empty()}
 				</div>
 			) : (
 				<div
@@ -148,8 +148,13 @@ export function UploaderLeaderboard({
 				>
 					<table className="stats-leaderboard-table w-full text-xs">
 						<caption id={captionId} className="sr-only">
-							Top uploaders for {channel === "all" ? "all sharing channels" : channel}{" "}
-							({timeframe})
+							{m.stats_leaderboard_caption({
+								channel:
+									channel === "all"
+										? m.stats_leaderboard_all_channels()
+										: channel,
+								timeframe,
+							})}
 						</caption>
 						<thead className="bg-muted/80 text-left text-[0.7rem] text-muted-foreground backdrop-blur-xs">
 							<tr>
@@ -163,37 +168,37 @@ export function UploaderLeaderboard({
 									scope="col"
 									className="border-b border-border px-2.5 py-1.5 font-normal"
 								>
-									Uploader
+									{m.stats_col_uploader()}
 								</th>
 								<th
 									scope="col"
 									className="w-40 border-b border-border px-2.5 py-1.5 font-normal"
 								>
-									Distribution
+									{m.stats_col_distribution()}
 								</th>
 								<th
 									scope="col"
 									className="w-20 border-b border-border px-2.5 py-1.5 text-right font-normal"
 								>
-									Uploads
+									{m.stats_col_uploads()}
 								</th>
 								<th
 									scope="col"
 									className="w-16 border-b border-border px-2.5 py-1.5 text-right font-normal"
 								>
-									Share
+									{m.stats_col_share()}
 								</th>
 								<th
 									scope="col"
 									className="w-20 border-b border-border px-2.5 py-1.5 text-right font-normal"
 								>
-									Lossless
+									{m.stats_col_lossless()}
 								</th>
 								<th
 									scope="col"
 									className="w-28 border-b border-border px-2.5 py-1.5 text-right font-normal"
 								>
-									Last upload
+									{m.stats_col_last_upload()}
 								</th>
 							</tr>
 						</thead>
@@ -219,7 +224,10 @@ export function UploaderLeaderboard({
 										key={entry.name}
 										className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-muted/30"
 									>
-										<td data-label="Rank" className="px-2.5 py-2 tabular-nums">
+										<td
+											data-label={m.stats_col_rank()}
+											className="px-2.5 py-2 tabular-nums"
+										>
 											<span
 												className={cn(
 													"inline-flex size-5 items-center justify-center rounded-sm border text-[0.65rem] font-medium",
@@ -238,13 +246,21 @@ export function UploaderLeaderboard({
 										>
 											{entry.name}
 										</th>
-										<td data-label="Mix" className="px-2.5 py-2">
+										<td data-label={m.stats_col_mix()} className="px-2.5 py-2">
 											<div
 												className="h-2 w-full min-w-24 overflow-hidden rounded-full bg-muted"
 												title={
 													channel === "all"
-														? `Upload: ${entry.upload} | OST: ${entry.ost} | Misc: ${entry.misc}`
-														: `${NUMBER_FORMAT.format(entry.total)} releases`
+														? m.stats_mix_tooltip_all({
+																upload: entry.upload,
+																ost: entry.ost,
+																misc: entry.misc,
+															})
+														: m.stats_mix_tooltip_channel({
+																count: NUMBER_FORMAT.format(
+																	entry.total,
+																),
+															})
 												}
 											>
 												{channel === "all" ? (
@@ -286,19 +302,19 @@ export function UploaderLeaderboard({
 											</div>
 										</td>
 										<td
-											data-label="Uploads"
+											data-label={m.stats_col_uploads()}
 											className="px-2.5 py-2 text-right font-medium text-foreground tabular-nums"
 										>
 											{NUMBER_FORMAT.format(entry.total)}
 										</td>
 										<td
-											data-label="Share"
+											data-label={m.stats_col_share()}
 											className="px-2.5 py-2 text-right text-muted-foreground tabular-nums"
 										>
 											{entry.sharePct.toFixed(1)}%
 										</td>
 										<td
-											data-label="Lossless"
+											data-label={m.stats_col_lossless()}
 											className="px-2.5 py-2 text-right tabular-nums"
 										>
 											<Badge variant="outline" className="font-normal">
@@ -306,7 +322,7 @@ export function UploaderLeaderboard({
 											</Badge>
 										</td>
 										<td
-											data-label="Last upload"
+											data-label={m.stats_col_last_upload()}
 											className="px-2.5 py-2 text-right whitespace-nowrap text-muted-foreground tabular-nums"
 										>
 											{lastDate.iso ? (
@@ -328,13 +344,16 @@ export function UploaderLeaderboard({
 			<div className="flex flex-wrap items-center justify-between gap-2 text-[0.7rem] text-muted-foreground">
 				<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
 					<span className="tabular-nums">
-						{NUMBER_FORMAT.format(slice.uniqueUploaders)} named uploaders &middot;{" "}
-						{NUMBER_FORMAT.format(slice.attributedTotal)} attributed releases
+						{m.stats_named_uploaders_summary({
+							uploaders: NUMBER_FORMAT.format(slice.uniqueUploaders),
+							releases: NUMBER_FORMAT.format(slice.attributedTotal),
+						})}
 					</span>
 					{slice.anonymousTotal > 0 ? (
 						<span className="tabular-nums">
-							({NUMBER_FORMAT.format(slice.anonymousTotal)} anonymous/unattributed
-							excluded)
+							{m.stats_anonymous_excluded({
+								count: NUMBER_FORMAT.format(slice.anonymousTotal),
+							})}
 						</span>
 					) : null}
 					{channel === "all" ? (
@@ -372,7 +391,7 @@ export function UploaderLeaderboard({
 						className="h-6 px-2 text-[0.7rem]"
 						onClick={() => setShowAll((prev) => !prev)}
 					>
-						{showAll ? "Show top 10" : `Show top ${slice.entries.length}`}
+						{m.stats_show_top({ count: showAll ? 10 : slice.entries.length })}
 					</Button>
 				) : null}
 			</div>

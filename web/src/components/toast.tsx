@@ -2,6 +2,8 @@ import { Toast as ToastPrimitive } from "@base-ui/react/toast";
 import { cn } from "cn";
 import * as React from "react";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 
 const toast = ToastPrimitive.createToastManager();
@@ -111,7 +113,7 @@ function ToastClose({
 	return (
 		<ToastPrimitive.Close
 			data-slot="toast-close"
-			aria-label="Close toast"
+			aria-label={m.common_close_toast()}
 			render={render}
 			className={cn(
 				"relative shrink-0 text-muted-foreground after:absolute after:-inset-2 after:content-[''] hover:text-foreground",

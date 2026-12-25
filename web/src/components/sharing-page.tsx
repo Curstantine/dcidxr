@@ -2,6 +2,8 @@ import { noop, type QueryClient, useSuspenseInfiniteQuery } from "@tanstack/reac
 import { cn } from "cn";
 import { lazy, Suspense, useCallback, useState } from "react";
 
+import { m } from "@/paraglide/messages";
+
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
@@ -276,16 +278,18 @@ function SharingForm({
 					name="searchType"
 					items={getShareSearchTypeItems()}
 					value={searchType}
-					ariaLabel="Search type"
-					placeholder="Query"
+					ariaLabel={m.common_search_type()}
+					placeholder={m.common_query()}
 					onValueChange={(value) => navigateWithSearch({ searchType: value })}
 				/>
 
 				<SearchInput
 					id={`${channel}-search-input`}
-					label={`Search ${getShareChannelHeading(channel)} releases`}
+					label={m.sharing_search_label({ channel: getShareChannelHeading(channel) })}
 					inputRef={inputRef}
-					placeholder={`Search ${getShareChannelTag(channel)}...`}
+					placeholder={m.sharing_search_placeholder({
+						channel: getShareChannelTag(channel),
+					})}
 					defaultValue={search}
 					// className="col-span-2 sm:col-span-4 lg:col-span-1"
 					className="order-998 col-span-3 sm:col-span-5 lg:order-[unset] lg:col-span-1"
@@ -296,8 +300,8 @@ function SharingForm({
 					name="format"
 					items={getShareFormatItems()}
 					value={format}
-					ariaLabel="Audio format"
-					placeholder="Format"
+					ariaLabel={m.sharing_audio_format_aria()}
+					placeholder={m.common_format()}
 					onValueChange={(value) => navigateWithSearch({ format: value })}
 				/>
 
@@ -305,8 +309,8 @@ function SharingForm({
 					name="linkStatus"
 					items={getShareLinkStatusItems()}
 					value={linkStatus}
-					ariaLabel="Link status"
-					placeholder="Links"
+					ariaLabel={m.sharing_link_status_aria()}
+					placeholder={m.common_links()}
 					triggerClassName="col-span-2 sm:col-span-1"
 					onValueChange={(value) => navigateWithSearch({ linkStatus: value })}
 				/>
@@ -320,13 +324,13 @@ function SharingForm({
 
 				<Toggle
 					variant="outline"
-					title="Show covers"
+					title={m.common_show_covers()}
 					pressed={showCovers}
 					className="col-span-2 lg:col-span-1"
 					onPressedChange={onShowCoversChange}
 				>
 					<span className="iconify lucide--images" aria-hidden="true" />
-					Show covers
+					{m.common_show_covers()}
 				</Toggle>
 
 				<Button
@@ -334,10 +338,14 @@ function SharingForm({
 					size="icon"
 					aria-label={
 						isAdmin
-							? `Add ${getShareChannelHeading(channel)} release`
-							: `Submit release to ${getShareChannelTag(channel)}`
+							? m.sharing_add_release_aria({
+									channel: getShareChannelHeading(channel),
+								})
+							: m.sharing_submit_release_aria({
+									channel: getShareChannelTag(channel),
+								})
 					}
-					title={isAdmin ? "Add release" : "Submit release for approval"}
+					title={isAdmin ? m.sharing_add_release() : m.sharing_submit_for_approval()}
 					className="order-last"
 					onClick={onOpenCreate}
 				>
@@ -347,7 +355,7 @@ function SharingForm({
 
 			{releaseId !== undefined && (
 				<ActiveFilterBanner
-					message="Showing linked release"
+					message={m.sharing_showing_linked_release()}
 					clearTo={routePath}
 					clearSearch={{
 						search,
@@ -357,7 +365,7 @@ function SharingForm({
 						releaseId: undefined,
 						sort,
 					}}
-					clearLabel="Show all"
+					clearLabel={m.common_show_all()}
 				/>
 			)}
 		</>
@@ -409,7 +417,7 @@ function SharingResults({
 		<TooltipProvider delay={250}>
 			<InfiniteResultsSection
 				isEmpty={releases.length === 0}
-				emptyMessage="No releases found"
+				emptyMessage={m.sharing_empty()}
 				hasNextPage={hasNextPage}
 				isFetchingNextPage={isFetchingNextPage}
 				onFetchNextPage={() => fetchNextPage()}
@@ -475,7 +483,7 @@ function SharedReleaseCard({
 					<ReleaseFormatBadge format={item.format} formatKind={item.formatKind} />
 					{item.linkStatus === "dead" && (
 						<Badge variant="destructive" className="cursor-default">
-							Dead links
+							{m.sharing_dead_links()}
 						</Badge>
 					)}
 				</div>
@@ -485,9 +493,9 @@ function SharedReleaseCard({
 					{isAdmin && (
 						<AdminCardActions
 							onEdit={() => onEdit(item)}
-							editLabel={`Edit ${displayTitle}`}
+							editLabel={m.common_edit_item({ name: displayTitle })}
 							onDelete={() => onDelete(item)}
-							deleteLabel={`Delete ${displayTitle}`}
+							deleteLabel={m.common_delete_item({ name: displayTitle })}
 						/>
 					)}
 				</div>
@@ -498,13 +506,13 @@ function SharedReleaseCard({
 				{item.authorName && (
 					<>
 						<span>•</span>
-						<span>by {item.authorName}</span>
+						<span>{m.common_by_author({ name: item.authorName })}</span>
 					</>
 				)}
 				{item.genre && (
 					<>
 						<span>•</span>
-						<span>Genre: {item.genre}</span>
+						<span>{m.common_genre_value({ genre: item.genre })}</span>
 					</>
 				)}
 			</div>

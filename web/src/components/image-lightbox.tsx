@@ -1,6 +1,8 @@
 import { cn } from "cn";
 import { type KeyboardEvent, useEffect, useId, useRef } from "react";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 
 import { useCachedImageLoad } from "@/hooks/use-cached-image";
@@ -136,7 +138,7 @@ export function ImageLightbox({
 								variant="ghost"
 								size="icon-sm"
 								autoFocus
-								aria-label="Close"
+								aria-label={m.common_close()}
 								onClick={() => dialogRef.current?.close()}
 							>
 								<span className="iconify lucide--x" aria-hidden="true" />
@@ -150,7 +152,7 @@ export function ImageLightbox({
 								type="button"
 								variant="secondary"
 								size="icon"
-								aria-label="Previous image"
+								aria-label={m.lightbox_previous_image()}
 								onClick={() => handleStep(-1)}
 								className="absolute left-2 z-10 opacity-85 hover:opacity-100"
 							>
@@ -175,7 +177,9 @@ export function ImageLightbox({
 							ref={imgRef}
 							src={currentImage}
 							alt={
-								total > 1 ? `${title} (image ${safeIndex + 1} of ${total})` : title
+								total > 1
+									? m.lightbox_image_alt({ title, index: safeIndex + 1, total })
+									: title
 							}
 							decoding="async"
 							fetchPriority="high"
@@ -192,7 +196,7 @@ export function ImageLightbox({
 								type="button"
 								variant="secondary"
 								size="icon"
-								aria-label="Next image"
+								aria-label={m.lightbox_next_image()}
 								onClick={() => handleStep(1)}
 								className="absolute right-2 z-10 opacity-85 hover:opacity-100"
 							>
@@ -210,7 +214,10 @@ export function ImageLightbox({
 								<button
 									key={`${url}-${idx}`}
 									type="button"
-									aria-label={`View image ${idx + 1} of ${total}`}
+									aria-label={m.lightbox_view_image_aria({
+										index: idx + 1,
+										total,
+									})}
 									aria-current={idx === safeIndex ? "true" : undefined}
 									onClick={() => onIndexChange(idx)}
 									className={cn(

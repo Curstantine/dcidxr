@@ -161,7 +161,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				id="changelog-search-input"
 				label={m.changelog_search_label()}
 				inputRef={inputRef}
-				placeholder="Search changelog..."
+				placeholder={m.changelog_search_placeholder()}
 				defaultValue={search}
 				className={cn(
 					"order-998 md:col-span-1 md:order-[unset]",
@@ -174,8 +174,8 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				name="action"
 				items={getChangeLogActionItems()}
 				value={action}
-				ariaLabel="Action filter"
-				placeholder="Action"
+				ariaLabel={m.changelog_action_filter_aria()}
+				placeholder={m.common_action()}
 				onValueChange={(value) => navigateWithSearch({ action: value })}
 			/>
 
@@ -190,8 +190,8 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				<Button
 					type="button"
 					size="icon"
-					aria-label="Add changelog entry"
-					title="Add changelog entry"
+					aria-label={m.changelog_add_entry()}
+					title={m.changelog_add_entry()}
 					className="order-last"
 					onClick={onOpenCreate}
 				>
@@ -222,7 +222,7 @@ function Results({
 	return (
 		<InfiniteResultsSection
 			isEmpty={entries.length === 0}
-			emptyMessage="No changelog entries found"
+			emptyMessage={m.changelog_empty()}
 			hasNextPage={hasNextPage}
 			isFetchingNextPage={isFetchingNextPage}
 			onFetchNextPage={() => fetchNextPage()}
@@ -302,9 +302,9 @@ function ChangeLogCard({
 					<div className="flex shrink-0 items-center gap-1">
 						<AdminCardActions
 							onEdit={onEdit}
-							editLabel={`Edit changelog entry ${item.id}`}
+							editLabel={m.changelog_edit_entry_aria({ id: item.id })}
 							onDelete={onDelete}
-							deleteLabel={`Delete changelog entry ${item.id}`}
+							deleteLabel={m.changelog_delete_entry_aria({ id: item.id })}
 						/>
 					</div>
 				)}
@@ -319,7 +319,9 @@ function ChangeLogCard({
 			)}
 
 			{item.previousFormat && (
-				<p className="mt-1.5 text-xs text-muted-foreground">prev: {item.previousFormat}</p>
+				<p className="mt-1.5 text-xs text-muted-foreground">
+					{m.changelog_prev_format({ format: item.previousFormat })}
+				</p>
 			)}
 
 			{item.notes && (
