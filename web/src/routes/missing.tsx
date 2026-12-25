@@ -5,6 +5,8 @@ import { lazy, Suspense, useState } from "react";
 
 import { requireSession } from "@/auth/func";
 
+import { m } from "@/paraglide/messages";
+
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
@@ -23,7 +25,7 @@ import {
 import { resolveEffectiveSort } from "@/queries/search-helpers";
 
 import { copyToClipboard } from "@/utils/clipboard";
-import { MISSING_FORMAT_ITEMS, SEARCH_TYPE_ITEMS } from "@/utils/grammar";
+import { getMissingFormatItems, getSearchTypeItems } from "@/utils/grammar";
 import { renderTextWithLinks } from "@/utils/links";
 
 import type { MissingFormat, MissingFormatFilter, MissingSearchType } from "@/types/missing";
@@ -43,7 +45,7 @@ const DeleteMissingDialog = lazy(() =>
 
 export const Route = createFileRoute("/missing")({
 	head: () => ({
-		meta: [{ title: "Missing discography | Doujin Cafe Indexer" }],
+		meta: [{ title: m.meta_title_missing() }],
 	}),
 	validateSearch: missingRouteSearchInput,
 	loaderDeps: ({ search }) => search,
@@ -78,7 +80,7 @@ function RouteComponent() {
 		<PageShell
 			current="missing"
 			isAdmin={isAdmin}
-			title="Missing discography"
+			title={m.missing_title()}
 			footer={<ServerMetaFooter keys={MISSING_META_KEYS} />}
 		>
 			<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />
@@ -141,18 +143,18 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 			>
 				<FilterSelect<MissingSearchType>
 					name="searchType"
-					items={SEARCH_TYPE_ITEMS}
+					items={getSearchTypeItems()}
 					value={searchType}
-					ariaLabel="Search type"
-					placeholder="Query"
+					ariaLabel={m.common_search_type()}
+					placeholder={m.common_query()}
 					onValueChange={(value) => navigateWithSearch({ searchType: value })}
 				/>
 
 				<SearchInput
 					id="missing-search-input"
-					label="Search missing discographies"
+					label={m.missing_search_label()}
 					inputRef={inputRef}
-					placeholder="Search missing releases..."
+					placeholder={m.missing_search_placeholder()}
 					defaultValue={search}
 					className={cn(
 						"order-998 md:col-span-1 md:order-[unset]",
@@ -163,7 +165,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 
 				<FilterSelect<MissingFormatFilter>
 					name="format"
-					items={MISSING_FORMAT_ITEMS}
+					items={getMissingFormatItems()}
 					value={format}
 					ariaLabel="Missing format"
 					placeholder="Format"

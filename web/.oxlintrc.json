@@ -6,6 +6,7 @@
 		"correctness": "error"
 	},
 	"rules": {},
+	"ignorePatterns": ["src/paraglide/**"],
 	"env": {
 		"builtin": true
 	}

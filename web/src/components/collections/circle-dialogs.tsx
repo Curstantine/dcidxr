@@ -33,7 +33,7 @@ import {
 
 import { FormAlert, useAppForm } from "@/integrations/form";
 import { splitLines, validateHttpUrl } from "@/utils/form-validators";
-import { CIRCLE_STATUS_ITEMS } from "@/utils/grammar";
+import { getCircleStatusItems } from "@/utils/grammar";
 
 import type { CircleStatus } from "@/types/circle";
 import type * as z from "zod/mini";
@@ -282,7 +282,7 @@ function CircleFormInner({
 						{(field) => (
 							<field.SelectField
 								label="Status"
-								items={CIRCLE_STATUS_ITEMS}
+								items={getCircleStatusItems()}
 								placeholder="Select status"
 							/>
 						)}

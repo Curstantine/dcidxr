@@ -5,6 +5,8 @@ import { lazy, Suspense, useCallback, useState } from "react";
 
 import { requireSession } from "@/auth/func";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell } from "@/components/page-shell";
@@ -21,7 +23,7 @@ import {
 	submissionsInfiniteQueryOptions,
 } from "@/queries/submissions";
 
-import { SHARE_CHANNEL_FILTER_ITEMS, SUBMISSION_STATUS_ITEMS } from "@/utils/grammar";
+import { getShareChannelFilterItems, getSubmissionStatusItems } from "@/utils/grammar";
 
 import { DEFAULT_SORT, type SortOption } from "@/types/sort";
 import type { SubmissionChannelFilter, SubmissionStatusFilter } from "@/types/submissions";
@@ -56,7 +58,7 @@ const WithdrawSubmissionDialog = lazy(() =>
 
 export const Route = createFileRoute("/submissions")({
 	head: () => ({
-		meta: [{ title: "Submissions | Doujin Cafe Indexer" }],
+		meta: [{ title: m.meta_title_submissions() }],
 	}),
 	validateSearch: submissionSearchInput,
 	loaderDeps: ({ search }) => search,
@@ -102,9 +104,9 @@ function RouteComponent() {
 		<PageShell
 			current="submissions"
 			isAdmin={isAdmin}
-			title="Submissions"
+			title={m.submissions_title()}
 			skipTo="#submissions"
-			skipLabel="Skip to submissions"
+			skipLabel={m.nav_skip_submissions()}
 			footer={
 				<Suspense fallback={null}>
 					<SubmissionsFooterSummary
@@ -273,7 +275,7 @@ function SubmissionsContent({
 			>
 				<FilterSelect<SubmissionChannelFilter>
 					name="channel"
-					items={SHARE_CHANNEL_FILTER_ITEMS}
+					items={getShareChannelFilterItems()}
 					value={channel}
 					ariaLabel="Filter by channel"
 					placeholder="Channel"
@@ -290,7 +292,7 @@ function SubmissionsContent({
 
 				<FilterSelect<SubmissionStatusFilter>
 					name="status"
-					items={SUBMISSION_STATUS_ITEMS}
+					items={getSubmissionStatusItems()}
 					value={status}
 					ariaLabel="Filter by status"
 					placeholder="Status"

@@ -1,33 +1,39 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
+import { m } from "@/paraglide/messages";
+
 import { HelpShell } from "@/components/help-shell";
+
+import { renderRichMessage } from "@/utils/rich-text";
 
 export const Route = createFileRoute("/help/changelog")({
 	head: () => ({
-		meta: [{ title: "Help - Changelog | Doujin Cafe Indexer" }],
+		meta: [{ title: m.meta_title_help_changelog() }],
 	}),
 	component: RouteComponent,
 });
 
 function RouteComponent() {
 	return (
-		<HelpShell title="Help - Changelog" backTo="/changelog">
+		<HelpShell title={m.help_changelog_title()} backTo="/changelog">
 			<section aria-labelledby="changelog-guide" className="space-y-2">
 				<h2 id="changelog-guide" className="font-medium">
-					Changelog
+					{m.help_changelog_heading()}
 				</h2>
 				<p className="text-muted-foreground">
-					The{" "}
-					<Link to="/changelog" className="underline underline-offset-4">
-						Changelog
-					</Link>{" "}
-					page indexes updates made to{" "}
-					<Link to="/" className="underline underline-offset-4">
-						Collections
-					</Link>
-					, filterable by action (<strong>Added</strong>, <strong>Re-tagged</strong>,{" "}
-					<strong>Updated</strong>, <strong>Changed</strong>, <strong>Removed</strong>)
-					and searchable by circle or release name.
+					{renderRichMessage(m.help_changelog_intro(), {
+						changelog: (children) => (
+							<Link to="/changelog" className="underline underline-offset-4">
+								{children}
+							</Link>
+						),
+						collections: (children) => (
+							<Link to="/" className="underline underline-offset-4">
+								{children}
+							</Link>
+						),
+						strong: (children) => <strong>{children}</strong>,
+					})}
 				</p>
 			</section>
 		</HelpShell>

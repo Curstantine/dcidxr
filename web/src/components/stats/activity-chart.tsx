@@ -1,38 +1,31 @@
 import { cn } from "cn";
 import { useState } from "react";
 
+import { m } from "@/paraglide/messages";
+
 import { StatsCard } from "@/components/stats/stat-cards";
+
+import { formatMonthLabel } from "@/utils/date";
+import { formatNumber } from "@/utils/format";
 
 import type { ShareChannel } from "@/types/sharing";
 import type { MonthlySharingPoint } from "@/types/stats";
 
 type RangeOption = "12m" | "24m" | "all";
 
-const RANGE_OPTIONS: readonly { value: RangeOption; label: string }[] = [
-	{ value: "12m", label: "12M" },
-	{ value: "24m", label: "24M" },
-	{ value: "all", label: "All" },
-];
+function getRangeOptions(): readonly { value: RangeOption; label: string }[] {
+	return [
+		{ value: "12m", label: m.stats_range_12m() },
+		{ value: "24m", label: m.stats_range_24m() },
+		{ value: "all", label: m.stats_range_all() },
+	];
+}
 
 const CHANNEL_META: readonly { key: ShareChannel; label: string; colorVar: string }[] = [
 	{ key: "upload", label: "#upload-sharing", colorVar: "var(--chart-1)" },
 	{ key: "ost", label: "#ost-sharing", colorVar: "var(--chart-2)" },
 	{ key: "misc", label: "#misc-sharing", colorVar: "var(--chart-3)" },
 ];
-
-const MONTH_FORMATTER = new Intl.DateTimeFormat("en-US", {
-	month: "short",
-	year: "numeric",
-	timeZone: "UTC",
-});
-
-const NUMBER_FORMAT = new Intl.NumberFormat("en-US");
-
-function formatMonthLabel(monthKey: string): string {
-	const [y, m] = monthKey.split("-").map(Number);
-	if (!y || !m) return monthKey;
-	return MONTH_FORMATTER.format(new Date(Date.UTC(y, m - 1, 1)));
-}
 
 export function MonthlyActivityChart({ data }: { data: readonly MonthlySharingPoint[] }) {
 	const [range, setRange] = useState<RangeOption>("24m");
@@ -86,15 +79,15 @@ export function MonthlyActivityChart({ data }: { data: readonly MonthlySharingPo
 	return (
 		<StatsCard
 			id="activity"
-			title="Monthly Sharing Activity"
-			description={`${NUMBER_FORMAT.format(periodSum)} releases across selected channels`}
+			title={m.stats_monthly_activity_title()}
+			description={m.stats_releases_across_channels({ count: formatNumber(periodSum) })}
 			actions={
 				<div
 					role="group"
 					aria-label="Chart range"
 					className="inline-flex items-center rounded-md border border-border bg-background p-0.5"
 				>
-					{RANGE_OPTIONS.map((opt) => {
+					{getRangeOptions().map((opt) => {
 						const active = range === opt.value;
 						return (
 							<button
@@ -161,7 +154,7 @@ export function MonthlyActivityChart({ data }: { data: readonly MonthlySharingPo
 								<span className="font-medium text-foreground">
 									{formatMonthLabel(activePoint.month)}
 								</span>
-								<span>{NUMBER_FORMAT.format(activeTotal)} total</span>
+								<span>{formatNumber(activeTotal)} total</span>
 								{enabled.upload ? <span>U: {activePoint.upload}</span> : null}
 								{enabled.ost ? <span>O: {activePoint.ost}</span> : null}
 								{enabled.misc ? <span>M: {activePoint.misc}</span> : null}

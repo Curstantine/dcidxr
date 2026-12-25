@@ -1,3 +1,5 @@
+import { m } from "@/paraglide/messages";
+
 import { isHttpUrl } from "@/utils/links";
 
 export function splitLines(value: string): string[] {
@@ -13,10 +15,10 @@ export function validateHttpUrl(value: string, requiredMessage?: string): string
 	try {
 		new URL(trimmed);
 	} catch {
-		return "Enter a valid URL";
+		return m.validation_valid_url();
 	}
 	if (!isHttpUrl(trimmed)) {
-		return "URL must start with http:// or https://";
+		return m.validation_http_url();
 	}
 	return undefined;
 }
@@ -24,7 +26,7 @@ export function validateHttpUrl(value: string, requiredMessage?: string): string
 export function validateNonNegativeInt(value: string): string | undefined {
 	const trimmed = value.trim();
 	if (trimmed.length > 0 && !/^\d+$/.test(trimmed)) {
-		return "Must be >= 0";
+		return m.validation_non_negative_int();
 	}
 	return undefined;
 }
