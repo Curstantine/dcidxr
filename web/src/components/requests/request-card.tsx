@@ -6,8 +6,8 @@ import { ResultListItem } from "@/components/results-list";
 import { AdminCardActions } from "@/components/search-bar";
 import {
 	formatReleaseDisplayTitle,
-	InfoLinksRow,
 	ReleaseCoverThumbnail,
+	ReleaseDetailsFooter,
 	ReleaseFormatBadge,
 } from "@/components/sharing/release-card-parts";
 
@@ -15,7 +15,6 @@ import type { UploadRequestItem } from "@/queries/requests";
 
 import { formatDateDisplay } from "@/utils/date";
 import { getRequestStatusLabel, getShareChannelTag } from "@/utils/grammar";
-import { renderTextWithLinks } from "@/utils/links";
 
 const STATUS_BADGE_VARIANT: Record<
 	UploadRequestItem["status"],
@@ -181,13 +180,7 @@ export function UploadRequestCard({
 				</div>
 			)}
 
-			{item.notes && (
-				<p className="border-t border-border/60 py-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
-					{renderTextWithLinks(item.notes)}
-				</p>
-			)}
-
-			<InfoLinksRow links={item.infoLinks} />
+			<ReleaseDetailsFooter notes={item.notes} infoLinks={item.infoLinks} />
 		</>
 	);
 
