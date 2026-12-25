@@ -228,7 +228,11 @@ function Results({
 	onDelete: (target: { id: number; circleName: string }) => void;
 }) {
 	const { search, searchType, format, messageId, circleId, sort } = Route.useSearch();
-	const [expandedId, setExpandedId] = useState<number | null>(null);
+	const shouldExpandByDefault = Boolean(
+		search?.trim() || format !== "all" || messageId || circleId !== undefined,
+	);
+	const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
+	const [collapsedIds, setCollapsedIds] = useState<Set<number>>(new Set());
 
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
 		missingInfiniteQueryOptions({ search, searchType, format, messageId, circleId, sort }),
@@ -250,10 +254,34 @@ function Results({
 					item={item}
 					deferred={index >= 6}
 					isAdmin={isAdmin}
-					expanded={expandedId === item.id}
-					onToggle={() =>
-						setExpandedId((current) => (current === item.id ? null : item.id))
+					expanded={
+						shouldExpandByDefault
+							? !collapsedIds.has(item.id)
+							: expandedIds.has(item.id)
 					}
+					onToggle={() => {
+						if (shouldExpandByDefault) {
+							setCollapsedIds((current) => {
+								const next = new Set(current);
+								if (next.has(item.id)) {
+									next.delete(item.id);
+								} else {
+									next.add(item.id);
+								}
+								return next;
+							});
+							return;
+						}
+						setExpandedIds((current) => {
+							const next = new Set(current);
+							if (next.has(item.id)) {
+								next.delete(item.id);
+							} else {
+								next.add(item.id);
+							}
+							return next;
+						});
+					}}
 					onEdit={() => onEdit(item.id)}
 					onDelete={() => onDelete({ id: item.id, circleName: item.circleName })}
 				/>

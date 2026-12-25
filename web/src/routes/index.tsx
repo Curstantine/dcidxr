@@ -94,7 +94,7 @@ function RouteComponent() {
 
 			<Suspense fallback={<ResultsFallback />}>
 				<Results
-					key={JSON.stringify({ ...search, includeTracks: undefined })}
+					key={JSON.stringify(search)}
 					isAdmin={isAdmin}
 					onEdit={(id) => setEditCircleId(id)}
 					onDelete={(circle) => setDeleteTarget(circle)}
@@ -249,7 +249,11 @@ function Results({
 }) {
 	const queryClient = useQueryClient();
 	const { search, searchType, includeTracks, favoritesOnly, circleId, sort } = Route.useSearch();
-	const [expandedCircleId, setExpandedCircleId] = useState<number | null>(null);
+	const shouldExpandByDefault = Boolean(
+		search?.trim() || includeTracks || favoritesOnly || circleId !== undefined,
+	);
+	const [expandedCircleIds, setExpandedCircleIds] = useState<Set<number>>(new Set());
+	const [collapsedCircleIds, setCollapsedCircleIds] = useState<Set<number>>(new Set());
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
 		circlesInfiniteQueryOptions({
 			search,
@@ -340,10 +344,34 @@ function Results({
 							circleName: circle.name,
 						})
 					}
-					expanded={expandedCircleId === circle.id}
-					onToggle={() =>
-						setExpandedCircleId((current) => (current === circle.id ? null : circle.id))
+					expanded={
+						shouldExpandByDefault
+							? !collapsedCircleIds.has(circle.id)
+							: expandedCircleIds.has(circle.id)
 					}
+					onToggle={() => {
+						if (shouldExpandByDefault) {
+							setCollapsedCircleIds((current) => {
+								const next = new Set(current);
+								if (next.has(circle.id)) {
+									next.delete(circle.id);
+								} else {
+									next.add(circle.id);
+								}
+								return next;
+							});
+							return;
+						}
+						setExpandedCircleIds((current) => {
+							const next = new Set(current);
+							if (next.has(circle.id)) {
+								next.delete(circle.id);
+							} else {
+								next.add(circle.id);
+							}
+							return next;
+						});
+					}}
 					onEdit={() => onEdit(circle.id)}
 					onDelete={() => onDelete({ id: circle.id, name: circle.name })}
 				/>

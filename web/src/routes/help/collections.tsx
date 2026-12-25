@@ -17,8 +17,7 @@ function RouteComponent() {
 			<HelpSearchSection />
 
 			<p>
-				Select a circle name to expand or collapse its releases and information links. Only
-				one circle can be expanded at a time.
+				Select a circle name to expand or collapse its releases and information links.
 			</p>
 
 			<section aria-labelledby="search-types" className="space-y-2">
