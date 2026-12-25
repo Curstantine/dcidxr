@@ -35,7 +35,7 @@ import {
 
 import { FormAlert, useAppForm } from "@/integrations/form";
 import { validateNonNegativeInt } from "@/utils/form-validators";
-import { getMissingFormatLabel, MISSING_FORMAT_VALUE_ITEMS } from "@/utils/grammar";
+import { getMissingFormatLabel, getMissingFormatValueItems } from "@/utils/grammar";
 
 import type { MissingFormat } from "@/types/missing";
 import type * as z from "zod/mini";
@@ -414,7 +414,7 @@ function MissingFormInner({
 													{(formatField) => (
 														<Select<MissingFormat>
 															name={formatField.name}
-															items={MISSING_FORMAT_VALUE_ITEMS}
+															items={getMissingFormatValueItems()}
 															value={formatField.state.value}
 															onValueChange={(nextFormat) => {
 																if (nextFormat === null) return;
@@ -454,7 +454,7 @@ function MissingFormInner({
 																alignItemWithTrigger={false}
 															>
 																<SelectGroup>
-																	{MISSING_FORMAT_VALUE_ITEMS.map(
+																	{getMissingFormatValueItems().map(
 																		(item) => (
 																			<SelectItem
 																				key={item.value}

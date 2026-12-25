@@ -1,6 +1,8 @@
+import { m } from "@/paraglide/messages";
+
 import { FilterSelect } from "@/components/filter-select";
 
-import { SORT_ITEMS, SORT_ITEMS_WITH_RELEVANCE } from "@/utils/grammar";
+import { getSortItems, getSortItemsWithRelevance } from "@/utils/grammar";
 
 import { DEFAULT_SORT, type EffectiveSortOption, type SortOption } from "@/types/sort";
 
@@ -20,10 +22,10 @@ export function SortSelect({
 	return (
 		<FilterSelect<EffectiveSortOption>
 			name="sort"
-			items={showRelevance ? SORT_ITEMS_WITH_RELEVANCE : SORT_ITEMS}
+			items={showRelevance ? getSortItemsWithRelevance() : getSortItems()}
 			value={value}
-			ariaLabel="Sort by"
-			placeholder="Sort"
+			ariaLabel={m.common_sort_by()}
+			placeholder={m.common_sort()}
 			triggerClassName={triggerClassName}
 			onValueChange={(next) => {
 				if (next === "relevance") {

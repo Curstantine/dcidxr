@@ -17,7 +17,7 @@ import { formatReleaseDisplayTitle } from "@/components/sharing/release-card-par
 
 import { type SharedReleaseOption, sharedReleaseOptionsQueryOptions } from "@/queries/sharing";
 
-import { getShareChannelTag, SHARE_CHANNEL_FILTER_ITEMS } from "@/utils/grammar";
+import { getShareChannelTag, getShareChannelFilterItems } from "@/utils/grammar";
 
 import type { SubmissionChannelFilter } from "@/types/submissions";
 
@@ -61,7 +61,7 @@ export function SharedReleaseCombobox({
 		<div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[10.5rem_1fr]">
 			<FilterSelect<SubmissionChannelFilter>
 				name={`${name ?? "release"}-channel-filter`}
-				items={SHARE_CHANNEL_FILTER_ITEMS}
+				items={getShareChannelFilterItems()}
 				value={channelFilter}
 				ariaLabel="Filter linked release by channel"
 				placeholder="Channel"

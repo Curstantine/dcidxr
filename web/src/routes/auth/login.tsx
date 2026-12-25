@@ -7,15 +7,21 @@ import * as z from "zod/mini";
 import { authClient } from "@/auth/client";
 import { sessionQueryOptions } from "@/auth/func";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 import { Field, FieldError, FieldLabel, FieldSeparator } from "@/components/field";
 import { Input } from "@/components/input";
+import { LocaleSelector } from "@/components/locale-selector";
 import { PasswordInput } from "@/components/password-input";
 import { StatusAnnouncementBanner } from "@/components/status-announcement";
 
 import { FormAlert } from "@/integrations/form";
 
 export const Route = createFileRoute("/auth/login")({
+	head: () => ({
+		meta: [{ title: m.meta_title_login() }],
+	}),
 	validateSearch: z.object({
 		hasAccess: z.optional(z.boolean()),
 		error: z.optional(z.string()),
@@ -28,18 +34,27 @@ export const Route = createFileRoute("/auth/login")({
 	component: RouteComponent,
 });
 
-const loginSchema = z.object({
-	email: z.email("Enter a valid email address"),
-	password: z.string().check(z.minLength(1, "Password is required")),
-});
+function createLoginSchema() {
+	return z.object({
+		email: z.email(m.validation_valid_email()),
+		password: z.string().check(z.minLength(1, m.validation_password_required())),
+	});
+}
 
-const ERROR_MESSAGES: Record<string, string> = {
-	discord_unavailable: "Unable to verify Discord access right now. Please try again.",
-	discord_auth_failed: "Failed to sign in with Discord. Please try again.",
-	access_denied: "Discord authorization was cancelled.",
-};
+function getErrorMessage(code: string): string {
+	switch (code) {
+		case "discord_unavailable":
+			return m.auth_error_discord_unavailable();
+		case "discord_auth_failed":
+			return m.auth_error_discord_auth_failed();
+		case "access_denied":
+			return m.auth_error_access_denied();
+		default:
+			return code;
+	}
+}
 
-type FieldErrors = Partial<Record<keyof z.infer<typeof loginSchema>, string[] | undefined>>;
+type FieldErrors = Partial<Record<"email" | "password", string[] | undefined>>;
 
 function RouteComponent() {
 	const { hasAccess, error } = Route.useSearch();
@@ -60,12 +75,12 @@ function RouteComponent() {
 			});
 			if (result.error) {
 				setFieldErrors({
-					password: [result.error.message ?? "Failed to sign in with Discord."],
+					password: [result.error.message ?? m.auth_error_discord_auth_failed()],
 				});
 			}
 		} catch (err) {
 			setFieldErrors({
-				password: [err instanceof Error ? err.message : "Failed to sign in with Discord."],
+				password: [err instanceof Error ? err.message : m.auth_error_discord_auth_failed()],
 			});
 		} finally {
 			setIsLoading(false);
@@ -73,7 +88,7 @@ function RouteComponent() {
 	};
 
 	const handleEmailLogin = async (formValues: Form.Values) => {
-		const parsed = loginSchema.safeParse(formValues);
+		const parsed = createLoginSchema().safeParse(formValues);
 		if (!parsed.success) {
 			setFieldErrors(z.flattenError(parsed.error).fieldErrors);
 			return;
@@ -91,14 +106,14 @@ function RouteComponent() {
 
 			if (result.error) {
 				setFieldErrors({
-					password: [result.error.message ?? "Invalid email or password."],
+					password: [result.error.message ?? m.auth_invalid_credentials()],
 				});
 			} else {
 				queryClient.removeQueries({ queryKey: ["session"] });
 			}
 		} catch (err) {
 			setFieldErrors({
-				password: [err instanceof Error ? err.message : "An unexpected error occurred."],
+				password: [err instanceof Error ? err.message : m.common_error_generic()],
 			});
 		} finally {
 			setIsLoading(false);
@@ -109,18 +124,14 @@ function RouteComponent() {
 		<main className="mx-auto flex min-h-dvh flex-col items-center justify-center px-4 pb-12 sm:max-w-sm sm:px-0">
 			<StatusAnnouncementBanner className="mb-4 w-full" />
 			<FormAlert
-				error={
-					hasAccess !== undefined && !hasAccess
-						? "You do not have access to the required channels"
-						: null
-				}
+				error={hasAccess !== undefined && !hasAccess ? m.auth_no_access() : null}
 				className="mb-4 w-full text-center"
 			/>
 			<FormAlert
-				error={error ? (ERROR_MESSAGES[error] ?? error) : null}
+				error={error ? getErrorMessage(error) : null}
 				className="mb-4 w-full text-center"
 			/>
-			<h1 className="mb-6 text-2xl font-medium">Login</h1>
+			<h1 className="mb-6 text-2xl font-medium">{m.auth_login_title()}</h1>
 
 			<Form
 				errors={fieldErrors}
@@ -128,12 +139,12 @@ function RouteComponent() {
 				className="mb-6 flex w-full flex-col gap-3"
 			>
 				<Field name="email">
-					<FieldLabel htmlFor="email">Email</FieldLabel>
+					<FieldLabel htmlFor="email">{m.auth_email_label()}</FieldLabel>
 					<Input
 						id="email"
 						name="email"
 						type="email"
-						placeholder="you@example.com"
+						placeholder={m.auth_email_placeholder()}
 						autoComplete="username"
 						spellCheck={false}
 						enterKeyHint="next"
@@ -143,11 +154,11 @@ function RouteComponent() {
 				</Field>
 
 				<Field name="password">
-					<FieldLabel htmlFor="password">Password</FieldLabel>
+					<FieldLabel htmlFor="password">{m.auth_password_label()}</FieldLabel>
 					<PasswordInput
 						id="password"
 						name="password"
-						placeholder="Password"
+						placeholder={m.auth_password_placeholder()}
 						autoComplete="current-password"
 						enterKeyHint="done"
 						required
@@ -156,11 +167,11 @@ function RouteComponent() {
 				</Field>
 
 				<Button type="submit" size="lg" disabled={isLoading}>
-					{isLoading ? "Signing in..." : "Sign in with Email"}
+					{isLoading ? m.auth_signing_in() : m.auth_sign_in_email()}
 				</Button>
 			</Form>
 
-			<FieldSeparator className="mt-1 mb-6 w-full">or</FieldSeparator>
+			<FieldSeparator className="mt-1 mb-6 w-full">{m.common_or()}</FieldSeparator>
 
 			<Button
 				type="button"
@@ -170,15 +181,18 @@ function RouteComponent() {
 				className="w-full"
 			>
 				<span aria-hidden className="iconify size-6 bxl--discord-alt" />
-				Sign in with Discord
+				{m.auth_sign_in_discord()}
 			</Button>
 
-			<Link
-				to="/legal"
-				className="mt-8 text-xs text-muted-foreground transition-colors hover:text-foreground"
-			>
-				Privacy &amp; Terms
-			</Link>
+			<div className="mt-8 flex items-center gap-4">
+				<LocaleSelector side="top" />
+				<Link
+					to="/legal"
+					className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+				>
+					{m.nav_legal()}
+				</Link>
+			</div>
 		</main>
 	);
 }

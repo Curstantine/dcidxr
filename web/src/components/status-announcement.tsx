@@ -4,6 +4,8 @@ import { cn } from "cn";
 import { useId, useState } from "react";
 import * as z from "zod/mini";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 import {
 	Dialog,
@@ -31,7 +33,7 @@ import {
 	statusAnnouncementQueryOptions,
 } from "@/queries/meta";
 
-import { STATUS_ANNOUNCEMENT_SEVERITY_ITEMS } from "@/utils/grammar";
+import { getStatusAnnouncementSeverityItems } from "@/utils/grammar";
 
 import type { StatusAnnouncementSeverity } from "@/types/meta";
 
@@ -83,8 +85,8 @@ export function StatusAnnouncementTrigger() {
 				type="button"
 				size="icon-sm"
 				variant="ghost"
-				aria-label="Announcement"
-				title="Announcement"
+				aria-label={m.announcement_label()}
+				title={m.announcement_label()}
 				onClick={() => setOpen(true)}
 			>
 				<span className="iconify size-3.5 lucide--megaphone" aria-hidden="true" />
@@ -111,11 +113,8 @@ function StatusAnnouncementDialog({ open, onClose }: { open: boolean; onClose: (
 		>
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>
-					<DialogTitle>Status announcement</DialogTitle>
-					<DialogDescription>
-						Display a site-wide banner on main pages and the login screen. Leave empty
-						or clear to hide.
-					</DialogDescription>
+					<DialogTitle>{m.announcement_dialog_title()}</DialogTitle>
+					<DialogDescription>{m.announcement_dialog_description()}</DialogDescription>
 				</DialogHeader>
 
 				<StatusAnnouncementFormInner
@@ -184,7 +183,7 @@ function StatusAnnouncementFormInner({
 				<FieldLabel htmlFor={severityId}>Severity</FieldLabel>
 				<Select<StatusAnnouncementSeverity>
 					name="severity"
-					items={STATUS_ANNOUNCEMENT_SEVERITY_ITEMS}
+					items={getStatusAnnouncementSeverityItems()}
 					value={severity}
 					onValueChange={(value) => {
 						if (value !== null) setSeverity(value);
@@ -195,7 +194,7 @@ function StatusAnnouncementFormInner({
 					</SelectTrigger>
 					<SelectContent alignItemWithTrigger={false}>
 						<SelectGroup>
-							{STATUS_ANNOUNCEMENT_SEVERITY_ITEMS.map((item) => (
+							{getStatusAnnouncementSeverityItems().map((item) => (
 								<SelectItem key={item.value} value={item.value}>
 									{item.label}
 								</SelectItem>

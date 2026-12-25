@@ -1,20 +1,36 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
+import { LocaleSelector } from "@/components/locale-selector";
+
+import { renderRichMessage } from "@/utils/rich-text";
+
+import type { ReactNode } from "react";
+
+const strongTag = (children: ReactNode) => (
+	<strong className="font-medium text-foreground">{children}</strong>
+);
+const codeTag = (children: ReactNode) => (
+	<code className="bg-accent px-1 py-0.5 text-foreground">{children}</code>
+);
 
 export const Route = createFileRoute("/legal")({
 	head: () => ({
-		meta: [{ title: "Privacy & Terms | Doujin Cafe Indexer" }],
+		meta: [{ title: m.meta_title_legal() }],
 	}),
 	component: RouteComponent,
 });
 
 function RouteComponent() {
+	const authoritativeNote = m.legal_authoritative_note().trim();
+
 	return (
 		<div className="mx-auto max-w-4xl px-2 pb-8">
 			<nav
-				aria-label="Primary"
-				className="sticky top-0 z-50 flex h-10 items-center justify-between bg-background py-1.5 text-sm"
+				aria-label={m.nav_primary_aria()}
+				className="sticky top-0 z-50 flex h-10 items-center justify-between gap-2 bg-background py-1.5 text-sm"
 			>
 				<div className="flex flex-1 items-center">
 					<Button
@@ -25,113 +41,73 @@ function RouteComponent() {
 						className="-ml-2 gap-1.5 text-muted-foreground hover:text-foreground"
 					>
 						<span className="iconify size-3.5 lucide--arrow-left" aria-hidden="true" />
-						<span>Back</span>
+						<span>{m.common_back()}</span>
 					</Button>
 				</div>
-				<h1 className="text-sm font-normal">Privacy &amp; Terms</h1>
-				<div className="flex-1" />
+				<h1 className="truncate text-sm font-normal">{m.legal_title()}</h1>
+				<div className="flex flex-1 items-center justify-end">
+					<LocaleSelector side="bottom" />
+				</div>
 			</nav>
 
 			<main className="mt-1 space-y-8 text-sm">
+				{authoritativeNote ? (
+					<p className="rounded-md border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+						{authoritativeNote}
+					</p>
+				) : null}
+
 				<section aria-labelledby="privacy" className="space-y-3">
 					<div className="space-y-1">
 						<h2 id="privacy" className="text-base font-medium">
-							Privacy Policy
+							{m.legal_privacy_heading()}
 						</h2>
-						<p className="text-muted-foreground">
-							Doujin Cafe Indexer collects only the minimum information needed to
-							authenticate community members and run the service.
-						</p>
+						<p className="text-muted-foreground">{m.legal_privacy_intro()}</p>
 					</div>
 
 					<div className="space-y-2">
-						<h3 className="font-medium">Information we collect</h3>
+						<h3 className="font-medium">{m.legal_info_heading()}</h3>
 						<ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+							<li>{renderRichMessage(m.legal_info_auth(), { strong: strongTag })}</li>
 							<li>
-								<strong className="font-medium text-foreground">
-									Account &amp; authentication data:
-								</strong>{" "}
-								When you sign in, we store your account identifier, display name,
-								and Discord server/role membership status used to verify access. We
-								do not collect your email address.
+								{renderRichMessage(m.legal_info_cookies(), { strong: strongTag })}
 							</li>
 							<li>
-								<strong className="font-medium text-foreground">
-									Session cookies:
-								</strong>{" "}
-								Essential cookies are used to keep you signed in and protect
-								authentication requests. We do not use advertising or third-party
-								tracking cookies.
+								{renderRichMessage(m.legal_info_prefs(), {
+									strong: strongTag,
+									code: codeTag,
+								})}
 							</li>
-							<li>
-								<strong className="font-medium text-foreground">
-									Browser preferences:
-								</strong>{" "}
-								UI settings (such as cover visibility) are stored locally in your
-								browser via{" "}
-								<code className="bg-accent px-1 py-0.5 text-foreground">
-									localStorage
-								</code>{" "}
-								and are not sent to external analytics services.
-							</li>
-							<li>
-								<strong className="font-medium text-foreground">
-									Favorites &amp; push notifications:
-								</strong>{" "}
-								Your favorited collection circles, notification preferences, and
-								(when you opt in) browser Web Push subscription endpoints and
-								encryption keys are stored with your account solely to deliver
-								release notifications and can be removed at any time in notification
-								settings.
-							</li>
+							<li>{renderRichMessage(m.legal_info_push(), { strong: strongTag })}</li>
 						</ul>
 					</div>
 
 					<div className="space-y-2">
-						<h3 className="font-medium">Data sharing &amp; retention</h3>
-						<p className="text-muted-foreground">
-							We do not sell or rent your personal information. Account data is
-							retained while your account remains active and may be removed upon
-							request through the community administrators.
-						</p>
+						<h3 className="font-medium">{m.legal_sharing_heading()}</h3>
+						<p className="text-muted-foreground">{m.legal_sharing_body()}</p>
 					</div>
 				</section>
 
 				<section aria-labelledby="terms" className="space-y-3">
 					<div className="space-y-1">
 						<h2 id="terms" className="text-base font-medium">
-							Terms of Service
+							{m.legal_terms_heading()}
 						</h2>
-						<p className="text-muted-foreground">
-							By accessing or using Doujin Cafe Indexer, you agree to the terms below.
-						</p>
+						<p className="text-muted-foreground">{m.legal_terms_intro()}</p>
 					</div>
 
 					<div className="space-y-2">
-						<h3 className="font-medium">Access &amp; acceptable use</h3>
+						<h3 className="font-medium">{m.legal_access_heading()}</h3>
 						<ul className="list-disc space-y-1 pl-5 text-muted-foreground">
-							<li>
-								Access is restricted to authorized members of the Doujin Cafe
-								community. Keep your credentials secure and do not share access.
-							</li>
-							<li>
-								Do not attempt to bypass authentication, role checks, or rate
-								limits, or scrape and disrupt the service.
-							</li>
-							<li>
-								Use the indexed metadata solely for personal reference within the
-								community.
-							</li>
+							<li>{m.legal_access_1()}</li>
+							<li>{m.legal_access_2()}</li>
+							<li>{m.legal_access_3()}</li>
 						</ul>
 					</div>
 
 					<div className="space-y-2">
-						<h3 className="font-medium">Availability &amp; changes</h3>
-						<p className="text-muted-foreground">
-							The service is provided &ldquo;as is&rdquo; without warranties of any
-							kind. Features, indexed data, or access requirements may be updated,
-							suspended, or discontinued at any time.
-						</p>
+						<h3 className="font-medium">{m.legal_availability_heading()}</h3>
+						<p className="text-muted-foreground">{m.legal_availability_body()}</p>
 					</div>
 				</section>
 			</main>

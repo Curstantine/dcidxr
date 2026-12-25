@@ -1,9 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 
+import { m } from "@/paraglide/messages";
+
 import { DownloadHostIcon } from "@/components/download-host-icon";
 import { StatusIndicator } from "@/components/status-indicator";
 
+import { formatNumber } from "@/utils/format";
 import { getCircleStatusLabel } from "@/utils/grammar";
 
 import type {
@@ -13,7 +16,7 @@ import type {
 	TopCircleEntry,
 } from "@/types/stats";
 
-const NUMBER_FORMAT = new Intl.NumberFormat("en-US");
+const NUMBER_FORMAT = { format: formatNumber };
 
 export type SegmentItem = {
 	key: string;
@@ -24,14 +27,18 @@ export type SegmentItem = {
 
 export function SegmentedBar({
 	items,
-	emptyLabel = "No data",
+	emptyLabel,
 }: {
 	items: readonly SegmentItem[];
 	emptyLabel?: string;
 }) {
 	const total = items.reduce((acc, item) => acc + item.value, 0);
 	if (total === 0) {
-		return <div className="py-3 text-xs text-muted-foreground">{emptyLabel}</div>;
+		return (
+			<div className="py-3 text-xs text-muted-foreground">
+				{emptyLabel ?? m.stats_no_data()}
+			</div>
+		);
 	}
 
 	return (
@@ -85,7 +92,9 @@ export function SegmentedBar({
 
 export function TopHostsList({ hosts }: { hosts: readonly HostStatsEntry[] }) {
 	if (hosts.length === 0) {
-		return <div className="py-3 text-xs text-muted-foreground">No download links indexed.</div>;
+		return (
+			<div className="py-3 text-xs text-muted-foreground">{m.stats_no_download_links()}</div>
+		);
 	}
 	const maxLinks = Math.max(1, ...hosts.map((h) => h.totalLinks));
 
@@ -107,7 +116,7 @@ export function TopHostsList({ hosts }: { hosts: readonly HostStatsEntry[] }) {
 								{NUMBER_FORMAT.format(host.totalLinks)}
 								{alivePct !== null ? (
 									<span className="ml-1.5 text-[0.65rem]">
-										({alivePct}% alive)
+										{m.stats_alive_pct({ pct: alivePct })}
 									</span>
 								) : null}
 							</span>

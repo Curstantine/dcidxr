@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { m } from "@/paraglide/messages";
+
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/select";
 
 import { applyTheme, isTheme, readStoredTheme, THEMES, type Theme } from "@/utils/theme";
@@ -13,22 +15,26 @@ function subscribe(listener: () => void) {
 
 export function ThemeSelector() {
 	const theme = useSyncExternalStore<Theme>(subscribe, readStoredTheme, () => "default");
+	const items = THEMES.map((t) => ({
+		value: t.value,
+		label: t.value === "default" ? m.theme_default() : t.label,
+	}));
 
 	return (
 		<Select
 			value={theme}
-			items={THEMES}
+			items={items}
 			onValueChange={(value) => {
 				if (!isTheme(value)) return;
 				applyTheme(value);
 				listeners.forEach((l) => l());
 			}}
 		>
-			<SelectTrigger size="sm" aria-label="Theme">
+			<SelectTrigger size="sm" aria-label={m.theme_selector_label()}>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent alignItemWithTrigger={false} side="top">
-				{THEMES.map((t) => (
+				{items.map((t) => (
 					<SelectItem key={t.value} value={t.value}>
 						{t.label}
 					</SelectItem>
