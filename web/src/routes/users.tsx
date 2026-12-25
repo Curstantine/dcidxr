@@ -165,16 +165,16 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 				name="provider"
 				items={getUserProviderItems()}
 				value={provider}
-				ariaLabel="Account provider"
-				placeholder="Provider"
+				ariaLabel={m.users_provider_aria()}
+				placeholder={m.common_provider()}
 				onValueChange={(value) => navigateWithSearch({ provider: value })}
 			/>
 
 			<SearchInput
 				id="users-search-input"
-				label="Search users"
+				label={m.users_search_label()}
 				inputRef={inputRef}
-				placeholder="Search by name or email..."
+				placeholder={m.users_search_placeholder()}
 				defaultValue={search}
 				className="col-span-2 md:col-span-1"
 				onChange={(value) => queueSearchPreload.maybeExecute(value)}
@@ -194,7 +194,7 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 				className="justify-self-end"
 			>
 				<span className="iconify size-3.5 lucide--user-plus" aria-hidden="true" />
-				Create user
+				{m.users_create()}
 			</Button>
 		</SearchBar>
 	);
@@ -274,7 +274,7 @@ function UsersList({
 				</ul>
 			) : (
 				<div className="flex justify-center py-6">
-					<span className="text-sm text-muted-foreground">No users found</span>
+					<span className="text-sm text-muted-foreground">{m.users_empty()}</span>
 				</div>
 			)}
 		</section>

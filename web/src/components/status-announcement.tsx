@@ -151,13 +151,13 @@ function StatusAnnouncementFormInner({
 			queryClient.setQueryData(["statusAnnouncement"], saved);
 			toast.add({
 				type: "success",
-				title: saved ? "Updated status announcement" : "Cleared status announcement",
+				title: saved ? m.announcement_updated_toast() : m.announcement_cleared_toast(),
 			});
 			onClose();
 		},
 		onError: (err) => {
 			setFieldErrors({
-				message: [err instanceof Error ? err.message : "Failed to update announcement."],
+				message: [err instanceof Error ? err.message : m.announcement_update_error()],
 			});
 		},
 	});
@@ -180,7 +180,7 @@ function StatusAnnouncementFormInner({
 	return (
 		<Form errors={fieldErrors} onFormSubmit={handleSubmit} className="flex flex-col gap-3">
 			<Field name="severity">
-				<FieldLabel htmlFor={severityId}>Severity</FieldLabel>
+				<FieldLabel htmlFor={severityId}>{m.announcement_severity_label()}</FieldLabel>
 				<Select<StatusAnnouncementSeverity>
 					name="severity"
 					items={getStatusAnnouncementSeverityItems()}
@@ -190,7 +190,7 @@ function StatusAnnouncementFormInner({
 					}}
 				>
 					<SelectTrigger id={severityId} className="w-full">
-						<SelectValue placeholder="Select severity" />
+						<SelectValue placeholder={m.announcement_severity_placeholder()} />
 					</SelectTrigger>
 					<SelectContent alignItemWithTrigger={false}>
 						<SelectGroup>
@@ -206,13 +206,13 @@ function StatusAnnouncementFormInner({
 			</Field>
 
 			<Field name="message">
-				<FieldLabel htmlFor={messageId}>Message</FieldLabel>
+				<FieldLabel htmlFor={messageId}>{m.announcement_message_label()}</FieldLabel>
 				<Textarea
 					id={messageId}
 					name="message"
 					value={message}
 					onChange={(e) => setMessage(e.target.value)}
-					placeholder="e.g. Scheduled maintenance at 02:00 UTC."
+					placeholder={m.announcement_message_placeholder()}
 					maxLength={500}
 					rows={3}
 				/>
@@ -227,7 +227,7 @@ function StatusAnnouncementFormInner({
 						disabled={mutation.isPending}
 						onClick={handleClear}
 					>
-						Clear
+						{m.common_clear()}
 					</Button>
 				)}
 				<div className="flex-1" />
@@ -237,10 +237,10 @@ function StatusAnnouncementFormInner({
 					disabled={mutation.isPending}
 					onClick={onClose}
 				>
-					Cancel
+					{m.common_cancel()}
 				</Button>
 				<Button type="submit" disabled={mutation.isPending}>
-					{mutation.isPending ? "Saving..." : "Save"}
+					{mutation.isPending ? m.common_saving() : m.common_save()}
 				</Button>
 			</DialogFooter>
 		</Form>

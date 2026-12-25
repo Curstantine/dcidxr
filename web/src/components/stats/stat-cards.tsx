@@ -1,5 +1,7 @@
 import { cn } from "cn";
 
+import { m } from "@/paraglide/messages";
+
 import type { ReactNode } from "react";
 
 export type KpiItem = {
@@ -12,7 +14,7 @@ export type KpiItem = {
 export function KpiStrip({ items }: { items: readonly KpiItem[] }) {
 	return (
 		<section
-			aria-label="Key metrics"
+			aria-label={m.stats_key_metrics_aria()}
 			className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
 		>
 			{items.map((item) => (

@@ -2,6 +2,8 @@ import { useDebouncedValue } from "@tanstack/react-pacer";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { m } from "@/paraglide/messages";
+
 import {
 	Combobox,
 	ComboboxContent,
@@ -33,7 +35,7 @@ export function CircleCombobox({
 	value,
 	onValueChange,
 	onBlur,
-	placeholder = "Search circles...",
+	placeholder,
 	autoFocus,
 	required,
 	clearable = false,
@@ -89,7 +91,7 @@ export function CircleCombobox({
 		>
 			<ComboboxInput
 				id={id}
-				placeholder={placeholder}
+				placeholder={placeholder ?? m.combobox_search_circles_placeholder()}
 				autoFocus={autoFocus}
 				autoCorrect="off"
 				autoCapitalize="none"
@@ -103,14 +105,14 @@ export function CircleCombobox({
 			/>
 			<ComboboxContent>
 				<ComboboxStatus className="sr-only">
-					{isSearching ? "Searching circles..." : ""}
+					{isSearching ? m.combobox_searching_circles() : ""}
 				</ComboboxStatus>
 				<ComboboxEmpty>
 					{query.isError
-						? "Failed to search circles."
+						? m.combobox_search_circles_error()
 						: isSearching
-							? "Searching circles..."
-							: "No circles found."}
+							? m.combobox_searching_circles()
+							: m.combobox_no_circles()}
 				</ComboboxEmpty>
 				<ComboboxList>
 					{(circle: CircleOption) => (

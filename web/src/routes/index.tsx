@@ -158,9 +158,9 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 
 				<SearchInput
 					id="search-input"
-					label="Search"
+					label={m.common_search()}
 					inputRef={inputRef}
-					placeholder="Search..."
+					placeholder={m.collections_search_placeholder()}
 					defaultValue={search}
 					className={cn(
 						"order-998 md:col-span-1 md:order-[unset]",
@@ -177,19 +177,19 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 
 				<Toggle
 					variant="outline"
-					title="Include tracks"
-					aria-label="Include tracks"
+					title={m.collections_include_tracks()}
+					aria-label={m.collections_include_tracks()}
 					pressed={includeTracks}
 					onPressedChange={(p) => navigateWithSearch({ includeTracks: p })}
 				>
 					<span className="iconify lucide--music-2" aria-hidden="true" />
-					<span className="hidden sm:inline">Tracks</span>
+					<span className="hidden sm:inline">{m.collections_tracks_short()}</span>
 				</Toggle>
 
 				<Toggle
 					variant="outline"
-					title="Show favorited circles only"
-					aria-label="Favorites only"
+					title={m.collections_favorites_only_title()}
+					aria-label={m.collections_favorites_only_aria()}
 					pressed={favoritesOnly}
 					onPressedChange={(p) => navigateWithSearch({ favoritesOnly: p })}
 				>
@@ -200,15 +200,15 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 						)}
 						aria-hidden="true"
 					/>
-					<span className="hidden sm:inline">Favorites</span>
+					<span className="hidden sm:inline">{m.collections_favorites_short()}</span>
 				</Toggle>
 
 				{isAdmin && (
 					<Button
 						type="button"
 						size="icon"
-						aria-label="Add circle"
-						title="Add circle"
+						aria-label={m.collections_add_circle()}
+						title={m.collections_add_circle()}
 						className="order-last"
 						onClick={onOpenCreate}
 					>
@@ -219,7 +219,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 
 			{circleId !== undefined && (
 				<ActiveFilterBanner
-					message={`Filtered to circle ID ${circleId}`}
+					message={m.collections_filtered_circle({ id: circleId })}
 					clearTo="/"
 					clearSearch={{
 						search,
@@ -229,7 +229,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 						circleId: undefined,
 						sort,
 					}}
-					clearLabel="Clear filter"
+					clearLabel={m.common_clear_filter()}
 				/>
 			)}
 		</>
@@ -295,7 +295,7 @@ function Results({
 			}
 			toast.add({
 				type: "error",
-				title: err instanceof Error ? err.message : "Failed to update favorite",
+				title: err instanceof Error ? err.message : m.collections_favorite_update_error(),
 			});
 		},
 		onSuccess: (_res, vars) => {
@@ -383,7 +383,7 @@ function CircleLine({
 							nativeButton={false}
 							render={<Link to="/missing" search={{ circleId: id }} />}
 						>
-							Missing
+							{m.nav_missing()}
 						</Button>
 					)}
 					<Button
@@ -393,13 +393,13 @@ function CircleLine({
 						aria-pressed={isFavorited}
 						aria-label={
 							isFavorited
-								? `Remove ${name} from favorites`
-								: `Favorite ${name} for release notifications`
+								? m.collections_favorite_remove_aria({ name })
+								: m.collections_favorite_add_aria({ name })
 						}
 						title={
 							isFavorited
-								? "Favorited (notified on new releases)"
-								: "Favorite for release notifications"
+								? m.collections_favorited_title()
+								: m.collections_favorite_title()
 						}
 						onClick={onToggleFavorite}
 						className={cn(
@@ -412,14 +412,14 @@ function CircleLine({
 					</Button>
 					<CopyLinksButton
 						urls={megaLinks}
-						successMessage="Copied all links to clipboard"
+						successMessage={m.common_copied_all_links()}
 					/>
 					{isAdmin && (
 						<AdminCardActions
 							onEdit={onEdit}
-							editLabel={`Edit ${name}`}
+							editLabel={m.common_edit_item({ name })}
 							onDelete={onDelete}
-							deleteLabel={`Delete ${name}`}
+							deleteLabel={m.common_delete_item({ name })}
 						/>
 					)}
 				</div>

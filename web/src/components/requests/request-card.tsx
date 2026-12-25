@@ -1,5 +1,7 @@
 import { Link } from "@tanstack/react-router";
 
+import { m } from "@/paraglide/messages";
+
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { ResultListItem } from "@/components/results-list";
@@ -16,6 +18,7 @@ import type { UploadRequestItem } from "@/queries/requests";
 import { formatDateDisplay } from "@/utils/date";
 import { getRequestStatusLabel, getShareChannelTag } from "@/utils/grammar";
 import { renderTextWithLinks } from "@/utils/links";
+import { renderRichMessage } from "@/utils/rich-text";
 
 const STATUS_BADGE_VARIANT: Record<
 	UploadRequestItem["status"],
@@ -59,15 +62,15 @@ export function UploadRequestCard({
 		? isAdmin
 			? item.requestedBy
 				? `${item.requestedBy.name}${item.requestedBy.email ? ` (${item.requestedBy.email})` : ""}`
-				: "Deleted user"
+				: m.common_deleted_user()
 			: item.isOwner
-				? "You"
-				: "Anonymous"
+				? m.common_you()
+				: m.common_anonymous()
 		: item.requestedBy
 			? isAdmin && item.requestedBy.email
 				? `${item.requestedBy.name} (${item.requestedBy.email})`
 				: item.requestedBy.name
-			: "Deleted user";
+			: m.common_deleted_user();
 
 	const cardContent = (
 		<>
@@ -84,7 +87,7 @@ export function UploadRequestCard({
 					</Badge>
 					{isOpen && item.pendingSubmissionsCount > 0 && (
 						<Badge variant="outline" className="cursor-default">
-							{item.pendingSubmissionsCount} pending
+							{m.requests_pending_count({ count: item.pendingSubmissionsCount })}
 						</Badge>
 					)}
 					{item.event && (
@@ -102,20 +105,24 @@ export function UploadRequestCard({
 							size="sm"
 							variant="outline"
 							className="w-7 px-0 sm:w-auto sm:px-2.5"
-							aria-label={`Fulfill ${displayTitle}`}
-							title={isAdmin ? "Fulfill and publish release" : "Fulfill request"}
+							aria-label={m.requests_fulfill_aria({ title: displayTitle })}
+							title={
+								isAdmin
+									? m.requests_fulfill_publish_title()
+									: m.requests_fulfill_request_title()
+							}
 							onClick={() => onFulfill(item)}
 						>
 							<span className="iconify size-3 lucide--upload" aria-hidden="true" />
-							<span className="sr-only sm:not-sr-only">Fulfill</span>
+							<span className="sr-only sm:not-sr-only">{m.requests_fulfill()}</span>
 						</Button>
 					)}
 					{canModify && (
 						<AdminCardActions
 							onEdit={() => onEdit(item)}
-							editLabel={`Edit ${displayTitle}`}
+							editLabel={m.common_edit_item({ name: displayTitle })}
 							onDelete={() => onDelete(item)}
-							deleteLabel={`Delete ${displayTitle}`}
+							deleteLabel={m.common_delete_item({ name: displayTitle })}
 						/>
 					)}
 				</div>
@@ -124,20 +131,22 @@ export function UploadRequestCard({
 			<div className="flex flex-wrap items-center gap-1 pb-2 text-xs text-muted-foreground">
 				{created.label && (
 					<span>
-						Requested <time dateTime={created.iso}>{created.label}</time>
+						{renderRichMessage(m.requests_requested_on({ date: created.label }), {
+							date: (children) => <time dateTime={created.iso}>{children}</time>,
+						})}
 					</span>
 				)}
 				<span>•</span>
-				<span>by {requesterLabel}</span>
+				<span>{m.common_by_author({ name: requesterLabel })}</span>
 				{item.isAnonymous && (isAdmin || item.isOwner) && (
 					<Badge variant="outline" className="ml-0.5 cursor-default">
-						Anonymous
+						{m.common_anonymous()}
 					</Badge>
 				)}
 				{item.genre && (
 					<>
 						<span>•</span>
-						<span>Genre: {item.genre}</span>
+						<span>{m.common_genre_value({ genre: item.genre })}</span>
 					</>
 				)}
 			</div>
@@ -162,7 +171,14 @@ export function UploadRequestCard({
 						</span>
 						{fulfilled?.label && (
 							<span className="text-muted-foreground">
-								on <time dateTime={fulfilled.iso}>{fulfilled.label}</time>
+								{renderRichMessage(
+									m.requests_fulfilled_on({ date: fulfilled.label }),
+									{
+										date: (children) => (
+											<time dateTime={fulfilled.iso}>{children}</time>
+										),
+									},
+								)}
 							</span>
 						)}
 					</div>
@@ -176,7 +192,7 @@ export function UploadRequestCard({
 						}}
 						className="shrink-0 font-medium text-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:text-primary"
 					>
-						View release
+						{m.requests_view_release()}
 					</Link>
 				</div>
 			)}

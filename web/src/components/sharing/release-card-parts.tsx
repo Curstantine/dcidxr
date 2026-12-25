@@ -1,5 +1,7 @@
 import { cn } from "cn";
 
+import { m } from "@/paraglide/messages";
+
 import { Badge, badgeVariants } from "@/components/badge";
 import { Button } from "@/components/button";
 import { DownloadHostIcon } from "@/components/download-host-icon";
@@ -141,21 +143,22 @@ export function ReleaseFormatBadge({
 
 export function CopyLinksButton({
 	urls,
-	successMessage = "Copied download links to clipboard",
+	successMessage,
 }: {
 	urls: readonly string[];
 	successMessage?: string;
 }) {
+	const message = successMessage ?? m.common_copied_links();
 	return (
 		<Button
 			type="button"
 			size="sm"
 			variant="outline"
 			className="w-7 px-0 sm:w-auto sm:px-2.5"
-			onClick={() => void copyToClipboard(urls.join("\n"), successMessage)}
+			onClick={() => void copyToClipboard(urls.join("\n"), message)}
 		>
 			<span className="iconify size-3 lucide--copy" aria-hidden="true" />
-			<span className="sr-only sm:not-sr-only">Copy Links</span>
+			<span className="sr-only sm:not-sr-only">{m.common_copy_links()}</span>
 		</Button>
 	);
 }
@@ -166,23 +169,25 @@ function formatCheckedTooltip(link: SharedDownloadLink): {
 	checkedLabel?: string;
 } {
 	const checked = link.checkedAt ? formatDateDisplay(link.checkedAt) : null;
-	const checkedLabel = checked?.label ? `Checked ${checked.label}` : undefined;
+	const checkedLabel = checked?.label
+		? m.sharing_link_checked({ date: checked.label })
+		: undefined;
 
 	switch (link.status) {
 		case "dead":
 			return {
-				heading: "Dead link",
+				heading: m.sharing_link_dead(),
 				detail: link.reason,
 				checkedLabel,
 			};
 		case "alive":
 			return {
-				heading: "Verified alive",
+				heading: m.sharing_link_alive(),
 				checkedLabel,
 			};
 		case "unknown":
 			return {
-				heading: "Could not verify",
+				heading: m.sharing_link_unknown(),
 				detail: link.reason,
 				checkedLabel,
 			};
@@ -338,7 +343,7 @@ export function ReleaseCoverThumbnail({
 		<button
 			type="button"
 			onClick={() => onOpenLightbox(images, title)}
-			aria-label={`View ${images.length} cover image${images.length === 1 ? "" : "s"} for ${title}`}
+			aria-label={m.sharing_view_covers_aria({ count: images.length, title })}
 			className={cn(
 				"relative mx-auto aspect-square w-full max-w-64 shrink-0 cursor-pointer overflow-hidden rounded-md border border-border bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:mx-0",
 				size === "sm" ? "sm:size-24" : "sm:size-32",

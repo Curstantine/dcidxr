@@ -213,13 +213,22 @@ function SubmissionsFooterSummary({
 
 	return (
 		<section className="flex flex-col">
-			<h2 className="text-foreground">Summary</h2>
-			<span className="text-xs text-muted-foreground">Pending: {summary.pending}</span>
-			<span className="text-xs text-muted-foreground">Approved: {summary.approved}</span>
-			<span className="text-xs text-muted-foreground">Rejected: {summary.rejected}</span>
+			<h2 className="text-foreground">{m.common_summary()}</h2>
+			<span className="text-xs text-muted-foreground">
+				{m.submissions_pending_count({ count: summary.pending })}
+			</span>
+			<span className="text-xs text-muted-foreground">
+				{m.submissions_approved_count({ count: summary.approved })}
+			</span>
+			<span className="text-xs text-muted-foreground">
+				{m.submissions_rejected_count({ count: summary.rejected })}
+			</span>
 			{!isAdmin && (
 				<span className="text-xs text-muted-foreground">
-					Pending limit: {summary.pending}/{MAX_PENDING_SUBMISSIONS_PER_USER}
+					{m.submissions_pending_limit({
+						count: summary.pending,
+						max: MAX_PENDING_SUBMISSIONS_PER_USER,
+					})}
 				</span>
 			)}
 		</section>
@@ -277,8 +286,8 @@ function SubmissionsContent({
 					name="channel"
 					items={getShareChannelFilterItems()}
 					value={channel}
-					ariaLabel="Filter by channel"
-					placeholder="Channel"
+					ariaLabel={m.submissions_filter_channel_aria()}
+					placeholder={m.common_channel()}
 					onValueChange={(value) => {
 						void navigate({
 							search: {
@@ -294,8 +303,8 @@ function SubmissionsContent({
 					name="status"
 					items={getSubmissionStatusItems()}
 					value={status}
-					ariaLabel="Filter by status"
-					placeholder="Status"
+					ariaLabel={m.submissions_filter_status_aria()}
+					placeholder={m.common_status()}
 					onValueChange={(value) => {
 						void navigate({
 							search: {
@@ -323,12 +332,12 @@ function SubmissionsContent({
 
 				<Toggle
 					variant="outline"
-					title="Show covers"
+					title={m.common_show_covers()}
 					pressed={showCovers}
 					onPressedChange={onShowCoversChange}
 				>
 					<span className="iconify lucide--images" aria-hidden="true" />
-					Show covers
+					{m.common_show_covers()}
 				</Toggle>
 
 				<div className="hidden md:block" />
@@ -340,16 +349,22 @@ function SubmissionsContent({
 						disabled={atPendingLimit}
 						title={
 							atPendingLimit
-								? `Pending limit reached (${MAX_PENDING_SUBMISSIONS_PER_USER}/${MAX_PENDING_SUBMISSIONS_PER_USER})`
-								: "Submit release for approval"
+								? m.submissions_pending_limit_reached({
+										count: MAX_PENDING_SUBMISSIONS_PER_USER,
+										max: MAX_PENDING_SUBMISSIONS_PER_USER,
+									})
+								: m.sharing_submit_for_approval()
 						}
 						className="col-span-full md:col-span-1"
 						onClick={onOpenCreate}
 					>
 						<span className="iconify size-3.5 lucide--plus" aria-hidden="true" />
 						{atPendingLimit
-							? `Limit reached (${pendingCount}/${MAX_PENDING_SUBMISSIONS_PER_USER})`
-							: "Submit release"}
+							? m.submissions_limit_reached_short({
+									count: pendingCount,
+									max: MAX_PENDING_SUBMISSIONS_PER_USER,
+								})
+							: m.submissions_submit_release()}
 					</Button>
 				)}
 			</SearchBar>
@@ -357,11 +372,7 @@ function SubmissionsContent({
 			<InfiniteResultsSection
 				id="submissions"
 				isEmpty={submissions.length === 0}
-				emptyMessage={
-					isAdmin
-						? "No submissions match the selected filters"
-						: "You haven't submitted any releases yet"
-				}
+				emptyMessage={isAdmin ? m.submissions_empty_admin() : m.submissions_empty_user()}
 				hasNextPage={hasNextPage}
 				isFetchingNextPage={isFetchingNextPage}
 				onFetchNextPage={() => fetchNextPage()}

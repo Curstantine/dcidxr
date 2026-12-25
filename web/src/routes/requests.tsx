@@ -249,12 +249,19 @@ function RequestsFooterSummary({
 
 	return (
 		<section className="flex flex-col">
-			<h2 className="text-foreground">Summary</h2>
-			<span className="text-xs text-muted-foreground">Open: {summary.open}</span>
-			<span className="text-xs text-muted-foreground">Fulfilled: {summary.fulfilled}</span>
+			<h2 className="text-foreground">{m.common_summary()}</h2>
+			<span className="text-xs text-muted-foreground">
+				{m.requests_open_count({ count: summary.open })}
+			</span>
+			<span className="text-xs text-muted-foreground">
+				{m.requests_fulfilled_count({ count: summary.fulfilled })}
+			</span>
 			{!isAdmin && (
 				<span className="text-xs text-muted-foreground">
-					Open request limit: {summary.userOpen}/{MAX_OPEN_REQUESTS_PER_USER}
+					{m.requests_open_limit({
+						count: summary.userOpen,
+						max: MAX_OPEN_REQUESTS_PER_USER,
+					})}
 				</span>
 			)}
 		</section>
@@ -325,8 +332,8 @@ function RequestsForm({
 					name="status"
 					items={getRequestStatusItems()}
 					value={status}
-					ariaLabel="Request status"
-					placeholder="Status"
+					ariaLabel={m.requests_status_aria()}
+					placeholder={m.common_status()}
 					onValueChange={(value) => navigateWithSearch({ status: value })}
 				/>
 
@@ -334,8 +341,8 @@ function RequestsForm({
 					name="format"
 					items={getRequestFormatItems()}
 					value={format}
-					ariaLabel="Preferred format"
-					placeholder="Format"
+					ariaLabel={m.requests_preferred_format_aria()}
+					placeholder={m.common_format()}
 					triggerClassName="col-span-2 sm:col-span-1"
 					onValueChange={(value) => navigateWithSearch({ format: value })}
 				/>
@@ -349,20 +356,20 @@ function RequestsForm({
 
 				<Toggle
 					variant="outline"
-					title="Show covers"
+					title={m.common_show_covers()}
 					pressed={showCovers}
 					className="col-span-2 lg:col-span-1"
 					onPressedChange={onShowCoversChange}
 				>
 					<span className="iconify lucide--images" aria-hidden="true" />
-					Show covers
+					{m.common_show_covers()}
 				</Toggle>
 
 				<Button
 					type="button"
 					size="icon"
-					aria-label="Create upload request"
-					title={isAdmin ? "Create request" : "Post a release request"}
+					aria-label={m.requests_create_aria()}
+					title={isAdmin ? m.requests_create_title() : m.requests_post_title()}
 					className="order-last"
 					onClick={onOpenCreate}
 				>
@@ -372,7 +379,7 @@ function RequestsForm({
 
 			{requestId !== undefined && (
 				<ActiveFilterBanner
-					message="Showing linked request"
+					message={m.requests_showing_linked()}
 					clearTo="/requests"
 					clearSearch={{
 						search,
@@ -382,7 +389,7 @@ function RequestsForm({
 						requestId: undefined,
 						sort,
 					}}
-					clearLabel="Show all"
+					clearLabel={m.common_show_all()}
 				/>
 			)}
 		</>
@@ -426,7 +433,7 @@ function RequestsResults({
 		<InfiniteResultsSection
 			id="requests"
 			isEmpty={requests.length === 0}
-			emptyMessage="No upload requests found"
+			emptyMessage={m.requests_empty()}
 			hasNextPage={hasNextPage}
 			isFetchingNextPage={isFetchingNextPage}
 			onFetchNextPage={() => fetchNextPage()}
