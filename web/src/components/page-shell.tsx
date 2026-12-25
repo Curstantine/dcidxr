@@ -53,28 +53,34 @@ export function PageShell({
 				{footer ? <Suspense fallback={null}>{footer}</Suspense> : null}
 
 				<div className="flex-1" />
-				<LocaleSelector />
-				<ThemeSelector />
-				<Link
-					to="/stats"
-					className="text-xs text-muted-foreground transition-colors hover:text-foreground"
-				>
-					{m.nav_stats()}
-				</Link>
-				<Link
-					to="/legal"
-					className="text-xs text-muted-foreground transition-colors hover:text-foreground"
-				>
-					{m.nav_legal()}
-				</Link>
-				<a
-					href={import.meta.env.VITE_SOURCE_URL}
-					target="_blank"
-					rel="noopener noreferrer"
-					className="text-xs text-muted-foreground transition-colors hover:text-foreground"
-				>
-					{m.nav_source()}
-				</a>
+				<div className="flex flex-col items-end gap-4">
+					<div className="flex items-center gap-2">
+						<LocaleSelector />
+						<ThemeSelector />
+					</div>
+					<div className="flex items-center gap-4">
+						<Link
+							to="/stats"
+							className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+						>
+							{m.nav_stats()}
+						</Link>
+						<Link
+							to="/legal"
+							className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+						>
+							{m.nav_legal()}
+						</Link>
+						<a
+							href={import.meta.env.VITE_SOURCE_URL}
+							target="_blank"
+							rel="noopener noreferrer"
+							className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+						>
+							{m.nav_source()}
+						</a>
+					</div>
+				</div>
 			</footer>
 		</div>
 	);
