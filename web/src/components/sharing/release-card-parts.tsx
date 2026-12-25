@@ -12,6 +12,7 @@ import type { InfoLink, SharedDownloadLink } from "db/schema";
 import { copyToClipboard } from "@/utils/clipboard";
 import { formatDateDisplay } from "@/utils/date";
 import { getRequestFormatLabel, getShareFormatLabel } from "@/utils/grammar";
+import { renderTextWithLinks } from "@/utils/links";
 
 import type { RequestFormatKind } from "@/types/requests";
 import type { ShareFormatKind } from "@/types/sharing";
@@ -318,6 +319,25 @@ export function InfoLinksRow({
 				</a>
 			))}
 		</div>
+	);
+}
+
+export function ReleaseDetailsFooter({
+	notes,
+	infoLinks,
+}: {
+	notes: string | null;
+	infoLinks: readonly InfoLink[];
+}) {
+	return (
+		<>
+			{notes && (
+				<p className="border-t border-border/60 py-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
+					{renderTextWithLinks(notes)}
+				</p>
+			)}
+			<InfoLinksRow links={infoLinks} />
+		</>
 	);
 }
 

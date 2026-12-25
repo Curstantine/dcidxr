@@ -14,8 +14,8 @@ import { SearchInput } from "@/components/search-input";
 import {
 	CopyLinksButton,
 	formatReleaseDisplayTitle,
-	InfoLinksRow,
 	ReleaseCoverThumbnail,
+	ReleaseDetailsFooter,
 	ReleaseDownloadLinks,
 	ReleaseFormatBadge,
 } from "@/components/sharing/release-card-parts";
@@ -35,7 +35,6 @@ import {
 	getShareLinkStatusItems,
 	getShareSearchTypeItems,
 } from "@/utils/grammar";
-import { renderTextWithLinks } from "@/utils/links";
 
 import type {
 	ShareChannel,
@@ -522,13 +521,7 @@ function SharedReleaseCard({
 
 			<ReleaseDownloadLinks links={item.downloadLinks} />
 
-			{item.notes && (
-				<p className="border-t border-border/60 py-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
-					{renderTextWithLinks(item.notes)}
-				</p>
-			)}
-
-			<InfoLinksRow links={item.infoLinks} />
+			<ReleaseDetailsFooter notes={item.notes} infoLinks={item.infoLinks} />
 		</>
 	);
 
