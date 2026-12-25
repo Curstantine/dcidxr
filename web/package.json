@@ -22,7 +22,7 @@
 		"vapid:generate": "tsx scripts/generate-vapid-keys.ts"
 	},
 	"dependencies": {
-		"@base-ui/react": "^1.9.0",
+		"@base-ui/react": "^1.10.0",
 		"@block65/webcrypto-web-push": "^2.0.0",
 		"@dnd-kit/core": "^6.3.1",
 		"@dnd-kit/sortable": "^10.0.0",
@@ -36,7 +36,7 @@
 		"@tanstack/react-router": "latest",
 		"@tanstack/react-router-ssr-query": "latest",
 		"@tanstack/react-start": "latest",
-		"better-auth": "^1.7.30",
+		"better-auth": "^1.7.32",
 		"class-variance-authority": "^0.7.1",
 		"cn": "^0.5.2",
 		"db": "workspace:*",
@@ -49,9 +49,9 @@
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
-		"@cloudflare/vite-plugin": "^2.1.0",
+		"@cloudflare/vite-plugin": "^2.2.3",
 		"@iconify-json/bxl": "^1.2.4",
-		"@iconify-json/lucide": "^1.2.167",
+		"@iconify-json/lucide": "^1.2.169",
 		"@iconify/tailwind4": "^1.2.3",
 		"@inlang/paraglide-js": "^3.5.1",
 		"@rolldown/plugin-babel": "^0.3.2",
@@ -64,15 +64,15 @@
 		"@types/pg": "^8.23.1",
 		"@types/react": "^19.3.4",
 		"@types/react-dom": "^19.3.0",
-		"@vitejs/plugin-react": "^6.3.1",
+		"@vitejs/plugin-react": "^6.4.0",
 		"babel-plugin-react-compiler": "^1.0.0",
-		"cf": "^1.1.0",
+		"cf": "^1.4.0",
 		"dotenv": "^18.0.10",
-		"oxfmt": "^0.83.0",
-		"oxlint": "^1.98.0",
+		"oxfmt": "^0.84.0",
+		"oxlint": "^1.99.0",
 		"shadcn": "^4.24.1",
 		"tsx": "^4.23.16",
 		"typescript": "^6.0.3",
-		"vite": "^8.4.4"
+		"vite": "^8.4.6"
 	}
 }
