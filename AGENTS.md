@@ -27,6 +27,7 @@ Guidance for coding agents working in the `dcidxr` monorepo.
 - Environment variables are validated in `web/src/env.ts` using `@t3-oss/env-core` and `zod/mini`.
 - Authentication uses Better Auth (`web/src/auth/`) with Discord OAuth and role checks (`DISCORD_GUILD_ID`, `DISCORD_ROLE_IDS`), plus `pnpm --filter web seed:users` (`scripts/seed-users.ts`).
 - Full-text search uses PostgreSQL `tsvector` (`simple` config with weighted `A`/`B`/`C` romaji + original text vectors populated by `crawler`).
+- **Localization (i18n):** Never hardcode user-facing UI strings (labels, titles, descriptions, button text, `aria-label`s, etc.). Reuse existing keys from `import { m } from "@/paraglide/messages"` when available, or add new keys to **all** locale files in `web/messages/` (`en.json`, `id.json`, `ja.json`, `ru.json`, `zh-CN.json`). Recompile and verify with `pnpm --filter web i18n:compile && pnpm --filter web i18n:check` (also run by `pnpm --filter web check`).
 
 ## Crawler (`crawler/`)
 
