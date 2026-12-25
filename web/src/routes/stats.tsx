@@ -156,19 +156,19 @@ function buildSharingRollups(data: StatsOverview) {
 	const formatSegments: SegmentItem[] = [
 		{
 			key: "lossless",
-			label: "Lossless",
+			label: m.grammar_format_lossless(),
 			value: channels.reduce((s, c) => s + c.formats.lossless, 0),
 			colorVar: "var(--chart-3)",
 		},
 		{
 			key: "lossy",
-			label: "Lossy",
+			label: m.grammar_format_lossy(),
 			value: channels.reduce((s, c) => s + c.formats.lossy, 0),
 			colorVar: "var(--chart-4)",
 		},
 		{
 			key: "other",
-			label: "Other",
+			label: m.grammar_format_other(),
 			value: channels.reduce((s, c) => s + c.formats.other, 0),
 			colorVar: "var(--chart-1)",
 		},
@@ -177,31 +177,31 @@ function buildSharingRollups(data: StatsOverview) {
 	const linkHealthSegments: SegmentItem[] = [
 		{
 			key: "alive",
-			label: "Alive",
+			label: m.stats_link_alive(),
 			value: channels.reduce((s, c) => s + c.linkStatuses.alive, 0),
 			colorVar: "var(--chart-3)",
 		},
 		{
 			key: "partial",
-			label: "Partial",
+			label: m.stats_link_partial(),
 			value: channels.reduce((s, c) => s + c.linkStatuses.partial, 0),
 			colorVar: "var(--chart-4)",
 		},
 		{
 			key: "dead",
-			label: "Dead",
+			label: m.stats_link_dead(),
 			value: channels.reduce((s, c) => s + c.linkStatuses.dead, 0),
 			colorVar: "var(--chart-5)",
 		},
 		{
 			key: "unknown",
-			label: "Unknown",
+			label: m.stats_link_unknown(),
 			value: channels.reduce((s, c) => s + c.linkStatuses.unknown, 0),
 			colorVar: "var(--chart-2)",
 		},
 		{
 			key: "unchecked",
-			label: "Unchecked",
+			label: m.stats_link_unchecked(),
 			value: channels.reduce((s, c) => s + c.linkStatuses.unchecked, 0),
 			colorVar: "var(--muted-foreground)",
 		},
@@ -243,33 +243,42 @@ function StatsContent() {
 
 	const kpis: KpiItem[] = [
 		{
-			label: "Shared Releases",
+			label: m.stats_kpi_shared_releases(),
 			value: NUMBER_FORMAT.format(summary.totalSharedReleases),
-			sub: `${NUMBER_FORMAT.format(summary.uniqueUploaders)} named uploaders`,
+			sub: m.stats_kpi_named_uploaders({
+				count: NUMBER_FORMAT.format(summary.uniqueUploaders),
+			}),
 			icon: "lucide--share-2",
 		},
 		{
-			label: "Circles",
+			label: m.stats_kpi_circles(),
 			value: NUMBER_FORMAT.format(summary.totalCircles),
-			sub: `${NUMBER_FORMAT.format(summary.totalCollectionReleases)} releases`,
+			sub: m.stats_kpi_releases_sub({
+				count: NUMBER_FORMAT.format(summary.totalCollectionReleases),
+			}),
 			icon: "lucide--disc-3",
 		},
 		{
-			label: "Indexed Tracks",
+			label: m.stats_kpi_indexed_tracks(),
 			value: NUMBER_FORMAT.format(summary.totalCollectionTracks),
-			sub: `avg ${collections.avgTracksPerRelease} / release`,
+			sub: m.stats_kpi_avg_tracks({ avg: collections.avgTracksPerRelease }),
 			icon: "lucide--music-2",
 		},
 		{
-			label: "Missing Releases",
+			label: m.stats_kpi_missing_releases(),
 			value: NUMBER_FORMAT.format(summary.totalMissingReleases),
-			sub: `${NUMBER_FORMAT.format(summary.totalMissingDiscographies)} circles`,
+			sub: m.stats_kpi_circles_sub({
+				count: NUMBER_FORMAT.format(summary.totalMissingDiscographies),
+			}),
 			icon: "lucide--search-x",
 		},
 		{
-			label: "Requests Fulfilled",
+			label: m.stats_kpi_requests_fulfilled(),
 			value: totalRequests > 0 ? `${fulfillmentPct}%` : "—",
-			sub: `${NUMBER_FORMAT.format(summary.fulfilledUploadRequests)} / ${NUMBER_FORMAT.format(totalRequests)} total`,
+			sub: m.stats_kpi_requests_sub({
+				fulfilled: NUMBER_FORMAT.format(summary.fulfilledUploadRequests),
+				total: NUMBER_FORMAT.format(totalRequests),
+			}),
 			icon: "lucide--check-circle-2",
 		},
 	];
@@ -277,19 +286,19 @@ function StatsContent() {
 	const collectionStatusSegments: SegmentItem[] = [
 		{
 			key: "complete",
-			label: "Complete",
+			label: m.grammar_circle_complete(),
 			value: collections.byStatus.complete,
 			colorVar: "var(--chart-3)",
 		},
 		{
 			key: "incomplete",
-			label: "Incomplete",
+			label: m.grammar_circle_incomplete(),
 			value: collections.byStatus.incomplete,
 			colorVar: "var(--chart-4)",
 		},
 		{
 			key: "missing",
-			label: "Missing",
+			label: m.grammar_circle_missing(),
 			value: collections.byStatus.missing,
 			colorVar: "var(--chart-5)",
 		},
@@ -298,25 +307,25 @@ function StatsContent() {
 	const missingFormatSegments: SegmentItem[] = [
 		{
 			key: "lossless",
-			label: "Lossless",
+			label: m.grammar_format_lossless(),
 			value: missingByFormat.lossless,
 			colorVar: "var(--chart-3)",
 		},
 		{
 			key: "log100",
-			label: "100% Log",
+			label: m.grammar_format_log100(),
 			value: missingByFormat.log100,
 			colorVar: "var(--chart-2)",
 		},
 		{
 			key: "any",
-			label: "Any format",
+			label: m.grammar_format_any(),
 			value: missingByFormat.any,
 			colorVar: "var(--chart-4)",
 		},
 		{
 			key: "other",
-			label: "Other",
+			label: m.grammar_format_other(),
 			value: missingByFormat.other,
 			colorVar: "var(--chart-1)",
 		},
@@ -325,37 +334,37 @@ function StatsContent() {
 	const changeLogActionSegments: SegmentItem[] = [
 		{
 			key: "added",
-			label: "Added",
+			label: m.grammar_action_added(),
 			value: changelog.byAction.added,
 			colorVar: "var(--chart-3)",
 		},
 		{
 			key: "updated",
-			label: "Updated",
+			label: m.grammar_action_updated(),
 			value: changelog.byAction.updated,
 			colorVar: "var(--chart-2)",
 		},
 		{
 			key: "retagged",
-			label: "Re-tagged",
+			label: m.grammar_action_retagged(),
 			value: changelog.byAction.retagged,
 			colorVar: "var(--chart-4)",
 		},
 		{
 			key: "changed",
-			label: "Changed",
+			label: m.grammar_action_changed(),
 			value: changelog.byAction.changed,
 			colorVar: "var(--chart-1)",
 		},
 		{
 			key: "removed",
-			label: "Removed",
+			label: m.grammar_action_removed(),
 			value: changelog.byAction.removed,
 			colorVar: "var(--chart-5)",
 		},
 		{
 			key: "other",
-			label: "Other",
+			label: m.grammar_action_other(),
 			value: changelog.byAction.other,
 			colorVar: "var(--muted-foreground)",
 		},
@@ -372,16 +381,24 @@ function StatsContent() {
 			<div className="grid gap-3 md:grid-cols-2">
 				<StatsCard
 					id="sharing-channels"
-					title="Channel & Format Mix"
-					description={`${coverPct}% with cover art · ${NUMBER_FORMAT.format(totalDiscord)} Discord · ${NUMBER_FORMAT.format(totalWeb)} Web`}
+					title={m.stats_channel_format_title()}
+					description={m.stats_channel_format_desc({
+						coverPct,
+						discord: NUMBER_FORMAT.format(totalDiscord),
+						web: NUMBER_FORMAT.format(totalWeb),
+					})}
 				>
 					<div className="space-y-4">
 						<div className="space-y-1.5">
-							<h3 className="text-[0.7rem] text-muted-foreground">By channel</h3>
+							<h3 className="text-[0.7rem] text-muted-foreground">
+								{m.stats_by_channel()}
+							</h3>
 							<SegmentedBar items={channelSegments} />
 						</div>
 						<div className="space-y-1.5">
-							<h3 className="text-[0.7rem] text-muted-foreground">By format</h3>
+							<h3 className="text-[0.7rem] text-muted-foreground">
+								{m.stats_by_format()}
+							</h3>
 							<SegmentedBar items={formatSegments} />
 						</div>
 					</div>
@@ -389,24 +406,24 @@ function StatsContent() {
 
 				<StatsCard
 					id="link-health"
-					title="Link Health"
-					description="Status of download links across all sharing channels."
+					title={m.stats_link_health_title()}
+					description={m.stats_link_health_desc()}
 				>
 					<SegmentedBar items={linkHealthSegments} />
 				</StatsCard>
 
 				<StatsCard
 					id="top-hosts"
-					title="Top Download Hosts"
-					description="Most used mirrors and verified alive rates."
+					title={m.stats_top_hosts_title()}
+					description={m.stats_top_hosts_desc()}
 				>
 					<TopHostsList hosts={data.topHosts} />
 				</StatsCard>
 
 				<StatsCard
 					id="top-events"
-					title="Top Events"
-					description="Most represented release events in sharing channels."
+					title={m.stats_top_events_title()}
+					description={m.stats_top_events_desc()}
 				>
 					<TopEventsList events={data.topEvents} />
 				</StatsCard>
@@ -415,14 +432,17 @@ function StatsContent() {
 			<div className="grid gap-3 md:grid-cols-2">
 				<StatsCard
 					id="collections-status"
-					title="Collections Overview"
-					description={`avg ${collections.avgReleasesPerCircle} releases/circle · ${collections.avgTracksPerRelease} tracks/release`}
+					title={m.stats_collections_overview_title()}
+					description={m.stats_collections_overview_desc({
+						releases: collections.avgReleasesPerCircle,
+						tracks: collections.avgTracksPerRelease,
+					})}
 				>
 					<div className="space-y-4">
 						<SegmentedBar items={collectionStatusSegments} />
 						<div className="space-y-2 border-t border-border/60 pt-3">
 							<h3 className="text-[0.7rem] text-muted-foreground">
-								Top 10 largest circles
+								{m.stats_top_circles_heading()}
 							</h3>
 							<TopCirclesList circles={collections.topCircles} />
 						</div>
@@ -432,8 +452,10 @@ function StatsContent() {
 				<div className="flex flex-col gap-3">
 					<StatsCard
 						id="changelog-activity"
-						title="Changelog Activity"
-						description={`${NUMBER_FORMAT.format(summary.totalChangeLogs)} entries indexed`}
+						title={m.stats_changelog_activity_title()}
+						description={m.stats_changelog_entries_indexed({
+							count: NUMBER_FORMAT.format(summary.totalChangeLogs),
+						})}
 					>
 						<MiniSparkline points={changelog.monthlyTrend} />
 						<SegmentedBar items={changeLogActionSegments} />
@@ -441,20 +463,20 @@ function StatsContent() {
 
 					<StatsCard
 						id="missing-community"
-						title="Missing & Community Pulse"
-						description="Wanted formats and web submission activity."
+						title={m.stats_missing_pulse_title()}
+						description={m.stats_missing_pulse_desc()}
 					>
 						<div className="space-y-4">
 							<div className="space-y-1.5">
 								<h3 className="text-[0.7rem] text-muted-foreground">
-									Missing release formats
+									{m.stats_missing_formats_heading()}
 								</h3>
 								<SegmentedBar items={missingFormatSegments} />
 							</div>
 							<dl className="grid grid-cols-3 gap-2 border-t border-border/60 pt-3 text-xs">
 								<div>
 									<dt className="text-[0.65rem] text-muted-foreground">
-										Approved subs
+										{m.stats_approved_subs()}
 									</dt>
 									<dd className="font-medium text-foreground tabular-nums">
 										{NUMBER_FORMAT.format(summary.submissionsApproved)}
@@ -462,7 +484,7 @@ function StatsContent() {
 								</div>
 								<div>
 									<dt className="text-[0.65rem] text-muted-foreground">
-										Pending subs
+										{m.stats_pending_subs()}
 									</dt>
 									<dd className="font-medium text-foreground tabular-nums">
 										{NUMBER_FORMAT.format(summary.submissionsPending)}
@@ -470,7 +492,7 @@ function StatsContent() {
 								</div>
 								<div>
 									<dt className="text-[0.65rem] text-muted-foreground">
-										Open requests
+										{m.stats_open_requests()}
 									</dt>
 									<dd className="font-medium text-foreground tabular-nums">
 										{NUMBER_FORMAT.format(summary.openUploadRequests)}
