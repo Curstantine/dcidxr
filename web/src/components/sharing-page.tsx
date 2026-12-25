@@ -459,7 +459,7 @@ function SharedReleaseCard({
 
 	const cardContent = (
 		<>
-			<div className="flex items-start justify-between gap-2 pb-1">
+			<div className="flex flex-wrap items-start justify-between gap-2 pb-1">
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
 					<h2 className="font-medium">
 						{item.catalog && (
@@ -480,7 +480,7 @@ function SharedReleaseCard({
 					)}
 				</div>
 
-				<div className="flex shrink-0 items-center gap-1">
+				<div className="flex shrink-0 flex-wrap items-center gap-1">
 					<CopyLinksButton urls={copyUrls} />
 					{isAdmin && (
 						<AdminCardActions
