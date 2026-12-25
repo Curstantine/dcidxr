@@ -4,11 +4,10 @@ import { m } from "@/paraglide/messages";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
-import { ResultListItem } from "@/components/results-list";
 import { AdminCardActions } from "@/components/search-bar";
 import {
 	formatReleaseDisplayTitle,
-	ReleaseCoverThumbnail,
+	ReleaseCardLayout,
 	ReleaseDetailsFooter,
 	ReleaseFormatBadge,
 } from "@/components/sharing/release-card-parts";
@@ -53,7 +52,6 @@ export function UploadRequestCard({
 	const created = formatDateDisplay(item.createdAt);
 	const fulfilled = item.fulfilledAt ? formatDateDisplay(item.fulfilledAt) : null;
 	const displayTitle = formatReleaseDisplayTitle(item);
-	const hasCover = showCovers && item.images.length > 0;
 	const isOpen = item.status === "open";
 	const canModify = isAdmin || (item.isOwner && isOpen);
 
@@ -201,21 +199,15 @@ export function UploadRequestCard({
 	);
 
 	return (
-		<ResultListItem deferred={deferred}>
-			{hasCover ? (
-				<div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-					<ReleaseCoverThumbnail
-						images={item.images}
-						title={displayTitle}
-						index={index}
-						size="md"
-						onOpenLightbox={onOpenLightbox}
-					/>
-					<div className="min-w-0 flex-1">{cardContent}</div>
-				</div>
-			) : (
-				cardContent
-			)}
-		</ResultListItem>
+		<ReleaseCardLayout
+			images={item.images}
+			title={displayTitle}
+			index={index}
+			deferred={deferred}
+			showCovers={showCovers}
+			onOpenLightbox={onOpenLightbox}
+		>
+			{cardContent}
+		</ReleaseCardLayout>
 	);
 }
