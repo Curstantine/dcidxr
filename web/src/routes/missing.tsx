@@ -349,12 +349,12 @@ function MissingDiscographyCard({
 							nativeButton={false}
 							render={<Link to="/" search={{ circleId: item.circleId }} />}
 						>
-							Collection
+							{m.missing_collection_link()}
 						</Button>
 					)}
 					<Button type="button" size="sm" variant="outline" onClick={copyMissingList}>
 						<span className="iconify size-3 lucide--copy" aria-hidden="true" />
-						Copy
+						{m.common_copy()}
 					</Button>
 					{isAdmin && (
 						<AdminCardActions
