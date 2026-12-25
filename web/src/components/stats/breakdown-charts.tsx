@@ -136,7 +136,7 @@ export function TopHostsList({ hosts }: { hosts: readonly HostStatsEntry[] }) {
 
 export function TopEventsList({ events }: { events: readonly EventStatsEntry[] }) {
 	if (events.length === 0) {
-		return <div className="py-3 text-xs text-muted-foreground">No events recorded.</div>;
+		return <div className="py-3 text-xs text-muted-foreground">{m.stats_no_events()}</div>;
 	}
 	const maxCount = Math.max(1, ...events.map((e) => e.count));
 
@@ -172,7 +172,7 @@ export function TopEventsList({ events }: { events: readonly EventStatsEntry[] }
 
 export function TopCirclesList({ circles }: { circles: readonly TopCircleEntry[] }) {
 	if (circles.length === 0) {
-		return <div className="py-3 text-xs text-muted-foreground">No circles indexed.</div>;
+		return <div className="py-3 text-xs text-muted-foreground">{m.stats_no_circles()}</div>;
 	}
 	const maxReleases = Math.max(1, ...circles.map((c) => c.releaseCount));
 
@@ -198,11 +198,16 @@ export function TopCirclesList({ circles }: { circles: readonly TopCircleEntry[]
 								/>
 							</div>
 							<span className="shrink-0 text-muted-foreground tabular-nums">
-								{NUMBER_FORMAT.format(circle.releaseCount)} rel
+								{m.stats_circle_rel_short({
+									count: NUMBER_FORMAT.format(circle.releaseCount),
+								})}
 								{circle.trackCount > 0 ? (
 									<span className="hidden text-[0.65rem] sm:inline">
 										{" "}
-										&middot; {NUMBER_FORMAT.format(circle.trackCount)} trk
+										&middot;{" "}
+										{m.stats_circle_trk_short({
+											count: NUMBER_FORMAT.format(circle.trackCount),
+										})}
 									</span>
 								) : null}
 							</span>
@@ -239,7 +244,7 @@ export function MiniSparkline({
 			<svg
 				viewBox={`0 0 ${width} ${height}`}
 				role="img"
-				aria-label="Changelog entries over the last 12 months"
+				aria-label={m.stats_changelog_sparkline_aria()}
 				className="h-11 w-full"
 				preserveAspectRatio="none"
 			>

@@ -1,5 +1,7 @@
 import { cn } from "cn";
 
+import { m } from "@/paraglide/messages";
+
 import { Button, buttonVariants } from "@/components/button";
 import { FieldLegend, FieldSet } from "@/components/field";
 
@@ -30,7 +32,10 @@ export function SharingCoverManager({
 		<FieldSet className="gap-1.5 rounded-md border border-border p-2">
 			<div className="flex items-center justify-between gap-1.5">
 				<FieldLegend variant="label" className="mb-0">
-					Cover images ({images.length}/{MAX_IMAGES_PER_RELEASE})
+					{m.sharing_cover_images_heading({
+						count: images.length,
+						max: MAX_IMAGES_PER_RELEASE,
+					})}
 				</FieldLegend>
 				<div className="relative">
 					<input
@@ -53,13 +58,13 @@ export function SharingCoverManager({
 						)}
 					>
 						<span className="iconify size-3 lucide--image-plus" aria-hidden="true" />
-						Upload images
+						{m.sharing_upload_images()}
 					</label>
 				</div>
 			</div>
 
 			<p className="text-xs leading-snug font-normal text-muted-foreground">
-				JPEG, PNG, WebP, GIF, or AVIF up to 10 MB each.
+				{m.sharing_upload_images_hint()}
 			</p>
 
 			{images.length > 0 && (
@@ -74,7 +79,7 @@ export function SharingCoverManager({
 								<div className="aspect-square w-full overflow-hidden rounded-md bg-muted">
 									<img
 										src={src}
-										alt={`Cover ${idx + 1}`}
+										alt={m.sharing_cover_alt({ index: idx + 1 })}
 										loading="lazy"
 										decoding="async"
 										className="size-full object-cover"
@@ -87,8 +92,10 @@ export function SharingCoverManager({
 											size="icon-xs"
 											variant="ghost"
 											disabled={idx === 0}
-											aria-label={`Move cover ${idx + 1} left`}
-											title="Move left"
+											aria-label={m.sharing_move_cover_left_aria({
+												index: idx + 1,
+											})}
+											title={m.sharing_move_left()}
 											onClick={() => onMoveImage(idx, -1)}
 										>
 											<span
@@ -101,8 +108,10 @@ export function SharingCoverManager({
 											size="icon-xs"
 											variant="ghost"
 											disabled={idx === images.length - 1}
-											aria-label={`Move cover ${idx + 1} right`}
-											title="Move right"
+											aria-label={m.sharing_move_cover_right_aria({
+												index: idx + 1,
+											})}
+											title={m.sharing_move_right()}
 											onClick={() => onMoveImage(idx, 1)}
 										>
 											<span
@@ -115,8 +124,8 @@ export function SharingCoverManager({
 										type="button"
 										size="icon-xs"
 										variant="ghost"
-										aria-label={`Remove cover ${idx + 1}`}
-										title="Remove"
+										aria-label={m.sharing_remove_cover_aria({ index: idx + 1 })}
+										title={m.common_remove()}
 										className="text-destructive hover:text-destructive"
 										onClick={() => onRemoveImage(img.id)}
 									>

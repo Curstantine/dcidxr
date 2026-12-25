@@ -2,6 +2,8 @@ import { useDebouncedValue } from "@tanstack/react-pacer";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { m } from "@/paraglide/messages";
+
 import { Badge } from "@/components/badge";
 import {
 	Combobox,
@@ -38,7 +40,7 @@ export function SharedReleaseCombobox({
 	value,
 	onValueChange,
 	onBlur,
-	placeholder = "Search releases across channels...",
+	placeholder,
 	clearable = true,
 	invalid = false,
 }: SharedReleaseComboboxProps) {
@@ -63,8 +65,8 @@ export function SharedReleaseCombobox({
 				name={`${name ?? "release"}-channel-filter`}
 				items={getShareChannelFilterItems()}
 				value={channelFilter}
-				ariaLabel="Filter linked release by channel"
-				placeholder="Channel"
+				ariaLabel={m.combobox_filter_release_channel_aria()}
+				placeholder={m.common_channel()}
 				onValueChange={(next) => setChannelFilter(next)}
 			/>
 
@@ -105,7 +107,7 @@ export function SharedReleaseCombobox({
 			>
 				<ComboboxInput
 					id={id}
-					placeholder={placeholder}
+					placeholder={placeholder ?? m.combobox_search_releases_placeholder()}
 					autoCorrect="off"
 					autoCapitalize="none"
 					spellCheck={false}
@@ -118,14 +120,14 @@ export function SharedReleaseCombobox({
 				/>
 				<ComboboxContent>
 					<ComboboxStatus className="sr-only">
-						{isSearching ? "Searching releases..." : ""}
+						{isSearching ? m.combobox_searching_releases() : ""}
 					</ComboboxStatus>
 					<ComboboxEmpty>
 						{query.isError
-							? "Failed to search releases."
+							? m.combobox_search_releases_error()
 							: isSearching
-								? "Searching releases..."
-								: "No releases found."}
+								? m.combobox_searching_releases()
+								: m.combobox_no_releases()}
 					</ComboboxEmpty>
 					<ComboboxList>
 						{(release: SharedReleaseOption) => {

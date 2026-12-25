@@ -1,3 +1,5 @@
+import { m } from "@/paraglide/messages";
+
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -49,7 +51,7 @@ export function ConfirmActionDialog({
 					<AlertDialogDescription>{description}</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>
-					<AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+					<AlertDialogCancel autoFocus>{m.common_cancel()}</AlertDialogCancel>
 					<AlertDialogAction
 						variant={variant}
 						disabled={isPending || disabled}

@@ -1,5 +1,7 @@
 import { type ComponentProps, useState } from "react";
 
+import { m } from "@/paraglide/messages";
+
 import {
 	InputGroup,
 	InputGroupAddon,
@@ -45,7 +47,7 @@ export function PasswordInput({
 
 	const handleCopy = () => {
 		if (!value) return;
-		void copyToClipboard(value, "Copied password to clipboard");
+		void copyToClipboard(value, m.common_copied_password());
 	};
 
 	return (
@@ -61,8 +63,8 @@ export function PasswordInput({
 					<InputGroupButton
 						type="button"
 						size="icon-xs"
-						aria-label="Generate password"
-						title="Generate password"
+						aria-label={m.password_generate()}
+						title={m.password_generate()}
 						onClick={handleGenerate}
 					>
 						<span className="iconify lucide--refresh-cw" aria-hidden="true" />
@@ -72,8 +74,8 @@ export function PasswordInput({
 					<InputGroupButton
 						type="button"
 						size="icon-xs"
-						aria-label="Copy password"
-						title="Copy password"
+						aria-label={m.password_copy()}
+						title={m.password_copy()}
 						disabled={!value}
 						onClick={handleCopy}
 					>
@@ -84,7 +86,7 @@ export function PasswordInput({
 					type="button"
 					size="icon-xs"
 					aria-pressed={showPassword}
-					aria-label={showPassword ? "Hide password" : "Show password"}
+					aria-label={showPassword ? m.password_hide() : m.password_show()}
 					onClick={() => setShowPassword((prev) => !prev)}
 				>
 					{showPassword ? (

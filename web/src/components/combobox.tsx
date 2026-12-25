@@ -1,6 +1,8 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { cn } from "cn";
 
+import { m } from "@/paraglide/messages";
+
 import {
 	InputGroup,
 	InputGroupAddon,
@@ -38,7 +40,7 @@ function ComboboxInput({
 							<InputGroupButton
 								variant="ghost"
 								size="icon-xs"
-								aria-label="Clear selection"
+								aria-label={m.common_clear_selection()}
 							/>
 						}
 					>
@@ -51,7 +53,7 @@ function ComboboxInput({
 							<InputGroupButton
 								variant="ghost"
 								size="icon-xs"
-								aria-label="Toggle options"
+								aria-label={m.common_toggle_options()}
 							/>
 						}
 					>

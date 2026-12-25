@@ -167,8 +167,8 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					name="format"
 					items={getMissingFormatItems()}
 					value={format}
-					ariaLabel="Missing format"
-					placeholder="Format"
+					ariaLabel={m.missing_format_aria()}
+					placeholder={m.common_format()}
 					onValueChange={(value) => navigateWithSearch({ format: value })}
 				/>
 
@@ -183,8 +183,8 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 					<Button
 						type="button"
 						size="icon"
-						aria-label="Add missing discography"
-						title="Add missing discography"
+						aria-label={m.missing_add_discography()}
+						title={m.missing_add_discography()}
 						className="order-last"
 						onClick={onOpenCreate}
 					>
@@ -197,8 +197,8 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 				<ActiveFilterBanner
 					message={
 						messageId
-							? `Filtered to Discord message ${messageId}`
-							: `Filtered to circle ID ${circleId}`
+							? m.missing_filtered_message({ id: messageId })
+							: m.collections_filtered_circle({ id: circleId ?? "" })
 					}
 					clearTo="/missing"
 					clearSearch={{
@@ -209,7 +209,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 						circleId: undefined,
 						sort,
 					}}
-					clearLabel="Clear filter"
+					clearLabel={m.common_clear_filter()}
 				/>
 			)}
 		</>
@@ -236,7 +236,7 @@ function Results({
 	return (
 		<InfiniteResultsSection
 			isEmpty={discographies.length === 0}
-			emptyMessage="No missing discographies found"
+			emptyMessage={m.missing_empty()}
 			hasNextPage={hasNextPage}
 			isFetchingNextPage={isFetchingNextPage}
 			onFetchNextPage={() => fetchNextPage()}
@@ -322,7 +322,7 @@ function MissingDiscographyCard({
 		if (item.notes) {
 			lines.push("", item.notes);
 		}
-		void copyToClipboard(lines.join("\n"), "Copied missing list to clipboard");
+		void copyToClipboard(lines.join("\n"), m.common_copied_missing_list());
 	};
 
 	return (
@@ -359,9 +359,9 @@ function MissingDiscographyCard({
 					{isAdmin && (
 						<AdminCardActions
 							onEdit={onEdit}
-							editLabel={`Edit ${item.circleName}`}
+							editLabel={m.common_edit_item({ name: item.circleName })}
 							onDelete={onDelete}
-							deleteLabel={`Delete ${item.circleName}`}
+							deleteLabel={m.common_delete_item({ name: item.circleName })}
 						/>
 					)}
 				</div>

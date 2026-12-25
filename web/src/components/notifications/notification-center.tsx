@@ -28,6 +28,7 @@ import {
 } from "@/queries/notifications";
 
 import { formatDateDisplay } from "@/utils/date";
+import { renderRichMessage } from "@/utils/rich-text";
 
 import { useNotificationSync, usePushNotifications } from "@/hooks/use-push-notifications";
 
@@ -321,7 +322,7 @@ function NotificationsInboxTab({
 								</div>
 								{isUnread && (
 									<span
-										aria-label="Unread"
+										aria-label={m.notifications_unread_label()}
 										className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary"
 									/>
 								)}
@@ -340,7 +341,7 @@ function NotificationsInboxTab({
 					onClick={() => void fetchNextPage()}
 					className="h-7 text-xs"
 				>
-					{isFetchingNextPage ? "Loading..." : "Load older"}
+					{isFetchingNextPage ? m.common_loading() : m.notifications_load_older()}
 				</Button>
 			)}
 		</div>
@@ -372,7 +373,7 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 		onError: (err) => {
 			toast.add({
 				type: "error",
-				title: err instanceof Error ? err.message : "Failed to save preferences",
+				title: err instanceof Error ? err.message : m.notifications_prefs_save_error(),
 			});
 		},
 	});
@@ -380,13 +381,13 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 	const testPushMutation = useMutation({
 		mutationFn: (endpoint: string) => sendTestPushNotification({ data: { endpoint } }),
 		onSuccess: () => {
-			toast.add({ type: "success", title: "Test notification sent" });
+			toast.add({ type: "success", title: m.notifications_test_sent() });
 			void queryClient.invalidateQueries({ queryKey: ["notificationSettings"] });
 		},
 		onError: (err) => {
 			toast.add({
 				type: "error",
-				title: err instanceof Error ? err.message : "Failed to send test notification",
+				title: err instanceof Error ? err.message : m.notifications_test_send_error(),
 			});
 			void queryClient.invalidateQueries({ queryKey: ["notificationSettings"] });
 		},
@@ -396,12 +397,12 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 		mutationFn: (id: number) => deletePushSubscription({ data: { id } }),
 		onSuccess: () => {
 			void queryClient.invalidateQueries({ queryKey: ["notificationSettings"] });
-			toast.add({ type: "success", title: "Removed device subscription" });
+			toast.add({ type: "success", title: m.notifications_device_removed() });
 		},
 		onError: (err) => {
 			toast.add({
 				type: "error",
-				title: err instanceof Error ? err.message : "Failed to remove device",
+				title: err instanceof Error ? err.message : m.notifications_device_remove_error(),
 			});
 		},
 	});
@@ -409,7 +410,7 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 	if (isLoading || !settings) {
 		return (
 			<div className="py-8 text-center text-xs text-muted-foreground">
-				Loading settings...
+				{m.notifications_loading_settings()}
 			</div>
 		);
 	}
@@ -423,15 +424,15 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 		try {
 			if (push.isSubscribed) {
 				await push.unsubscribe();
-				toast.add({ type: "success", title: "Push notifications disabled on this device" });
+				toast.add({ type: "success", title: m.notifications_push_disabled() });
 			} else {
 				await push.subscribe();
-				toast.add({ type: "success", title: "Push notifications enabled on this device" });
+				toast.add({ type: "success", title: m.notifications_push_enabled() });
 			}
 		} catch (err) {
 			toast.add({
 				type: "error",
-				title: err instanceof Error ? err.message : "Could not update push subscription",
+				title: err instanceof Error ? err.message : m.notifications_push_update_error(),
 			});
 		}
 	};
@@ -442,10 +443,10 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 				<div className="flex items-center justify-between gap-2">
 					<div>
 						<h3 className="text-xs font-medium text-foreground">
-							Web Push on this device
+							{m.notifications_push_heading()}
 						</h3>
 						<p className="text-[11px] text-muted-foreground">
-							Receive OS notifications even when this tab is closed.
+							{m.notifications_push_desc()}
 						</p>
 					</div>
 
@@ -458,43 +459,50 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 							onClick={() => void handleToggleDevicePush()}
 							className="h-7 shrink-0 text-xs"
 						>
-							{push.busy ? "Working..." : push.isSubscribed ? "Disable" : "Enable"}
+							{push.busy
+								? m.notifications_push_working()
+								: push.isSubscribed
+									? m.notifications_push_disable()
+									: m.notifications_push_enable()}
 						</Button>
 					)}
 				</div>
 
 				{push.supportState === "unconfigured" && (
 					<p className="text-[11px] text-muted-foreground">
-						Web Push VAPID keys are not configured on this server yet. In-app
-						notifications will still appear in your inbox.
+						{m.notifications_push_unconfigured()}
 					</p>
 				)}
 
 				{push.supportState === "ios-install-required" && (
 					<p className="rounded bg-accent/50 p-2 text-[11px] text-muted-foreground">
-						On iOS and iPadOS, tap <strong className="text-foreground">Share</strong> →{" "}
-						<strong className="text-foreground">Add to Home Screen</strong>, then open
-						Doujin Cafe Indexer from your Home Screen to enable push notifications.
+						{renderRichMessage(m.notifications_push_ios_hint(), {
+							strong: (children) => (
+								<strong className="text-foreground">{children}</strong>
+							),
+						})}
 					</p>
 				)}
 
 				{push.supportState === "unsupported" && (
 					<p className="text-[11px] text-muted-foreground">
-						This browser does not support Web Push notifications.
+						{m.notifications_push_unsupported()}
 					</p>
 				)}
 
 				{push.supportState === "ready" && push.permission === "denied" && (
 					<p className="rounded bg-destructive/10 p-2 text-[11px] text-destructive">
-						Notifications are blocked for this site. Re-enable them in your browser site
-						settings, then reload this page.
+						{m.notifications_push_blocked()}
 					</p>
 				)}
 
 				{push.supportState === "ready" && push.isSubscribed && push.currentEndpoint && (
 					<div className="flex items-center justify-between gap-2 border-t border-border pt-2">
 						<span className="text-[11px] text-muted-foreground">
-							Status: <span className="text-foreground">Active on this device</span>
+							{m.notifications_push_status_label()}{" "}
+							<span className="text-foreground">
+								{m.notifications_push_status_active()}
+							</span>
 						</span>
 						<Button
 							type="button"
@@ -504,7 +512,9 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 							onClick={() => testPushMutation.mutate(push.currentEndpoint!)}
 							className="h-6 px-2 text-[11px]"
 						>
-							{testPushMutation.isPending ? "Sending..." : "Send test"}
+							{testPushMutation.isPending
+								? m.notifications_sending()
+								: m.notifications_send_test()}
 						</Button>
 					</div>
 				)}
@@ -512,15 +522,16 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 
 			<section className="space-y-2.5">
 				<div className="flex items-center justify-between">
-					<h3 className="text-xs font-medium text-foreground">Preferences</h3>
+					<h3 className="text-xs font-medium text-foreground">
+						{m.notifications_preferences_heading()}
+					</h3>
 					<Link
 						to="/"
 						search={{ favoritesOnly: true }}
 						onClick={onClose}
 						className="text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
 					>
-						{settings.favoriteCount} favorited{" "}
-						{settings.favoriteCount === 1 ? "circle" : "circles"}
+						{m.notifications_favorited_circles({ count: settings.favoriteCount })}
 					</Link>
 				</div>
 
@@ -536,11 +547,10 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 						/>
 						<span className="space-y-0.5">
 							<span className="block text-xs text-foreground">
-								Deliver browser push notifications
+								{m.notifications_pref_push_title()}
 							</span>
 							<span className="block text-[11px] text-muted-foreground">
-								Uncheck to pause push alerts across all devices while keeping your
-								in-app inbox.
+								{m.notifications_pref_push_desc()}
 							</span>
 						</span>
 					</label>
@@ -556,10 +566,10 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 						/>
 						<span className="space-y-0.5">
 							<span className="block text-xs text-foreground">
-								Favorited collection circle releases
+								{m.notifications_pref_collections_title()}
 							</span>
 							<span className="block text-[11px] text-muted-foreground">
-								Notify when new releases are indexed for circles you starred.
+								{m.notifications_pref_collections_desc()}
 							</span>
 						</span>
 					</label>
@@ -575,10 +585,10 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 						/>
 						<span className="space-y-0.5">
 							<span className="block text-xs text-foreground">
-								Upload request fulfilled
+								{m.notifications_pref_requests_title()}
 							</span>
 							<span className="block text-[11px] text-muted-foreground">
-								Notify when one of your open upload requests is fulfilled.
+								{m.notifications_pref_requests_desc()}
 							</span>
 						</span>
 					</label>
@@ -594,10 +604,10 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 						/>
 						<span className="space-y-0.5">
 							<span className="block text-xs text-foreground">
-								Submission reviewed
+								{m.notifications_pref_submissions_title()}
 							</span>
 							<span className="block text-[11px] text-muted-foreground">
-								Notify when your shared release submission is approved or rejected.
+								{m.notifications_pref_submissions_desc()}
 							</span>
 						</span>
 					</label>
@@ -607,7 +617,7 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 			{settings.subscriptions.length > 0 && (
 				<section className="space-y-2">
 					<h3 className="text-xs font-medium text-foreground">
-						Subscribed devices ({settings.subscriptions.length})
+						{m.notifications_devices_heading({ count: settings.subscriptions.length })}
 					</h3>
 					<ul className="divide-y divide-border rounded-md border border-border">
 						{settings.subscriptions.map((sub) => {
@@ -620,24 +630,30 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 								>
 									<div className="min-w-0">
 										<p className="truncate text-xs text-foreground">
-											{sub.userAgent || "Browser"}
+											{sub.userAgent ||
+												m.notifications_device_browser_fallback()}
 											{isCurrent && (
 												<span className="ml-1.5 text-[11px] text-muted-foreground">
-													(This device)
+													{m.notifications_device_this()}
 												</span>
 											)}
 										</p>
 										<p className="text-[11px] text-muted-foreground">
-											{sub.lastSuccessAt ? "Last delivered " : "Added "}
-											{dateInfo.label}
+											{sub.lastSuccessAt
+												? m.notifications_device_last_delivered({
+														date: dateInfo.label,
+													})
+												: m.notifications_device_added({
+														date: dateInfo.label,
+													})}
 										</p>
 									</div>
 									<Button
 										type="button"
 										size="icon-sm"
 										variant="ghost"
-										aria-label="Remove device"
-										title="Remove device"
+										aria-label={m.notifications_remove_device()}
+										title={m.notifications_remove_device()}
 										disabled={removeDeviceMutation.isPending}
 										onClick={() => {
 											if (isCurrent) {

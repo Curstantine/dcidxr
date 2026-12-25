@@ -84,7 +84,7 @@ export function MonthlyActivityChart({ data }: { data: readonly MonthlySharingPo
 			actions={
 				<div
 					role="group"
-					aria-label="Chart range"
+					aria-label={m.stats_chart_range_aria()}
 					className="inline-flex items-center rounded-md border border-border bg-background p-0.5"
 				>
 					{getRangeOptions().map((opt) => {
@@ -114,7 +114,7 @@ export function MonthlyActivityChart({ data }: { data: readonly MonthlySharingPo
 		>
 			{visibleData.length === 0 ? (
 				<div className="py-8 text-center text-xs text-muted-foreground">
-					No sharing history recorded yet.
+					{m.stats_no_sharing_history()}
 				</div>
 			) : (
 				<>
@@ -154,7 +154,9 @@ export function MonthlyActivityChart({ data }: { data: readonly MonthlySharingPo
 								<span className="font-medium text-foreground">
 									{formatMonthLabel(activePoint.month)}
 								</span>
-								<span>{formatNumber(activeTotal)} total</span>
+								<span>
+									{m.stats_active_total({ count: formatNumber(activeTotal) })}
+								</span>
 								{enabled.upload ? <span>U: {activePoint.upload}</span> : null}
 								{enabled.ost ? <span>O: {activePoint.ost}</span> : null}
 								{enabled.misc ? <span>M: {activePoint.misc}</span> : null}
@@ -166,7 +168,7 @@ export function MonthlyActivityChart({ data }: { data: readonly MonthlySharingPo
 						<svg
 							viewBox={`0 0 ${chartWidth} ${chartHeight}`}
 							role="img"
-							aria-label={`Monthly sharing activity bar chart showing ${periodSum} releases`}
+							aria-label={m.stats_chart_aria({ count: formatNumber(periodSum) })}
 							className="h-44 w-full"
 							preserveAspectRatio="xMidYMid meet"
 							onMouseLeave={() => setHoveredIdx(null)}
@@ -221,7 +223,10 @@ export function MonthlyActivityChart({ data }: { data: readonly MonthlySharingPo
 										key={point.month}
 										tabIndex={0}
 										role="button"
-										aria-label={`${formatMonthLabel(point.month)}: ${totals[idx]} releases`}
+										aria-label={m.stats_month_releases_aria({
+											month: formatMonthLabel(point.month),
+											count: formatNumber(totals[idx]),
+										})}
 										className="cursor-pointer outline-none"
 										onMouseEnter={() => setHoveredIdx(idx)}
 										onFocus={() => setHoveredIdx(idx)}
