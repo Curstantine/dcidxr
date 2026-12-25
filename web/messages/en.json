@@ -200,6 +200,7 @@
 	"missing_search_label": "Search missing discographies",
 	"missing_search_placeholder": "Search missing releases...",
 	"missing_empty": "No missing discographies found",
+	"missing_collection_link": "Collection",
 
 	"changelog_title": "Changelog",
 	"changelog_search_label": "Search changelog entries",

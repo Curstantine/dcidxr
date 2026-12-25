@@ -202,6 +202,7 @@
 	"missing_search_label": "Поиск недостающих дискографий",
 	"missing_search_placeholder": "Поиск недостающих релизов...",
 	"missing_empty": "Недостающие дискографии не найдены",
+	"missing_collection_link": "Коллекция",
 
 	"changelog_title": "Журнал изменений",
 	"changelog_search_label": "Поиск по журналу изменений",

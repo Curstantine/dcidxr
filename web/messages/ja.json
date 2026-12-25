@@ -199,6 +199,7 @@
 	"missing_search_label": "未収集ディスコグラフィを検索",
 	"missing_search_placeholder": "未収集リリースを検索...",
 	"missing_empty": "未収集ディスコグラフィが見つかりません",
+	"missing_collection_link": "コレクション",
 
 	"changelog_title": "変更履歴",
 	"changelog_search_label": "変更履歴を検索",
