@@ -95,6 +95,7 @@ function RouteComponent() {
 
 			<Suspense fallback={<ResultsFallback />}>
 				<Results
+					// Reset expansion state whenever the route search or filters change.
 					key={JSON.stringify(search)}
 					isAdmin={isAdmin}
 					onEdit={(id) => setEditCircleId(id)}
@@ -250,6 +251,7 @@ function Results({
 }) {
 	const queryClient = useQueryClient();
 	const { search, searchType, includeTracks, favoritesOnly, circleId, sort } = Route.useSearch();
+	// Default collapsed: plain listings; Default expanded: filtered or searched listings.
 	const shouldExpandByDefault = Boolean(
 		search?.trim() || includeTracks || favoritesOnly || circleId !== undefined,
 	);
