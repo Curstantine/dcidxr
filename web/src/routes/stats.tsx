@@ -4,6 +4,8 @@ import { Suspense } from "react";
 
 import { requireSession } from "@/auth/func";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 import { PageShell } from "@/components/page-shell";
 import { ResultsFallback } from "@/components/results-list";
@@ -23,14 +25,15 @@ import { toast } from "@/components/toast";
 import { refreshStatsOverview, statsOverviewQueryOptions } from "@/queries/stats";
 
 import { formatDateDisplay } from "@/utils/date";
+import { formatNumber } from "@/utils/format";
 
 import type { StatsOverview } from "@/types/stats";
 
-const NUMBER_FORMAT = new Intl.NumberFormat("en-US");
+const NUMBER_FORMAT = { format: formatNumber };
 
 export const Route = createFileRoute("/stats")({
 	head: () => ({
-		meta: [{ title: "Stats & Leaderboard | Doujin Cafe Indexer" }],
+		meta: [{ title: m.meta_title_stats() }],
 	}),
 	loader: async ({ context }) => {
 		return context.queryClient.query(statsOverviewQueryOptions()).catch(noop);
@@ -45,9 +48,9 @@ function RouteComponent() {
 	return (
 		<PageShell
 			isAdmin={isAdmin}
-			title="Stats & Leaderboard"
+			title={m.stats_title()}
 			skipTo="#stats-content"
-			skipLabel="Skip to stats"
+			skipLabel={m.nav_skip_stats()}
 			footer={<StatsFooter isAdmin={isAdmin} />}
 		>
 			<Suspense fallback={<ResultsFallback />}>
@@ -67,15 +70,15 @@ function StatsFooter({ isAdmin }: { isAdmin: boolean }) {
 		onSuccess: (next) => {
 			queryClient.setQueryData(statsOverviewQueryOptions().queryKey, next);
 			toast.add({
-				title: "Stats refreshed",
-				description: "Snapshot updated and cached.",
+				title: m.stats_refreshed_title(),
+				description: m.stats_refreshed_description(),
 				type: "success",
 			});
 		},
 		onError: (error) => {
 			toast.add({
-				title: "Could not refresh stats",
-				description: error instanceof Error ? error.message : "Please try again shortly.",
+				title: m.stats_refresh_error_title(),
+				description: error instanceof Error ? error.message : m.common_try_again_shortly(),
 				type: "error",
 			});
 		},
@@ -83,10 +86,10 @@ function StatsFooter({ isAdmin }: { isAdmin: boolean }) {
 
 	return (
 		<section className="flex flex-col gap-0.5">
-			<h2 className="text-foreground">Snapshot</h2>
+			<h2 className="text-foreground">{m.stats_snapshot()}</h2>
 			<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
 				<span>
-					Updated:{" "}
+					{m.common_updated()}:{" "}
 					{updated.iso ? (
 						<time dateTime={updated.iso} title={updated.iso}>
 							{updated.label}
@@ -112,7 +115,9 @@ function StatsFooter({ isAdmin }: { isAdmin: boolean }) {
 							}
 							aria-hidden="true"
 						/>
-						<span>{refreshMutation.isPending ? "Refreshing..." : "Refresh"}</span>
+						<span>
+							{refreshMutation.isPending ? m.common_refreshing() : m.common_refresh()}
+						</span>
 					</Button>
 				) : null}
 			</div>

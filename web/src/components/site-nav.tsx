@@ -23,6 +23,8 @@ import { type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStor
 
 import { authClient } from "@/auth/client";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 import { NotificationCenterTrigger } from "@/components/notifications/notification-center";
 import { StatusAnnouncementTrigger } from "@/components/status-announcement";
@@ -89,16 +91,18 @@ const HELP_ROUTE_BY_CURRENT: Partial<Record<SiteNavCurrent, HelpRoute>> = {
 	changelog: "/help/changelog",
 };
 
-const BASE_NAV_ITEMS: readonly NavItem[] = [
-	{ key: "index", to: "/", label: "Collections" },
-	{ key: "missing", to: "/missing", label: "Missing" },
-	{ key: "changelog", to: "/changelog", label: "Changelog" },
-	{ key: "upload", to: "/upload", label: "Upload" },
-	{ key: "ost", to: "/ost", label: "OST" },
-	{ key: "misc", to: "/misc", label: "Misc" },
-	{ key: "requests", to: "/requests", label: "Requests" },
-	{ key: "submissions", to: "/submissions", label: "Submissions" },
-];
+function getBaseNavItems(): readonly NavItem[] {
+	return [
+		{ key: "index", to: "/", label: m.nav_collections() },
+		{ key: "missing", to: "/missing", label: m.nav_missing() },
+		{ key: "changelog", to: "/changelog", label: m.nav_changelog() },
+		{ key: "upload", to: "/upload", label: m.nav_upload() },
+		{ key: "ost", to: "/ost", label: m.nav_ost() },
+		{ key: "misc", to: "/misc", label: m.nav_misc() },
+		{ key: "requests", to: "/requests", label: m.nav_requests() },
+		{ key: "submissions", to: "/submissions", label: m.nav_submissions() },
+	];
+}
 
 function SortableNavItem({
 	item,
@@ -243,9 +247,10 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 		};
 	}, [isAdmin]);
 
+	const baseItems = getBaseNavItems();
 	const defaultItems: readonly NavItem[] = isAdmin
-		? [...BASE_NAV_ITEMS, { key: "users", to: "/users", label: "Users" }]
-		: BASE_NAV_ITEMS;
+		? [...baseItems, { key: "users", to: "/users", label: m.nav_users() }]
+		: baseItems;
 	const items = applyNavOrder(defaultItems, order);
 
 	const handleDragEnd = ({ active, over }: DragEndEvent) => {
@@ -298,8 +303,8 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 							size="icon-sm"
 							variant="ghost"
 							nativeButton={false}
-							aria-label="Help"
-							title="Help"
+							aria-label={m.nav_help()}
+							title={m.nav_help()}
 							render={<Link to={helpTo} />}
 							className="-ml-1.5 text-muted-foreground hover:text-foreground"
 						>
@@ -320,7 +325,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 						type="button"
 						size="icon-sm"
 						variant="ghost"
-						aria-label="Logout"
+						aria-label={m.nav_logout()}
 						onClick={async () => {
 							await unregisterCurrentDevicePushOnLogout();
 							await authClient.signOut();
@@ -336,7 +341,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 			<nav
 				ref={navRef}
 				className="flex h-8 items-center overflow-hidden border-b border-border/60"
-				aria-label="Primary"
+				aria-label={m.nav_primary_aria()}
 			>
 				<Button
 					type="button"
@@ -349,7 +354,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 					className="-ml-1.5 gap-1 px-1.5 text-xs text-muted-foreground [anchor-name:--menu-button] group-[.is-wide]/header:hidden hover:text-foreground"
 				>
 					<span className="iconify size-3.5 lucide--menu" aria-hidden="true" />
-					<span>Menu</span>
+					<span>{m.common_menu()}</span>
 				</Button>
 				<ul
 					id={menuId}

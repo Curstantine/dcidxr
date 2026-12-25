@@ -3,6 +3,8 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useState } from "react";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 import { Checkbox } from "@/components/checkbox";
 import {
@@ -36,6 +38,8 @@ export function NotificationCenterTrigger() {
 	useNotificationSync(unreadCount);
 
 	const count = unreadCount ?? 0;
+	const triggerLabel =
+		count > 0 ? m.notifications_unread_aria({ count }) : m.notifications_title();
 
 	return (
 		<>
@@ -43,8 +47,8 @@ export function NotificationCenterTrigger() {
 				type="button"
 				size="icon-sm"
 				variant="ghost"
-				aria-label={count > 0 ? `Notifications (${count} unread)` : "Notifications"}
-				title={count > 0 ? `Notifications (${count} unread)` : "Notifications"}
+				aria-label={triggerLabel}
+				title={triggerLabel}
 				onClick={() => setOpen(true)}
 				className="relative"
 			>
@@ -90,15 +94,13 @@ function NotificationCenterDialog({
 		>
 			<DialogContent className="sm:max-w-lg">
 				<DialogHeader>
-					<DialogTitle>Notifications</DialogTitle>
-					<DialogDescription>
-						Release updates for your favorited collection circles and account activity.
-					</DialogDescription>
+					<DialogTitle>{m.notifications_title()}</DialogTitle>
+					<DialogDescription>{m.notifications_description()}</DialogDescription>
 				</DialogHeader>
 
 				<div
 					role="tablist"
-					aria-label="Notification sections"
+					aria-label={m.notifications_sections_aria()}
 					className="flex items-center gap-1 border-b border-border pb-2"
 				>
 					<Button
@@ -111,7 +113,7 @@ function NotificationCenterDialog({
 						className="h-7 gap-1.5 px-2.5 text-xs"
 					>
 						<span className="iconify size-3.5 lucide--inbox" aria-hidden="true" />
-						<span>Inbox</span>
+						<span>{m.notifications_tab_inbox()}</span>
 						{unreadCount > 0 && (
 							<span className="text-muted-foreground">
 								[{unreadCount > 99 ? "99+" : unreadCount}]
@@ -131,7 +133,7 @@ function NotificationCenterDialog({
 							className="iconify size-3.5 lucide--sliders-horizontal"
 							aria-hidden="true"
 						/>
-						<span>Settings</span>
+						<span>{m.notifications_tab_settings()}</span>
 					</Button>
 				</div>
 
@@ -194,12 +196,12 @@ function NotificationsInboxTab({
 		mutationFn: () => clearReadNotifications(),
 		onSuccess: () => {
 			void queryClient.invalidateQueries({ queryKey: ["notifications"] });
-			toast.add({ type: "success", title: "Cleared read notifications" });
+			toast.add({ type: "success", title: m.notifications_cleared_toast() });
 		},
 		onError: (err) => {
 			toast.add({
 				type: "error",
-				title: err instanceof Error ? err.message : "Failed to clear notifications",
+				title: err instanceof Error ? err.message : m.notifications_clear_failed_toast(),
 			});
 		},
 	});
@@ -207,7 +209,7 @@ function NotificationsInboxTab({
 	if (isLoading) {
 		return (
 			<div className="py-8 text-center text-xs text-muted-foreground">
-				Loading notifications...
+				{m.notifications_loading()}
 			</div>
 		);
 	}
@@ -219,10 +221,9 @@ function NotificationsInboxTab({
 					className="iconify size-6 text-muted-foreground lucide--bell-off"
 					aria-hidden="true"
 				/>
-				<p className="text-xs text-muted-foreground">No notifications yet.</p>
+				<p className="text-xs text-muted-foreground">{m.notifications_empty()}</p>
 				<p className="max-w-xs text-xs text-muted-foreground">
-					Star collection circles on the Collections page to get alerted when new releases
-					are indexed.
+					{m.notifications_empty_hint()}
 				</p>
 				<Button
 					type="button"
@@ -231,7 +232,7 @@ function NotificationsInboxTab({
 					className="mt-1 h-7 text-xs"
 					onClick={onOpenSettings}
 				>
-					Configure push notifications
+					{m.notifications_configure_push()}
 				</Button>
 			</div>
 		);
@@ -249,7 +250,7 @@ function NotificationsInboxTab({
 						onClick={() => markReadMutation.mutate({ all: true })}
 						className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
 					>
-						Mark all read
+						{m.notifications_mark_all_read()}
 					</Button>
 				)}
 				{hasRead && (
@@ -261,7 +262,7 @@ function NotificationsInboxTab({
 						onClick={() => clearReadMutation.mutate()}
 						className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
 					>
-						Clear read
+						{m.notifications_clear_read()}
 					</Button>
 				)}
 			</div>

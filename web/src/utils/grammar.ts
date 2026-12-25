@@ -1,3 +1,5 @@
+import { m } from "@/paraglide/messages";
+
 import type { ChangeLogAction, ChangeLogActionFilter } from "@/types/change-log";
 import type { CircleStatus, SearchType } from "@/types/circle";
 import type { ServerMetaKey, StatusAnnouncementSeverity } from "@/types/meta";
@@ -40,138 +42,167 @@ function buildFilterItems<T extends string>(
 	return [{ value: "all", label: allLabel }, ...buildSelectItems(labels)];
 }
 
-export const SEARCH_TYPE_ITEMS: readonly SelectOption<SearchType>[] = [
-	{ value: "all", label: "All" },
-	{ value: "circle", label: "Circles" },
-	{ value: "release", label: "Releases" },
-];
+export function getSearchTypeItems(): readonly SelectOption<SearchType>[] {
+	return [
+		{ value: "all", label: m.grammar_search_all() },
+		{ value: "circle", label: m.grammar_search_circles() },
+		{ value: "release", label: m.grammar_search_releases() },
+	];
+}
 
-const MISSING_FORMAT_LABELS: Record<MissingFormat, string> = {
-	any: "Any Format",
-	lossless: "Lossless",
-	log100: "100% Log",
-	other: "Other",
-};
+function getMissingFormatLabels(): Record<MissingFormat, string> {
+	return {
+		any: m.grammar_format_any(),
+		lossless: m.grammar_format_lossless(),
+		log100: m.grammar_format_log100(),
+		other: m.grammar_format_other(),
+	};
+}
 
-export const MISSING_FORMAT_VALUE_ITEMS: readonly SelectOption<MissingFormat>[] =
-	buildSelectItems(MISSING_FORMAT_LABELS);
+export function getMissingFormatValueItems(): readonly SelectOption<MissingFormat>[] {
+	return buildSelectItems(getMissingFormatLabels());
+}
 
-export const MISSING_FORMAT_ITEMS: readonly SelectOption<MissingFormatFilter>[] = buildFilterItems(
-	"All formats",
-	MISSING_FORMAT_LABELS,
-);
+export function getMissingFormatItems(): readonly SelectOption<MissingFormatFilter>[] {
+	return buildFilterItems(m.grammar_all_formats(), getMissingFormatLabels());
+}
 
 export function getMissingFormatLabel(format: MissingFormat): string {
-	return MISSING_FORMAT_LABELS[format] ?? "";
+	return getMissingFormatLabels()[format] ?? "";
 }
 
-const CIRCLE_STATUS_LABELS: Record<CircleStatus, string> = {
-	complete: "Complete",
-	incomplete: "Incomplete",
-	missing: "Missing",
-};
+function getCircleStatusLabels(): Record<CircleStatus, string> {
+	return {
+		complete: m.grammar_circle_complete(),
+		incomplete: m.grammar_circle_incomplete(),
+		missing: m.grammar_circle_missing(),
+	};
+}
 
-export const CIRCLE_STATUS_ITEMS: readonly SelectOption<CircleStatus>[] =
-	buildSelectItems(CIRCLE_STATUS_LABELS);
+export function getCircleStatusItems(): readonly SelectOption<CircleStatus>[] {
+	return buildSelectItems(getCircleStatusLabels());
+}
 
 export function getCircleStatusLabel(status: CircleStatus): string {
-	return CIRCLE_STATUS_LABELS[status] ?? "";
+	return getCircleStatusLabels()[status] ?? "";
 }
 
-export const SHARE_SEARCH_TYPE_ITEMS: readonly SelectOption<ShareSearchType>[] = [
-	{ value: "all", label: "All" },
-	{ value: "artist", label: "Artist" },
-	{ value: "title", label: "Title" },
-	{ value: "event", label: "Event" },
-];
+export function getShareSearchTypeItems(): readonly SelectOption<ShareSearchType>[] {
+	return [
+		{ value: "all", label: m.grammar_search_all() },
+		{ value: "artist", label: m.grammar_share_search_artist() },
+		{ value: "title", label: m.grammar_share_search_title() },
+		{ value: "event", label: m.grammar_share_search_event() },
+	];
+}
 
-const SHARE_FORMAT_LABELS: Record<ShareFormatKind, string> = {
-	lossless: "Lossless",
-	lossy: "Lossy",
-	other: "Other",
-};
+function getShareFormatLabels(): Record<ShareFormatKind, string> {
+	return {
+		lossless: m.grammar_format_lossless(),
+		lossy: m.grammar_format_lossy(),
+		other: m.grammar_format_other(),
+	};
+}
 
-export const SHARE_FORMAT_VALUE_ITEMS: readonly SelectOption<ShareFormatKind>[] =
-	buildSelectItems(SHARE_FORMAT_LABELS);
+export function getShareFormatValueItems(): readonly SelectOption<ShareFormatKind>[] {
+	return buildSelectItems(getShareFormatLabels());
+}
 
-export const SHARE_FORMAT_ITEMS: readonly SelectOption<ShareFormatFilter>[] = buildFilterItems(
-	"All formats",
-	SHARE_FORMAT_LABELS,
-);
+export function getShareFormatItems(): readonly SelectOption<ShareFormatFilter>[] {
+	return buildFilterItems(m.grammar_all_formats(), getShareFormatLabels());
+}
 
 export function getShareFormatLabel(format: ShareFormatKind): string {
-	return SHARE_FORMAT_LABELS[format] ?? "";
+	return getShareFormatLabels()[format] ?? "";
 }
 
-const REQUEST_FORMAT_LABELS: Record<RequestFormatKind, string> = {
-	any: "Any Format",
-	lossless: "Lossless",
-	lossy: "Lossy",
-	other: "Other",
-};
+function getRequestFormatLabels(): Record<RequestFormatKind, string> {
+	return {
+		any: m.grammar_format_any(),
+		lossless: m.grammar_format_lossless(),
+		lossy: m.grammar_format_lossy(),
+		other: m.grammar_format_other(),
+	};
+}
 
-export const REQUEST_FORMAT_VALUE_ITEMS: readonly SelectOption<RequestFormatKind>[] =
-	buildSelectItems(REQUEST_FORMAT_LABELS);
+export function getRequestFormatValueItems(): readonly SelectOption<RequestFormatKind>[] {
+	return buildSelectItems(getRequestFormatLabels());
+}
 
-export const REQUEST_FORMAT_ITEMS: readonly SelectOption<RequestFormatFilter>[] = buildFilterItems(
-	"All formats",
-	REQUEST_FORMAT_LABELS,
-);
+export function getRequestFormatItems(): readonly SelectOption<RequestFormatFilter>[] {
+	return buildFilterItems(m.grammar_all_formats(), getRequestFormatLabels());
+}
 
 export function getRequestFormatLabel(format: RequestFormatKind): string {
-	return REQUEST_FORMAT_LABELS[format] ?? "";
+	return getRequestFormatLabels()[format] ?? "";
 }
 
-const REQUEST_STATUS_LABELS: Record<UploadRequestStatus, string> = {
-	open: "Open",
-	fulfilled: "Fulfilled",
-};
+function getRequestStatusLabels(): Record<UploadRequestStatus, string> {
+	return {
+		open: m.grammar_request_open(),
+		fulfilled: m.grammar_request_fulfilled(),
+	};
+}
 
-export const REQUEST_STATUS_ITEMS: readonly SelectOption<UploadRequestStatusFilter>[] =
-	buildFilterItems("All statuses", REQUEST_STATUS_LABELS);
+export function getRequestStatusItems(): readonly SelectOption<UploadRequestStatusFilter>[] {
+	return buildFilterItems(m.grammar_all_statuses(), getRequestStatusLabels());
+}
 
 export function getRequestStatusLabel(status: UploadRequestStatus): string {
-	return REQUEST_STATUS_LABELS[status] ?? "";
+	return getRequestStatusLabels()[status] ?? "";
 }
 
-export const SHARE_LINK_STATUS_ITEMS: readonly SelectOption<ShareLinkStatusFilter>[] = [
-	{ value: "all", label: "All links" },
-	{ value: "available", label: "Hide dead" },
-	{ value: "alive", label: "Verified alive" },
-	{ value: "dead", label: "Dead only" },
-];
+export function getShareLinkStatusItems(): readonly SelectOption<ShareLinkStatusFilter>[] {
+	return [
+		{ value: "all", label: m.grammar_link_all() },
+		{ value: "available", label: m.grammar_link_available() },
+		{ value: "alive", label: m.grammar_link_alive() },
+		{ value: "dead", label: m.grammar_link_dead() },
+	];
+}
 
-const CHANGE_LOG_ACTION_LABELS: Record<ChangeLogAction, string> = {
-	added: "Added",
-	retagged: "Re-tagged",
-	updated: "Updated",
-	changed: "Changed",
-	removed: "Removed",
-	other: "Other",
-};
+function getChangeLogActionLabels(): Record<ChangeLogAction, string> {
+	return {
+		added: m.grammar_action_added(),
+		retagged: m.grammar_action_retagged(),
+		updated: m.grammar_action_updated(),
+		changed: m.grammar_action_changed(),
+		removed: m.grammar_action_removed(),
+		other: m.grammar_action_other(),
+	};
+}
 
-export const CHANGE_LOG_ACTION_VALUE_ITEMS: readonly SelectOption<ChangeLogAction>[] =
-	buildSelectItems(CHANGE_LOG_ACTION_LABELS);
+export function getChangeLogActionValueItems(): readonly SelectOption<ChangeLogAction>[] {
+	return buildSelectItems(getChangeLogActionLabels());
+}
 
-export const CHANGE_LOG_ACTION_ITEMS: readonly SelectOption<ChangeLogActionFilter>[] =
-	buildFilterItems("All actions", CHANGE_LOG_ACTION_LABELS);
+export function getChangeLogActionItems(): readonly SelectOption<ChangeLogActionFilter>[] {
+	return buildFilterItems(m.grammar_all_actions(), getChangeLogActionLabels());
+}
 
 export function getChangeLogActionLabel(action: ChangeLogAction): string {
-	return CHANGE_LOG_ACTION_LABELS[action] ?? "";
+	return getChangeLogActionLabels()[action] ?? "";
 }
 
-const SHARE_CHANNEL_INFO: Record<ShareChannel, { heading: string; tag: string }> = {
-	misc: { heading: "Misc", tag: "#misc-sharing" },
-	ost: { heading: "OST", tag: "#ost-sharing" },
-	upload: { heading: "Upload", tag: "#upload-sharing" },
+const SHARE_CHANNEL_TAGS: Record<ShareChannel, string> = {
+	misc: "#misc-sharing",
+	ost: "#ost-sharing",
+	upload: "#upload-sharing",
 };
 
 export function getShareChannelHeading(channel: ShareChannel): string {
-	return SHARE_CHANNEL_INFO[channel].heading;
+	switch (channel) {
+		case "misc":
+			return m.nav_misc();
+		case "ost":
+			return m.nav_ost();
+		case "upload":
+			return m.nav_upload();
+	}
 }
 
 export function getShareChannelTag(channel: ShareChannel): string {
-	return SHARE_CHANNEL_INFO[channel].tag;
+	return SHARE_CHANNEL_TAGS[channel];
 }
 
 export const SHARE_CHANNEL_VALUE_ITEMS: readonly SelectOption<ShareChannel>[] = [
@@ -180,65 +211,73 @@ export const SHARE_CHANNEL_VALUE_ITEMS: readonly SelectOption<ShareChannel>[] = 
 	{ value: "misc", label: "#misc-sharing" },
 ];
 
-export const SHARE_CHANNEL_FILTER_ITEMS: readonly SelectOption<SubmissionChannelFilter>[] = [
-	{ value: "all", label: "All channels" },
-	...SHARE_CHANNEL_VALUE_ITEMS,
-];
+export function getShareChannelFilterItems(): readonly SelectOption<SubmissionChannelFilter>[] {
+	return [{ value: "all", label: m.grammar_all_channels() }, ...SHARE_CHANNEL_VALUE_ITEMS];
+}
 
-const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
-	pending: "Pending",
-	approved: "Approved",
-	rejected: "Rejected",
-};
+function getSubmissionStatusLabels(): Record<SubmissionStatus, string> {
+	return {
+		pending: m.grammar_submission_pending(),
+		approved: m.grammar_submission_approved(),
+		rejected: m.grammar_submission_rejected(),
+	};
+}
 
-export const SUBMISSION_STATUS_ITEMS: readonly SelectOption<SubmissionStatusFilter>[] =
-	buildFilterItems("All statuses", SUBMISSION_STATUS_LABELS);
+export function getSubmissionStatusItems(): readonly SelectOption<SubmissionStatusFilter>[] {
+	return buildFilterItems(m.grammar_all_statuses(), getSubmissionStatusLabels());
+}
 
 export function getSubmissionStatusLabel(status: SubmissionStatus): string {
-	return SUBMISSION_STATUS_LABELS[status] ?? "";
+	return getSubmissionStatusLabels()[status] ?? "";
 }
-
-const SERVER_META_LABELS: Record<ServerMetaKey, string> = {
-	last_crawled: "Last Crawled",
-	last_indexed: "Last Indexed",
-	last_missing_indexed: "Last Indexed",
-	last_misc_indexed: "Last Indexed",
-	last_ost_indexed: "Last Indexed",
-	last_upload_indexed: "Last Indexed",
-	last_misc_links_checked: "Links Checked",
-	last_ost_links_checked: "Links Checked",
-	last_upload_links_checked: "Links Checked",
-	last_change_log_indexed: "Last Indexed",
-	status_announcement: "Status Announcement",
-};
 
 export function getServerMetaLabel(key: ServerMetaKey): string {
-	return SERVER_META_LABELS[key] ?? "";
+	switch (key) {
+		case "last_crawled":
+			return m.grammar_meta_last_crawled();
+		case "last_indexed":
+		case "last_missing_indexed":
+		case "last_misc_indexed":
+		case "last_ost_indexed":
+		case "last_upload_indexed":
+		case "last_change_log_indexed":
+			return m.grammar_meta_last_indexed();
+		case "last_misc_links_checked":
+		case "last_ost_links_checked":
+		case "last_upload_links_checked":
+			return m.grammar_meta_links_checked();
+		case "status_announcement":
+			return m.grammar_meta_status_announcement();
+	}
 }
 
-export const STATUS_ANNOUNCEMENT_SEVERITY_ITEMS: readonly SelectOption<StatusAnnouncementSeverity>[] =
-	[
-		{ value: "info", label: "Info" },
-		{ value: "warning", label: "Warning" },
-		{ value: "outage", label: "Outage" },
+export function getStatusAnnouncementSeverityItems(): readonly SelectOption<StatusAnnouncementSeverity>[] {
+	return [
+		{ value: "info", label: m.grammar_severity_info() },
+		{ value: "warning", label: m.grammar_severity_warning() },
+		{ value: "outage", label: m.grammar_severity_outage() },
 	];
+}
 
-export const USER_PROVIDER_ITEMS: readonly SelectOption<UserProviderFilter>[] = [
-	{ value: "all", label: "All users" },
-	{ value: "credential", label: "Email" },
-	{ value: "discord", label: "Discord" },
-];
+export function getUserProviderItems(): readonly SelectOption<UserProviderFilter>[] {
+	return [
+		{ value: "all", label: m.grammar_all_users() },
+		{ value: "credential", label: m.grammar_provider_credential() },
+		{ value: "discord", label: m.grammar_provider_discord() },
+	];
+}
 
-export const SORT_ITEMS: readonly SelectOption<SortOption>[] = [
-	{ value: "name_asc", label: "Name (A–Z)" },
-	{ value: "name_desc", label: "Name (Z–A)" },
-	{ value: "created_desc", label: "Added (Newest)" },
-	{ value: "created_asc", label: "Added (Oldest)" },
-	{ value: "updated_desc", label: "Updated (Newest)" },
-	{ value: "updated_asc", label: "Updated (Oldest)" },
-];
+export function getSortItems(): readonly SelectOption<SortOption>[] {
+	return [
+		{ value: "name_asc", label: m.grammar_sort_name_asc() },
+		{ value: "name_desc", label: m.grammar_sort_name_desc() },
+		{ value: "created_desc", label: m.grammar_sort_created_desc() },
+		{ value: "created_asc", label: m.grammar_sort_created_asc() },
+		{ value: "updated_desc", label: m.grammar_sort_updated_desc() },
+		{ value: "updated_asc", label: m.grammar_sort_updated_asc() },
+	];
+}
 
-export const SORT_ITEMS_WITH_RELEVANCE: readonly SelectOption<EffectiveSortOption>[] = [
-	{ value: "relevance", label: "Relevance" },
-	...SORT_ITEMS,
-];
+export function getSortItemsWithRelevance(): readonly SelectOption<EffectiveSortOption>[] {
+	return [{ value: "relevance", label: m.grammar_sort_relevance() }, ...getSortItems()];
+}

@@ -11,6 +11,8 @@ import { lazy, Suspense, useState } from "react";
 
 import { requireSession } from "@/auth/func";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
@@ -32,7 +34,7 @@ import { toggleFavoriteCircle } from "@/queries/favorites";
 import { COLLECTIONS_META_KEYS, serverMetaQueryOptions } from "@/queries/meta";
 import { resolveEffectiveSort } from "@/queries/search-helpers";
 
-import { SEARCH_TYPE_ITEMS } from "@/utils/grammar";
+import { getSearchTypeItems } from "@/utils/grammar";
 
 import type { SearchType } from "@/types/circle";
 
@@ -52,7 +54,7 @@ const DeleteCircleDialog = lazy(() =>
 export const Route = createFileRoute("/")({
 	validateSearch: circlesRouteSearchInput,
 	head: () => ({
-		meta: [{ title: "Collections | Doujin Cafe Indexer" }],
+		meta: [{ title: m.meta_title_collections() }],
 	}),
 	loaderDeps: ({ search }) => search,
 	loader: async ({ context, deps }) => {
@@ -84,7 +86,7 @@ function RouteComponent() {
 		<PageShell
 			current="index"
 			isAdmin={isAdmin}
-			title="Collections"
+			title={m.collections_title()}
 			footer={<ServerMetaFooter keys={COLLECTIONS_META_KEYS} />}
 		>
 			<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />
@@ -147,10 +149,10 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 			>
 				<FilterSelect<SearchType>
 					name="searchType"
-					items={SEARCH_TYPE_ITEMS}
+					items={getSearchTypeItems()}
 					value={searchType}
-					ariaLabel="Search type"
-					placeholder="Query"
+					ariaLabel={m.common_search_type()}
+					placeholder={m.common_query()}
 					onValueChange={(value) => navigateWithSearch({ searchType: value })}
 				/>
 

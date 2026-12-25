@@ -66,7 +66,9 @@ The application will be available at `http://localhost:3000`.
 - `pnpm vapid:generate` - Generate a Base64URL ECDSA P-256 VAPID keypair for Web Push notifications
 - `pnpm format` - Format code with `oxfmt`
 - `pnpm lint` - Lint code with `oxlint`
-- `pnpm check` - Run `oxlint`, `oxfmt --check`, and `tsc --noEmit`
+- `pnpm i18n:compile` - Compile Paraglide JS message catalogs (`messages/*.json` → `src/paraglide/`)
+- `pnpm i18n:check` - Validate key, placeholder, and `LOCALE_LABELS` parity across all locales
+- `pnpm check` - Run `i18n:compile`, `i18n:check`, `oxlint`, `oxfmt --check`, and `tsc --noEmit`
 
 ### Database Scripts
 
@@ -78,10 +80,26 @@ The `web` package proxies Drizzle commands to the [`db`](../db) package:
 - `pnpm db:pull` - Introspect database into Drizzle schema
 - `pnpm db:studio` - Open Drizzle Studio
 
+## Localization (i18n)
+
+Localization is powered by **Paraglide JS** (`@inlang/paraglide-js`) with version-controlled JSON message catalogs in `messages/`. The active locale is resolved per request via cookie (`dcidxr_locale`), browser `Accept-Language` header, and fallback to English (`en`).
+
+Supported locales: `en` (default), `id`, `ja`, `zh-CN`, `ru`.
+
+### Adding a New Language
+
+1. Add the BCP 47 locale code (e.g. `"ko"`) to `locales` in [`project.inlang/settings.json`](./project.inlang/settings.json).
+2. Add its native display label (e.g. `ko: "한국어"`) to `LOCALE_LABELS` in [`src/utils/locale.ts`](./src/utils/locale.ts).
+3. Copy `messages/en.json` to `messages/ko.json` and translate the values.
+4. Run `pnpm --filter web check` to compile Paraglide messages and verify 100% key and placeholder parity.
+
 ## Project Structure
 
 ```
+messages/           # Paraglide JS translation catalogs (en, id, ja, zh-CN, ru)
+project.inlang/     # Paraglide / inlang locale configuration
 scripts/
+├── check-i18n.ts   # Locale key & placeholder parity checker
 └── seed-users.ts   # Admin user seeding script
 
 src/
@@ -91,6 +109,7 @@ src/
 ├── db/             # Drizzle client initialization (Cloudflare Hyperdrive + `db/relations`)
 ├── hooks/          # Custom React hooks
 ├── integrations/   # TanStack Query, Router, Pacer devtools, logging, auth
+├── paraglide/      # Generated at build/check time (gitignored)
 ├── queries/        # Server functions and data fetching queries
 ├── routes/         # TanStack Router file-based routes (`/`, `/missing`, `/upload`, `/ost`, `/misc`, `/changelog`, `/users`, `/help`, `/auth/login`, `/api/auth/$`)
 ├── types/          # TypeScript types

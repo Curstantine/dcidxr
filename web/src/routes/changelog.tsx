@@ -5,6 +5,8 @@ import { lazy, Suspense, useState } from "react";
 
 import { requireSession } from "@/auth/func";
 
+import { m } from "@/paraglide/messages";
+
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
@@ -24,9 +26,9 @@ import { resolveEffectiveSort } from "@/queries/search-helpers";
 
 import { formatDateDisplay } from "@/utils/date";
 import {
-	CHANGE_LOG_ACTION_ITEMS,
+	getChangeLogActionItems,
 	getChangeLogActionLabel,
-	SEARCH_TYPE_ITEMS,
+	getSearchTypeItems,
 } from "@/utils/grammar";
 import { renderTextWithLinks } from "@/utils/links";
 
@@ -51,7 +53,7 @@ const DeleteChangeLogDialog = lazy(() =>
 
 export const Route = createFileRoute("/changelog")({
 	head: () => ({
-		meta: [{ title: "Changelog | Doujin Cafe Indexer" }],
+		meta: [{ title: m.meta_title_changelog() }],
 	}),
 	validateSearch: changeLogRouteSearchInput,
 	loaderDeps: ({ search }) => search,
@@ -86,7 +88,7 @@ function RouteComponent() {
 		<PageShell
 			current="changelog"
 			isAdmin={isAdmin}
-			title="Changelog"
+			title={m.changelog_title()}
 			footer={<ServerMetaFooter keys={CHANGELOG_META_KEYS} />}
 		>
 			<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />
@@ -148,16 +150,16 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 		>
 			<FilterSelect<ChangeLogSearchType>
 				name="searchType"
-				items={SEARCH_TYPE_ITEMS}
+				items={getSearchTypeItems()}
 				value={searchType}
-				ariaLabel="Search type"
-				placeholder="Query"
+				ariaLabel={m.common_search_type()}
+				placeholder={m.common_query()}
 				onValueChange={(value) => navigateWithSearch({ searchType: value })}
 			/>
 
 			<SearchInput
 				id="changelog-search-input"
-				label="Search changelog entries"
+				label={m.changelog_search_label()}
 				inputRef={inputRef}
 				placeholder="Search changelog..."
 				defaultValue={search}
@@ -170,7 +172,7 @@ function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () =>
 
 			<FilterSelect<ChangeLogActionFilter>
 				name="action"
-				items={CHANGE_LOG_ACTION_ITEMS}
+				items={getChangeLogActionItems()}
 				value={action}
 				ariaLabel="Action filter"
 				placeholder="Action"
