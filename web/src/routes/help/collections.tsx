@@ -16,10 +16,6 @@ function RouteComponent() {
 		<HelpShell title={m.help_collections_title()} backTo="/">
 			<HelpSearchSection />
 
-			<p>
-				Select a circle name to expand or collapse its releases and information links.
-			</p>
-
 			<section aria-labelledby="search-types" className="space-y-2">
 				<h2 id="search-types" className="font-medium">
 					{m.help_collections_search_types()}
