@@ -142,6 +142,31 @@ export function ReleaseFormatBadge({
 	);
 }
 
+export function CopyButton({
+	text,
+	label,
+	successMessage = "Copied download links to clipboard",
+	compact = false,
+}: {
+	text: string;
+	label: string;
+	successMessage?: string;
+	compact?: boolean;
+}) {
+	return (
+		<Button
+			type="button"
+			size="sm"
+			variant="outline"
+			className={compact ? "w-7 px-0 sm:w-auto sm:px-2.5" : undefined}
+			onClick={() => void copyToClipboard(text, successMessage)}
+		>
+			<span className="iconify size-3 lucide--copy" aria-hidden="true" />
+			<span className={compact ? "sr-only sm:not-sr-only" : undefined}>{label}</span>
+		</Button>
+	);
+}
+
 export function CopyLinksButton({
 	urls,
 	successMessage = "Copied download links to clipboard",
@@ -150,16 +175,12 @@ export function CopyLinksButton({
 	successMessage?: string;
 }) {
 	return (
-		<Button
-			type="button"
-			size="sm"
-			variant="outline"
-			className="w-7 px-0 sm:w-auto sm:px-2.5"
-			onClick={() => void copyToClipboard(urls.join("\n"), successMessage)}
-		>
-			<span className="iconify size-3 lucide--copy" aria-hidden="true" />
-			<span className="sr-only sm:not-sr-only">Copy Links</span>
-		</Button>
+		<CopyButton
+			text={urls.join("\n")}
+			label="Copy Links"
+			successMessage={successMessage}
+			compact
+		/>
 	);
 }
 

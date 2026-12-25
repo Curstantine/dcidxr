@@ -14,6 +14,7 @@ import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem, ResultsFallback } from "@/components/results-list";
 import { ActiveFilterBanner, AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
+import { CopyButton } from "@/components/sharing/release-card-parts";
 import { SortSelect } from "@/components/sort-select";
 
 import { MISSING_META_KEYS, serverMetaQueryOptions } from "@/queries/meta";
@@ -24,7 +25,6 @@ import {
 } from "@/queries/missing";
 import { resolveEffectiveSort } from "@/queries/search-helpers";
 
-import { copyToClipboard } from "@/utils/clipboard";
 import { getMissingFormatItems, getSearchTypeItems } from "@/utils/grammar";
 import { renderTextWithLinks } from "@/utils/links";
 
@@ -311,7 +311,7 @@ function MissingDiscographyCard({
 }) {
 	const sections = groupReleasesBySection(item.releases);
 
-	const copyMissingList = () => {
+	const missingList = (() => {
 		const lines: string[] = [item.circleName];
 		for (const section of sections) {
 			lines.push("", section.formatLabel);
@@ -322,8 +322,8 @@ function MissingDiscographyCard({
 		if (item.notes) {
 			lines.push("", item.notes);
 		}
-		void copyToClipboard(lines.join("\n"), "Copied missing list to clipboard");
-	};
+		return lines.join("\n");
+	})();
 
 	return (
 		<ResultListItem deferred={deferred}>
@@ -352,10 +352,11 @@ function MissingDiscographyCard({
 							{m.missing_collection_link()}
 						</Button>
 					)}
-					<Button type="button" size="sm" variant="outline" onClick={copyMissingList}>
-						<span className="iconify size-3 lucide--copy" aria-hidden="true" />
-						{m.common_copy()}
-					</Button>
+					<CopyButton
+						text={missingList}
+						label={m.common_copy()}
+						successMessage="Copied missing list to clipboard"
+					/>
 					{isAdmin && (
 						<AdminCardActions
 							onEdit={onEdit}
