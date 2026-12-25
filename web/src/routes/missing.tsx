@@ -329,19 +329,7 @@ function MissingDiscographyCard({
 		<ResultListItem deferred={deferred}>
 			<div className="flex items-start justify-between gap-2 pb-2">
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-					<h2 className="font-medium">
-						{item.circleId !== null ? (
-							<Link
-								to="/"
-								search={{ circleId: item.circleId }}
-								className="underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
-							>
-								{item.circleName}
-							</Link>
-						) : (
-							item.circleName
-						)}
-					</h2>
+					<h2 className="font-medium">{item.circleName}</h2>
 					{sections.map((section) => (
 						<Badge
 							key={`${section.format}::${section.formatLabel}`}
@@ -354,9 +342,19 @@ function MissingDiscographyCard({
 				</div>
 
 				<div className="flex shrink-0 items-center gap-1">
+					{item.circleId !== null && (
+						<Button
+							size="sm"
+							variant="link"
+							nativeButton={false}
+							render={<Link to="/" search={{ circleId: item.circleId }} />}
+						>
+							{m.missing_collection_link()}
+						</Button>
+					)}
 					<Button type="button" size="sm" variant="outline" onClick={copyMissingList}>
 						<span className="iconify size-3 lucide--copy" aria-hidden="true" />
-						Copy
+						{m.common_copy()}
 					</Button>
 					{isAdmin && (
 						<AdminCardActions
