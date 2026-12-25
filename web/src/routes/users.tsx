@@ -4,6 +4,8 @@ import { lazy, Suspense, useState } from "react";
 
 import { requireAdmin } from "@/auth/func";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell } from "@/components/page-shell";
@@ -15,7 +17,7 @@ import { UserCard } from "@/components/users/user-card";
 
 import { usersQueryOptions, usersSearchInput } from "@/queries/users";
 
-import { USER_PROVIDER_ITEMS } from "@/utils/grammar";
+import { getUserProviderItems } from "@/utils/grammar";
 
 import { DEFAULT_SORT, type SortOption } from "@/types/sort";
 import type { UserItem, UserProviderFilter } from "@/types/users";
@@ -50,7 +52,7 @@ const DeleteUserDialog = lazy(() =>
 
 export const Route = createFileRoute("/users")({
 	head: () => ({
-		meta: [{ title: "Users | Doujin Cafe Indexer" }],
+		meta: [{ title: m.meta_title_users() }],
 	}),
 	validateSearch: usersSearchInput,
 	loader: async ({ context }) => {
@@ -71,9 +73,9 @@ function RouteComponent() {
 		<PageShell
 			current="users"
 			isAdmin
-			title="Users"
+			title={m.users_title()}
 			skipTo="#users"
-			skipLabel="Skip to users"
+			skipLabel={m.nav_skip_users()}
 			footer={
 				<Suspense fallback={null}>
 					<FooterSummary />
@@ -128,16 +130,18 @@ function FooterSummary() {
 
 	return (
 		<section className="flex flex-col">
-			<h2 className="text-foreground">Summary</h2>
-			<span className="text-xs text-muted-foreground">Total users: {data.summary.total}</span>
+			<h2 className="text-foreground">{m.common_summary()}</h2>
 			<span className="text-xs text-muted-foreground">
-				Email accounts: {data.summary.emailCount}
+				{m.users_total({ count: data.summary.total })}
 			</span>
 			<span className="text-xs text-muted-foreground">
-				Discord accounts: {data.summary.discordCount}
+				{m.users_email_accounts({ count: data.summary.emailCount })}
 			</span>
 			<span className="text-xs text-muted-foreground">
-				Active sessions: {data.summary.activeSessions}
+				{m.users_discord_accounts({ count: data.summary.discordCount })}
+			</span>
+			<span className="text-xs text-muted-foreground">
+				{m.users_active_sessions({ count: data.summary.activeSessions })}
 			</span>
 		</section>
 	);
@@ -159,7 +163,7 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 		>
 			<FilterSelect<UserProviderFilter>
 				name="provider"
-				items={USER_PROVIDER_ITEMS}
+				items={getUserProviderItems()}
 				value={provider}
 				ariaLabel="Account provider"
 				placeholder="Provider"

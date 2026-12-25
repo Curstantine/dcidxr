@@ -25,7 +25,7 @@ import type { CircleOption } from "@/queries/circle";
 import { FormAlert, useAppForm } from "@/integrations/form";
 import { toDateTimeLocalValue } from "@/utils/date";
 import { splitLines, validateNonNegativeInt } from "@/utils/form-validators";
-import { CHANGE_LOG_ACTION_VALUE_ITEMS } from "@/utils/grammar";
+import { getChangeLogActionValueItems } from "@/utils/grammar";
 
 import type { ChangeLogAction } from "@/types/change-log";
 import type * as z from "zod/mini";
@@ -202,7 +202,7 @@ function ChangeLogFormInner({
 						{(field) => (
 							<field.SelectField
 								label="Action"
-								items={CHANGE_LOG_ACTION_VALUE_ITEMS}
+								items={getChangeLogActionValueItems()}
 								placeholder="Select action"
 							/>
 						)}

@@ -1,28 +1,35 @@
 import { cn } from "cn";
 import { useId, useState } from "react";
 
+import { m } from "@/paraglide/messages";
+
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { StatsCard } from "@/components/stats/stat-cards";
 
 import { formatDateDisplay } from "@/utils/date";
+import { formatNumber } from "@/utils/format";
 
 import type { StatsChannelFilter, StatsOverview, StatsTimeframe } from "@/types/stats";
 
-const CHANNEL_TABS: readonly { value: StatsChannelFilter; label: string }[] = [
-	{ value: "all", label: "All channels" },
-	{ value: "upload", label: "#upload-sharing" },
-	{ value: "ost", label: "#ost-sharing" },
-	{ value: "misc", label: "#misc-sharing" },
-];
+function getChannelTabs(): readonly { value: StatsChannelFilter; label: string }[] {
+	return [
+		{ value: "all", label: m.grammar_all_channels() },
+		{ value: "upload", label: "#upload-sharing" },
+		{ value: "ost", label: "#ost-sharing" },
+		{ value: "misc", label: "#misc-sharing" },
+	];
+}
 
-const TIMEFRAME_OPTIONS: readonly { value: StatsTimeframe; label: string }[] = [
-	{ value: "all", label: "All time" },
-	{ value: "12m", label: "12M" },
-	{ value: "30d", label: "30D" },
-];
+function getTimeframeOptions(): readonly { value: StatsTimeframe; label: string }[] {
+	return [
+		{ value: "all", label: m.stats_range_all_time() },
+		{ value: "12m", label: m.stats_range_12m() },
+		{ value: "30d", label: m.stats_range_30d() },
+	];
+}
 
-const NUMBER_FORMAT = new Intl.NumberFormat("en-US");
+const NUMBER_FORMAT = { format: formatNumber };
 
 function rankBadgeClass(rank: number): string {
 	if (rank === 1) return "border-(--chart-4)/50 bg-(--chart-4)/15 text-foreground";
@@ -40,6 +47,8 @@ export function UploaderLeaderboard({
 	const [timeframe, setTimeframe] = useState<StatsTimeframe>("all");
 	const [showAll, setShowAll] = useState(false);
 	const captionId = useId();
+	const CHANNEL_TABS = getChannelTabs();
+	const TIMEFRAME_OPTIONS = getTimeframeOptions();
 
 	const slice = leaderboards[timeframe][channel];
 	const visibleEntries = showAll ? slice.entries : slice.entries.slice(0, 10);
@@ -67,12 +76,12 @@ export function UploaderLeaderboard({
 	return (
 		<StatsCard
 			id="leaderboard"
-			title="Top Uploaders"
-			description="Ranked by attributed releases across sharing channels."
+			title={m.stats_top_uploaders_title()}
+			description={m.stats_top_uploaders_description()}
 			actions={
 				<div
 					role="group"
-					aria-label="Leaderboard timeframe"
+					aria-label={m.stats_leaderboard_timeframe_aria()}
 					className="inline-flex items-center rounded-md border border-border bg-background p-0.5"
 				>
 					{TIMEFRAME_OPTIONS.map((opt) => {
@@ -99,7 +108,7 @@ export function UploaderLeaderboard({
 		>
 			<div
 				role="tablist"
-				aria-label="Sharing channel filter"
+				aria-label={m.stats_channel_filter_aria()}
 				className="flex items-center gap-1 overflow-x-auto border-b border-border"
 			>
 				{CHANNEL_TABS.map((tab, idx) => {

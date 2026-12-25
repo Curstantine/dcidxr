@@ -5,6 +5,8 @@ import { lazy, Suspense, useCallback, useState } from "react";
 
 import { requireSession } from "@/auth/func";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell } from "@/components/page-shell";
@@ -24,9 +26,9 @@ import {
 import { resolveEffectiveSort } from "@/queries/search-helpers";
 
 import {
-	REQUEST_FORMAT_ITEMS,
-	REQUEST_STATUS_ITEMS,
-	SHARE_SEARCH_TYPE_ITEMS,
+	getRequestFormatItems,
+	getRequestStatusItems,
+	getShareSearchTypeItems,
 } from "@/utils/grammar";
 
 import type { RequestFormatFilter, UploadRequestStatusFilter } from "@/types/requests";
@@ -64,7 +66,7 @@ const SharedReleaseFormDialog = lazy(() =>
 
 export const Route = createFileRoute("/requests")({
 	head: () => ({
-		meta: [{ title: "Requests | Doujin Cafe Indexer" }],
+		meta: [{ title: m.meta_title_requests() }],
 	}),
 	validateSearch: requestsRouteSearchInput,
 	loaderDeps: ({ search }) => search,
@@ -109,9 +111,9 @@ function RouteComponent() {
 		<PageShell
 			current="requests"
 			isAdmin={isAdmin}
-			title="Requests"
+			title={m.requests_title()}
 			skipTo="#requests"
-			skipLabel="Skip to requests"
+			skipLabel={m.nav_skip_requests()}
 			footer={
 				<Suspense fallback={null}>
 					<RequestsFooterSummary
@@ -302,18 +304,18 @@ function RequestsForm({
 			>
 				<FilterSelect<ShareSearchType>
 					name="searchType"
-					items={SHARE_SEARCH_TYPE_ITEMS}
+					items={getShareSearchTypeItems()}
 					value={searchType}
-					ariaLabel="Search type"
-					placeholder="Query"
+					ariaLabel={m.common_search_type()}
+					placeholder={m.common_query()}
 					onValueChange={(value) => navigateWithSearch({ searchType: value })}
 				/>
 
 				<SearchInput
 					id="requests-search-input"
-					label="Search upload requests"
+					label={m.common_search()}
 					inputRef={inputRef}
-					placeholder="Search requests..."
+					placeholder={m.requests_search_placeholder()}
 					defaultValue={search}
 					className="order-998 col-span-3 sm:col-span-5 lg:order-[unset] lg:col-span-1"
 					onChange={(value) => queueSearchPreload.maybeExecute(value)}
@@ -321,7 +323,7 @@ function RequestsForm({
 
 				<FilterSelect<UploadRequestStatusFilter>
 					name="status"
-					items={REQUEST_STATUS_ITEMS}
+					items={getRequestStatusItems()}
 					value={status}
 					ariaLabel="Request status"
 					placeholder="Status"
@@ -330,7 +332,7 @@ function RequestsForm({
 
 				<FilterSelect<RequestFormatFilter>
 					name="format"
-					items={REQUEST_FORMAT_ITEMS}
+					items={getRequestFormatItems()}
 					value={format}
 					ariaLabel="Preferred format"
 					placeholder="Format"

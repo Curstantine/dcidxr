@@ -2,13 +2,15 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { requireSession } from "@/auth/func";
 
+import { m } from "@/paraglide/messages";
+
 import { loadSharingRoute, SharingPage } from "@/components/sharing-page";
 
 import { sharingRouteSearchInput } from "@/queries/sharing";
 
 export const Route = createFileRoute("/misc")({
 	head: () => ({
-		meta: [{ title: "Misc | Doujin Cafe Indexer" }],
+		meta: [{ title: m.meta_title_misc() }],
 	}),
 	validateSearch: sharingRouteSearchInput,
 	loaderDeps: ({ search }) => search,

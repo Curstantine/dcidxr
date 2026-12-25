@@ -1,6 +1,6 @@
 {
 	"$schema": "./node_modules/oxfmt/configuration_schema.json",
-	"ignorePatterns": ["src/routeTree.gen.ts", ".cloudflare/**"],
+	"ignorePatterns": ["src/routeTree.gen.ts", "src/paraglide/**", ".cloudflare/**"],
 	"useTabs": true,
 	"tabWidth": 4,
 	"printWidth": 100,
@@ -13,6 +13,7 @@
 	"sortImports": {
 		"customGroups": [
 			{ "groupName": "auth", "elementNamePattern": ["@/auth/**/*"] },
+			{ "groupName": "i18n", "elementNamePattern": ["@/paraglide/**/*"] },
 			{ "groupName": "components", "elementNamePattern": ["@/components/**/*"] },
 			{ "groupName": "db", "elementNamePattern": ["@/db/**/*", "db", "db/**/*"] },
 			{ "groupName": "queries", "elementNamePattern": ["@/queries/**/*"] },
@@ -23,6 +24,8 @@
 			["value-builtin", "value-external"],
 			{ "newlinesBetween": true },
 			"auth",
+			{ "newlinesBetween": true },
+			"i18n",
 			{ "newlinesBetween": true },
 			"components",
 			{ "newlinesBetween": true },

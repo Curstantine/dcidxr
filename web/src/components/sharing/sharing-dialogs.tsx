@@ -45,7 +45,7 @@ import {
 	getRequestFormatLabel,
 	getShareChannelTag,
 	SHARE_CHANNEL_VALUE_ITEMS,
-	SHARE_FORMAT_VALUE_ITEMS,
+	getShareFormatValueItems,
 } from "@/utils/grammar";
 
 import type { ShareChannel, ShareFormatKind } from "@/types/sharing";
@@ -414,7 +414,7 @@ function SharedReleaseFormInner({
 						{(field) => (
 							<field.SelectField
 								label="Format category"
-								items={SHARE_FORMAT_VALUE_ITEMS}
+								items={getShareFormatValueItems()}
 								placeholder="Select category"
 							/>
 						)}

@@ -39,7 +39,7 @@ import {
 import type { SharedReleaseOption } from "@/queries/sharing";
 
 import { FormAlert, useAppForm } from "@/integrations/form";
-import { REQUEST_FORMAT_VALUE_ITEMS } from "@/utils/grammar";
+import { getRequestFormatValueItems } from "@/utils/grammar";
 
 import type { RequestFormatKind } from "@/types/requests";
 import type * as z from "zod/mini";
@@ -324,7 +324,7 @@ function UploadRequestFormInner({
 						{(field) => (
 							<field.SelectField
 								label="Preferred format"
-								items={REQUEST_FORMAT_VALUE_ITEMS}
+								items={getRequestFormatValueItems()}
 								placeholder="Select format"
 							/>
 						)}

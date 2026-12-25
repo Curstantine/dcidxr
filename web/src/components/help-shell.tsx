@@ -1,7 +1,12 @@
 import { Link, useCanGoBack, useRouter } from "@tanstack/react-router";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 import { Kbd } from "@/components/kbd";
+import { LocaleSelector } from "@/components/locale-selector";
+
+import { renderRichMessage } from "@/utils/rich-text";
 
 import type { ReactNode } from "react";
 
@@ -28,8 +33,8 @@ export function HelpShell({ title, backTo, useHistoryBack = false, children }: H
 	return (
 		<div className="mx-auto max-w-4xl px-2 pb-8">
 			<nav
-				aria-label="Primary"
-				className="sticky top-0 z-50 flex h-10 items-center justify-between bg-background py-1.5 text-sm"
+				aria-label={m.nav_primary_aria()}
+				className="sticky top-0 z-50 flex h-10 items-center justify-between gap-2 bg-background py-1.5 text-sm"
 			>
 				<div className="flex flex-1 items-center">
 					{useHistoryBack && canGoBack ? (
@@ -44,7 +49,7 @@ export function HelpShell({ title, backTo, useHistoryBack = false, children }: H
 								className="iconify size-3.5 lucide--arrow-left"
 								aria-hidden="true"
 							/>
-							<span>Back</span>
+							<span>{m.common_back()}</span>
 						</Button>
 					) : (
 						<Button
@@ -58,12 +63,14 @@ export function HelpShell({ title, backTo, useHistoryBack = false, children }: H
 								className="iconify size-3.5 lucide--arrow-left"
 								aria-hidden="true"
 							/>
-							<span>Back</span>
+							<span>{m.common_back()}</span>
 						</Button>
 					)}
 				</div>
 				<h1 className="truncate text-sm font-normal">{title}</h1>
-				<div className="flex-1" />
+				<div className="flex flex-1 items-center justify-end">
+					<LocaleSelector side="bottom" />
+				</div>
 			</nav>
 
 			<main className="mt-2 space-y-5 text-sm">{children}</main>
@@ -75,68 +82,51 @@ type HelpSearchSectionProps = {
 	description?: ReactNode;
 };
 
-export function HelpSearchSection({
-	description = "Websearch syntax, EN/romaji matching, and relevance ranking are supported across all search types:",
-}: HelpSearchSectionProps) {
+const codeTag = (children: ReactNode) => (
+	<code className="bg-accent px-1 py-0.5 text-foreground">{children}</code>
+);
+
+export function HelpSearchSection({ description }: HelpSearchSectionProps) {
+	const introParts = renderRichMessage(m.help_search_intro({ description: "{description}" }), {
+		kbd: (children) => <Kbd>{children}</Kbd>,
+		enter: (children) => <Kbd>{children}</Kbd>,
+	});
+
+	const resolvedDescription = description ?? m.help_search_default_desc();
+
+	const examples = [
+		m.help_search_ex_and(),
+		m.help_search_ex_prefix(),
+		m.help_search_ex_phrase(),
+		m.help_search_ex_or(),
+		m.help_search_ex_exclude(),
+		m.help_search_ex_exclude_phrase(),
+		m.help_search_ex_combine(),
+		m.help_search_ex_romaji(),
+	];
+
 	return (
 		<section aria-labelledby="how-to-search" className="space-y-2">
 			<h2 id="how-to-search" className="font-medium">
-				How to search
+				{m.help_how_to_search()}
 			</h2>
 			<p className="text-muted-foreground">
-				Press{" "}
-				<span className="inline-flex items-center gap-0.5 align-middle">
-					<Kbd>ctrl</Kbd>
-					<Kbd>k</Kbd>
-				</span>{" "}
-				to focus the search bar and <Kbd>Enter</Kbd> to search. {description}
+				{introParts.map((part, idx) =>
+					typeof part === "string" && part.includes("{description}") ? (
+						<span key={idx}>
+							{part.split("{description}")[0]}
+							{resolvedDescription}
+							{part.split("{description}")[1]}
+						</span>
+					) : (
+						<span key={idx}>{part}</span>
+					),
+				)}
 			</p>
 			<ul className="space-y-1 overflow-hidden rounded-md border border-border bg-card px-3 py-2 text-muted-foreground">
-				<li>
-					<code className="bg-accent px-1 py-0.5 text-foreground">touhou reitaisai</code>{" "}
-					&mdash; matches both terms
-				</li>
-				<li>
-					<code className="bg-accent px-1 py-0.5 text-foreground">alstro</code> &mdash;
-					prefix match (matches{" "}
-					<code className="bg-accent px-1 py-0.5 text-foreground">Alstroemeria</code>)
-				</li>
-				<li>
-					<code className="bg-accent px-1 py-0.5 text-foreground">
-						&quot;undead corporation&quot;
-					</code>{" "}
-					&mdash; exact phrase
-				</li>
-				<li>
-					<code className="bg-accent px-1 py-0.5 text-foreground">
-						iosys OR alstroemeria
-					</code>{" "}
-					&mdash; either term (uppercase{" "}
-					<code className="bg-accent px-1 py-0.5 text-foreground">OR</code>)
-				</li>
-				<li>
-					<code className="bg-accent px-1 py-0.5 text-foreground">
-						imperial circus -dead
-					</code>{" "}
-					&mdash; exclude a term
-				</li>
-				<li>
-					<code className="bg-accent px-1 py-0.5 text-foreground">
-						touhou -&quot;arrange cd&quot;
-					</code>{" "}
-					&mdash; exclude a phrase
-				</li>
-				<li>
-					<code className="bg-accent px-1 py-0.5 text-foreground">
-						iosys OR alstroemeria -instrumental
-					</code>{" "}
-					&mdash; combine operators (note: parentheses are ignored)
-				</li>
-				<li>
-					<code className="bg-accent px-1 py-0.5 text-foreground">touhou</code> /{" "}
-					<code className="bg-accent px-1 py-0.5 text-foreground">東方</code> &mdash;
-					romaji and Japanese both match indexed names
-				</li>
+				{examples.map((ex, idx) => (
+					<li key={idx}>{renderRichMessage(ex, { code: codeTag })}</li>
+				))}
 			</ul>
 		</section>
 	);

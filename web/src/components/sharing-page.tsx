@@ -29,9 +29,9 @@ import { formatDateDisplay } from "@/utils/date";
 import {
 	getShareChannelHeading,
 	getShareChannelTag,
-	SHARE_FORMAT_ITEMS,
-	SHARE_LINK_STATUS_ITEMS,
-	SHARE_SEARCH_TYPE_ITEMS,
+	getShareFormatItems,
+	getShareLinkStatusItems,
+	getShareSearchTypeItems,
 } from "@/utils/grammar";
 import { renderTextWithLinks } from "@/utils/links";
 
@@ -274,7 +274,7 @@ function SharingForm({
 			>
 				<FilterSelect<ShareSearchType>
 					name="searchType"
-					items={SHARE_SEARCH_TYPE_ITEMS}
+					items={getShareSearchTypeItems()}
 					value={searchType}
 					ariaLabel="Search type"
 					placeholder="Query"
@@ -294,7 +294,7 @@ function SharingForm({
 
 				<FilterSelect<ShareFormatFilter>
 					name="format"
-					items={SHARE_FORMAT_ITEMS}
+					items={getShareFormatItems()}
 					value={format}
 					ariaLabel="Audio format"
 					placeholder="Format"
@@ -303,7 +303,7 @@ function SharingForm({
 
 				<FilterSelect<ShareLinkStatusFilter>
 					name="linkStatus"
-					items={SHARE_LINK_STATUS_ITEMS}
+					items={getShareLinkStatusItems()}
 					value={linkStatus}
 					ariaLabel="Link status"
 					placeholder="Links"

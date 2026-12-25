@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 
 import type { ReactNode, SubmitEvent } from "react";
@@ -19,7 +21,7 @@ export function SearchBar({
 			<form onSubmit={onSubmit} className={cn("grid grid-flow-row gap-2", className)}>
 				{children}
 				<button type="submit" className="sr-only">
-					Search
+					{m.common_search()}
 				</button>
 			</form>
 		</search>

@@ -1,5 +1,7 @@
 import { cn } from "cn";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 
 import type { ReactNode } from "react";
@@ -17,7 +19,7 @@ type InfiniteResultsSectionProps = {
 export function InfiniteResultsSection({
 	id = "results",
 	isEmpty,
-	emptyMessage = "No more results",
+	emptyMessage,
 	hasNextPage,
 	isFetchingNextPage,
 	onFetchNextPage,
@@ -38,11 +40,13 @@ export function InfiniteResultsSection({
 						onClick={onFetchNextPage}
 						disabled={isFetchingNextPage}
 					>
-						{isFetchingNextPage ? "Loading..." : "Show more"}
+						{isFetchingNextPage ? m.common_loading() : m.common_show_more()}
 					</Button>
 				) : (
 					<span className="text-sm text-muted-foreground">
-						{isEmpty ? emptyMessage : "No more results"}
+						{isEmpty
+							? (emptyMessage ?? m.common_no_more_results())
+							: m.common_no_more_results()}
 					</span>
 				)}
 			</section>
@@ -57,7 +61,7 @@ export function ResultsFallback() {
 			aria-live="polite"
 			className="py-8 text-center text-sm text-muted-foreground"
 		>
-			Loading...
+			{m.common_loading()}
 		</div>
 	);
 }
