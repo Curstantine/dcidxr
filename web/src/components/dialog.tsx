@@ -1,35 +1,66 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { type ShouldBlockFn, useBlocker } from "@tanstack/react-router";
 import { cn } from "cn";
 import * as React from "react";
 
 import { Button } from "@/components/button";
+import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 
 function Dialog({
 	preventDismiss = false,
 	disablePointerDismissal,
 	onOpenChange,
+	open,
 	...props
 }: DialogPrimitive.Root.Props & {
 	preventDismiss?: boolean;
 }) {
+	const shouldBlockExit = Boolean(open && preventDismiss);
+
+	const shouldBlockFn = React.useCallback<ShouldBlockFn>(
+		({ current, next }) => current.pathname !== next.pathname,
+		[],
+	);
+
+	const blocker = useBlocker({
+		shouldBlockFn,
+		enableBeforeUnload: shouldBlockExit,
+		disabled: !shouldBlockExit,
+		withResolver: true,
+	});
+
 	return (
-		<DialogPrimitive.Root
-			data-slot="dialog"
-			disablePointerDismissal={disablePointerDismissal ?? preventDismiss}
-			onOpenChange={(open, eventDetails) => {
-				if (
-					!open &&
-					preventDismiss &&
-					(eventDetails.reason === "outside-press" ||
-						eventDetails.reason === "escape-key")
-				) {
-					eventDetails.cancel();
-					return;
-				}
-				onOpenChange?.(open, eventDetails);
-			}}
-			{...props}
-		/>
+		<>
+			<DialogPrimitive.Root
+				data-slot="dialog"
+				open={open}
+				disablePointerDismissal={disablePointerDismissal ?? preventDismiss}
+				onOpenChange={(nextOpen, eventDetails) => {
+					if (
+						!nextOpen &&
+						preventDismiss &&
+						(eventDetails.reason === "outside-press" ||
+							eventDetails.reason === "escape-key")
+					) {
+						eventDetails.cancel();
+						return;
+					}
+					onOpenChange?.(nextOpen, eventDetails);
+				}}
+				{...props}
+			/>
+			<ConfirmActionDialog
+				open={blocker.status === "blocked"}
+				onClose={() => blocker.reset?.()}
+				title="Leave page?"
+				description="You have unsaved changes. Leaving this page will discard them."
+				confirmLabel="Leave page"
+				pendingLabel="Leaving..."
+				isPending={false}
+				variant="destructive"
+				onConfirm={() => blocker.proceed?.()}
+			/>
+		</>
 	);
 }
 
