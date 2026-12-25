@@ -3,6 +3,7 @@ import { bindings, defineConfig, triggers } from "cf/config";
 import type { NotificationQueueMessage } from "./src/notifications/types";
 
 export default defineConfig(({ mode }) => ({
+	accountId: "eaca16bc040401ca93de6cdcfeca217f",
 	worker: {
 		name: "dcidxr-web",
 		entrypoint: "./src/server.ts",
