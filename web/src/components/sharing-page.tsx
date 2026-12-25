@@ -6,7 +6,11 @@ import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
-import { InfiniteResultsSection, ResultsFallback } from "@/components/results-list";
+import {
+	InfiniteResultsSection,
+	ResultCardHeader,
+	ResultsFallback,
+} from "@/components/results-list";
 import { ActiveFilterBanner, AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 import {
@@ -457,39 +461,39 @@ function SharedReleaseCard({
 
 	const cardContent = (
 		<>
-			<div className="flex flex-wrap items-start justify-between gap-2 pb-1">
-				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-					<h2 className="font-medium">
-						{item.catalog && (
-							<span className="text-muted-foreground">[{item.catalog}] </span>
+			<ResultCardHeader
+				actions={
+					<>
+						<CopyLinksButton urls={copyUrls} />
+						{isAdmin && (
+							<AdminCardActions
+								onEdit={() => onEdit(item)}
+								editLabel={`Edit ${displayTitle}`}
+								onDelete={() => onDelete(item)}
+								deleteLabel={`Delete ${displayTitle}`}
+							/>
 						)}
-						{displayTitle}
-					</h2>
-					{item.event && (
-						<Badge variant="outline" className="cursor-default">
-							{item.event}
-						</Badge>
+					</>
+				}
+			>
+				<h2 className="font-medium">
+					{item.catalog && (
+						<span className="text-muted-foreground">[{item.catalog}] </span>
 					)}
-					<ReleaseFormatBadge format={item.format} formatKind={item.formatKind} />
-					{item.linkStatus === "dead" && (
-						<Badge variant="destructive" className="cursor-default">
-							Dead links
-						</Badge>
-					)}
-				</div>
-
-				<div className="flex shrink-0 flex-wrap items-center gap-1">
-					<CopyLinksButton urls={copyUrls} />
-					{isAdmin && (
-						<AdminCardActions
-							onEdit={() => onEdit(item)}
-							editLabel={`Edit ${displayTitle}`}
-							onDelete={() => onDelete(item)}
-							deleteLabel={`Delete ${displayTitle}`}
-						/>
-					)}
-				</div>
-			</div>
+					{displayTitle}
+				</h2>
+				{item.event && (
+					<Badge variant="outline" className="cursor-default">
+						{item.event}
+					</Badge>
+				)}
+				<ReleaseFormatBadge format={item.format} formatKind={item.formatKind} />
+				{item.linkStatus === "dead" && (
+					<Badge variant="destructive" className="cursor-default">
+						Dead links
+					</Badge>
+				)}
+			</ResultCardHeader>
 
 			<div className="flex flex-wrap items-center gap-1 pb-2 text-xs text-muted-foreground">
 				{created.label && <time dateTime={created.iso}>{created.label}</time>}

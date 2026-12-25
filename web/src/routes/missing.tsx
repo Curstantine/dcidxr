@@ -11,7 +11,12 @@ import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
-import { InfiniteResultsSection, ResultListItem, ResultsFallback } from "@/components/results-list";
+import {
+	InfiniteResultsSection,
+	ResultCardHeader,
+	ResultListItem,
+	ResultsFallback,
+} from "@/components/results-list";
 import { ActiveFilterBanner, AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 import { CopyButton } from "@/components/sharing/release-card-parts";
@@ -327,46 +332,46 @@ function MissingDiscographyCard({
 
 	return (
 		<ResultListItem deferred={deferred}>
-			<div className="flex flex-wrap items-start justify-between gap-2 pb-1">
-				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-					<h2 className="font-medium">{item.circleName}</h2>
-					{sections.map((section) => (
-						<Badge
-							key={`${section.format}::${section.formatLabel}`}
-							variant={getFormatBadgeVariant(section.format)}
-							className="ml-1 cursor-default"
-						>
-							{section.formatLabel} ({section.items.length})
-						</Badge>
-					))}
-				</div>
-
-				<div className="flex shrink-0 flex-wrap items-center gap-1">
-					{item.circleId !== null && (
-						<Button
-							size="sm"
-							variant="link"
-							nativeButton={false}
-							render={<Link to="/" search={{ circleId: item.circleId }} />}
-						>
-							{m.missing_collection_link()}
-						</Button>
-					)}
-					<CopyButton
-						text={missingList}
-						label={m.common_copy()}
-						successMessage="Copied missing list to clipboard"
-					/>
-					{isAdmin && (
-						<AdminCardActions
-							onEdit={onEdit}
-							editLabel={`Edit ${item.circleName}`}
-							onDelete={onDelete}
-							deleteLabel={`Delete ${item.circleName}`}
+			<ResultCardHeader
+				actions={
+					<>
+						{item.circleId !== null && (
+							<Button
+								size="sm"
+								variant="link"
+								nativeButton={false}
+								render={<Link to="/" search={{ circleId: item.circleId }} />}
+							>
+								{m.missing_collection_link()}
+							</Button>
+						)}
+						<CopyButton
+							text={missingList}
+							label={m.common_copy()}
+							successMessage="Copied missing list to clipboard"
 						/>
-					)}
-				</div>
-			</div>
+						{isAdmin && (
+							<AdminCardActions
+								onEdit={onEdit}
+								editLabel={`Edit ${item.circleName}`}
+								onDelete={onDelete}
+								deleteLabel={`Delete ${item.circleName}`}
+							/>
+						)}
+					</>
+				}
+			>
+				<h2 className="font-medium">{item.circleName}</h2>
+				{sections.map((section) => (
+					<Badge
+						key={`${section.format}::${section.formatLabel}`}
+						variant={getFormatBadgeVariant(section.format)}
+						className="ml-1 cursor-default"
+					>
+						{section.formatLabel} ({section.items.length})
+					</Badge>
+				))}
+			</ResultCardHeader>
 
 			{sections.length > 0 && (
 				<div className="space-y-3">

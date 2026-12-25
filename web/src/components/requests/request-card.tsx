@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
+import { ResultCardHeader } from "@/components/results-list";
 import { AdminCardActions } from "@/components/search-bar";
 import {
 	formatReleaseDisplayTitle,
@@ -68,55 +69,58 @@ export function UploadRequestCard({
 
 	const cardContent = (
 		<>
-			<div className="flex flex-wrap items-start justify-between gap-2 pb-1">
-				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-					<h2 className="font-medium">
-						{item.catalog && (
-							<span className="text-muted-foreground">[{item.catalog}] </span>
+			<ResultCardHeader
+				actions={
+					<>
+						{isOpen && (
+							<Button
+								type="button"
+								size="sm"
+								variant="outline"
+								className="w-7 px-0 sm:w-auto sm:px-2.5"
+								aria-label={`Fulfill ${displayTitle}`}
+								title={isAdmin ? "Fulfill and publish release" : "Fulfill request"}
+								onClick={() => onFulfill(item)}
+							>
+								<span
+									className="iconify size-3 lucide--upload"
+									aria-hidden="true"
+								/>
+								<span className="sr-only sm:not-sr-only">Fulfill</span>
+							</Button>
 						)}
-						{displayTitle}
-					</h2>
-					<Badge variant={STATUS_BADGE_VARIANT[item.status]} className="cursor-default">
-						{getRequestStatusLabel(item.status)}
+						{canModify && (
+							<AdminCardActions
+								onEdit={() => onEdit(item)}
+								editLabel={`Edit ${displayTitle}`}
+								onDelete={() => onDelete(item)}
+								deleteLabel={`Delete ${displayTitle}`}
+							/>
+						)}
+					</>
+				}
+			>
+				<h2 className="font-medium">
+					{item.catalog && (
+						<span className="text-muted-foreground">[{item.catalog}] </span>
+					)}
+					{displayTitle}
+				</h2>
+				<Badge variant={STATUS_BADGE_VARIANT[item.status]} className="cursor-default">
+					{getRequestStatusLabel(item.status)}
+				</Badge>
+				{isOpen && item.pendingSubmissionsCount > 0 && (
+					<Badge variant="outline" className="cursor-default">
+						{item.pendingSubmissionsCount} pending
 					</Badge>
-					{isOpen && item.pendingSubmissionsCount > 0 && (
-						<Badge variant="outline" className="cursor-default">
-							{item.pendingSubmissionsCount} pending
-						</Badge>
-					)}
-					{item.event && (
-						<Badge variant="outline" className="cursor-default">
-							{item.event}
-						</Badge>
-					)}
-					<ReleaseFormatBadge format={item.format} formatKind={item.formatKind} />
-				</div>
-
-				<div className="flex shrink-0 flex-wrap items-center gap-1">
-					{isOpen && (
-						<Button
-							type="button"
-							size="sm"
-							variant="outline"
-							className="w-7 px-0 sm:w-auto sm:px-2.5"
-							aria-label={`Fulfill ${displayTitle}`}
-							title={isAdmin ? "Fulfill and publish release" : "Fulfill request"}
-							onClick={() => onFulfill(item)}
-						>
-							<span className="iconify size-3 lucide--upload" aria-hidden="true" />
-							<span className="sr-only sm:not-sr-only">Fulfill</span>
-						</Button>
-					)}
-					{canModify && (
-						<AdminCardActions
-							onEdit={() => onEdit(item)}
-							editLabel={`Edit ${displayTitle}`}
-							onDelete={() => onDelete(item)}
-							deleteLabel={`Delete ${displayTitle}`}
-						/>
-					)}
-				</div>
-			</div>
+				)}
+				{item.event && (
+					<Badge variant="outline" className="cursor-default">
+						{item.event}
+					</Badge>
+				)}
+				<ReleaseFormatBadge format={item.format} formatKind={item.formatKind} />
+			</ResultCardHeader>
 
 			<div className="flex flex-wrap items-center gap-1 pb-2 text-xs text-muted-foreground">
 				{created.label && (

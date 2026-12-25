@@ -87,3 +87,18 @@ export function ResultListItem({
 		</li>
 	);
 }
+
+export function ResultCardHeader({
+	children,
+	actions,
+}: {
+	children: ReactNode;
+	actions?: ReactNode;
+}) {
+	return (
+		<div className="flex flex-wrap items-start justify-between gap-2 pb-1">
+			<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">{children}</div>
+			{actions && <div className="flex shrink-0 flex-wrap items-center gap-1">{actions}</div>}
+		</div>
+	);
+}

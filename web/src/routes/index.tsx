@@ -16,7 +16,12 @@ import { m } from "@/paraglide/messages";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
-import { InfiniteResultsSection, ResultListItem, ResultsFallback } from "@/components/results-list";
+import {
+	InfiniteResultsSection,
+	ResultCardHeader,
+	ResultListItem,
+	ResultsFallback,
+} from "@/components/results-list";
 import { ActiveFilterBanner, AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 import { CopyLinksButton, InfoLinksRow } from "@/components/sharing/release-card-parts";
@@ -369,61 +374,61 @@ function CircleLine({
 }) {
 	return (
 		<ResultListItem deferred={deferred}>
-			<div className="flex flex-wrap items-start justify-between gap-2 pb-1">
-				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-					<h2 className="font-medium">{name}</h2>
-					<StatusIndicator status={status} statusText={statusText} />
-				</div>
-
-				<div className="flex shrink-0 flex-wrap items-center gap-1">
-					{hasMissing && (
-						<Button
-							size="sm"
-							variant="link"
-							nativeButton={false}
-							render={<Link to="/missing" search={{ circleId: id }} />}
-						>
-							Missing
-						</Button>
-					)}
-					<Button
-						type="button"
-						size="icon-sm"
-						variant="ghost"
-						aria-pressed={isFavorited}
-						aria-label={
-							isFavorited
-								? `Remove ${name} from favorites`
-								: `Favorite ${name} for release notifications`
-						}
-						title={
-							isFavorited
-								? "Favorited (notified on new releases)"
-								: "Favorite for release notifications"
-						}
-						onClick={onToggleFavorite}
-						className={cn(
-							isFavorited
-								? "text-amber-500 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300"
-								: "text-muted-foreground hover:text-foreground",
+			<ResultCardHeader
+				actions={
+					<>
+						{hasMissing && (
+							<Button
+								size="sm"
+								variant="link"
+								nativeButton={false}
+								render={<Link to="/missing" search={{ circleId: id }} />}
+							>
+								Missing
+							</Button>
 						)}
-					>
-						<span className="iconify size-3.5 lucide--star" aria-hidden="true" />
-					</Button>
-					<CopyLinksButton
-						urls={megaLinks}
-						successMessage="Copied all links to clipboard"
-					/>
-					{isAdmin && (
-						<AdminCardActions
-							onEdit={onEdit}
-							editLabel={`Edit ${name}`}
-							onDelete={onDelete}
-							deleteLabel={`Delete ${name}`}
+						<Button
+							type="button"
+							size="icon-sm"
+							variant="ghost"
+							aria-pressed={isFavorited}
+							aria-label={
+								isFavorited
+									? `Remove ${name} from favorites`
+									: `Favorite ${name} for release notifications`
+							}
+							title={
+								isFavorited
+									? "Favorited (notified on new releases)"
+									: "Favorite for release notifications"
+							}
+							onClick={onToggleFavorite}
+							className={cn(
+								isFavorited
+									? "text-amber-500 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300"
+									: "text-muted-foreground hover:text-foreground",
+							)}
+						>
+							<span className="iconify size-3.5 lucide--star" aria-hidden="true" />
+						</Button>
+						<CopyLinksButton
+							urls={megaLinks}
+							successMessage="Copied all links to clipboard"
 						/>
-					)}
-				</div>
-			</div>
+						{isAdmin && (
+							<AdminCardActions
+								onEdit={onEdit}
+								editLabel={`Edit ${name}`}
+								onDelete={onDelete}
+								deleteLabel={`Delete ${name}`}
+							/>
+						)}
+					</>
+				}
+			>
+				<h2 className="font-medium">{name}</h2>
+				<StatusIndicator status={status} statusText={statusText} />
+			</ResultCardHeader>
 			<ul className="space-y-3 text-xs text-muted-foreground sm:space-y-0 sm:text-sm">
 				{releases.map((release) => (
 					<ReleaseLine key={release.id} release={release} />

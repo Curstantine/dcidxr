@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
+import { ResultCardHeader } from "@/components/results-list";
 import {
 	CopyLinksButton,
 	formatReleaseDisplayTitle,
@@ -57,92 +58,92 @@ export function SubmissionCard({
 
 	const cardContent = (
 		<>
-			<div className="flex flex-wrap items-start justify-between gap-2 pb-1">
-				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-					<h2 className="font-medium">
-						{item.catalog && (
-							<span className="text-muted-foreground">[{item.catalog}] </span>
+			<ResultCardHeader
+				actions={
+					<>
+						<CopyLinksButton urls={item.downloadLinks.map((l) => l.url)} />
+
+						{isPending && isAdmin && (
+							<>
+								<Button
+									type="button"
+									size="icon-sm"
+									variant="outline"
+									aria-label={`Edit ${displayTitle}`}
+									title="Edit"
+									onClick={() => onEditPending(item)}
+								>
+									<span className="iconify lucide--pencil" aria-hidden="true" />
+								</Button>
+								<Button
+									type="button"
+									size="icon-sm"
+									variant="default"
+									aria-label={`Approve ${displayTitle}`}
+									title="Approve"
+									onClick={() => onQuickApprove(item)}
+								>
+									<span className="iconify lucide--check" aria-hidden="true" />
+								</Button>
+								<Button
+									type="button"
+									size="icon-sm"
+									variant="destructive"
+									aria-label={`Reject ${displayTitle}`}
+									title="Reject"
+									onClick={() => onReject(item)}
+								>
+									<span className="iconify lucide--x" aria-hidden="true" />
+								</Button>
+							</>
 						)}
-						{displayTitle}
-					</h2>
-					<Badge variant="outline" className="font-mono">
-						{getShareChannelTag(item.channel)}
+
+						{isPending && !isAdmin && (
+							<>
+								<Button
+									type="button"
+									size="icon-sm"
+									variant="outline"
+									aria-label={`Edit ${displayTitle}`}
+									title="Edit"
+									onClick={() => onEditPending(item)}
+								>
+									<span className="iconify lucide--pencil" aria-hidden="true" />
+								</Button>
+								<Button
+									type="button"
+									size="icon-sm"
+									variant="destructive"
+									aria-label={`Withdraw ${displayTitle}`}
+									title="Withdraw"
+									onClick={() => onWithdrawPending(item)}
+								>
+									<span className="iconify lucide--trash-2" aria-hidden="true" />
+								</Button>
+							</>
+						)}
+					</>
+				}
+			>
+				<h2 className="font-medium">
+					{item.catalog && (
+						<span className="text-muted-foreground">[{item.catalog}] </span>
+					)}
+					{displayTitle}
+				</h2>
+				<Badge variant="outline" className="font-mono">
+					{getShareChannelTag(item.channel)}
+				</Badge>
+				<Badge variant={STATUS_BADGE_VARIANT[item.status]}>
+					{getSubmissionStatusLabel(item.status)}
+				</Badge>
+				{item.event && (
+					<Badge variant="outline" className="cursor-default">
+						{item.event}
 					</Badge>
-					<Badge variant={STATUS_BADGE_VARIANT[item.status]}>
-						{getSubmissionStatusLabel(item.status)}
-					</Badge>
-					{item.event && (
-						<Badge variant="outline" className="cursor-default">
-							{item.event}
-						</Badge>
-					)}
-					<ReleaseFormatBadge format={item.format} formatKind={item.formatKind} />
-				</div>
-
-				<div className="flex shrink-0 flex-wrap items-center gap-1">
-					<CopyLinksButton urls={item.downloadLinks.map((l) => l.url)} />
-
-					{isPending && isAdmin && (
-						<>
-							<Button
-								type="button"
-								size="icon-sm"
-								variant="outline"
-								aria-label={`Edit ${displayTitle}`}
-								title="Edit"
-								onClick={() => onEditPending(item)}
-							>
-								<span className="iconify lucide--pencil" aria-hidden="true" />
-							</Button>
-							<Button
-								type="button"
-								size="icon-sm"
-								variant="default"
-								aria-label={`Approve ${displayTitle}`}
-								title="Approve"
-								onClick={() => onQuickApprove(item)}
-							>
-								<span className="iconify lucide--check" aria-hidden="true" />
-							</Button>
-							<Button
-								type="button"
-								size="icon-sm"
-								variant="destructive"
-								aria-label={`Reject ${displayTitle}`}
-								title="Reject"
-								onClick={() => onReject(item)}
-							>
-								<span className="iconify lucide--x" aria-hidden="true" />
-							</Button>
-						</>
-					)}
-
-					{isPending && !isAdmin && (
-						<>
-							<Button
-								type="button"
-								size="icon-sm"
-								variant="outline"
-								aria-label={`Edit ${displayTitle}`}
-								title="Edit"
-								onClick={() => onEditPending(item)}
-							>
-								<span className="iconify lucide--pencil" aria-hidden="true" />
-							</Button>
-							<Button
-								type="button"
-								size="icon-sm"
-								variant="destructive"
-								aria-label={`Withdraw ${displayTitle}`}
-								title="Withdraw"
-								onClick={() => onWithdrawPending(item)}
-							>
-								<span className="iconify lucide--trash-2" aria-hidden="true" />
-							</Button>
-						</>
-					)}
-				</div>
-			</div>
+				)}
+				<ReleaseFormatBadge format={item.format} formatKind={item.formatKind} />
+			</ResultCardHeader>
 
 			<div className="flex flex-wrap items-center gap-1 pb-2 text-xs text-muted-foreground">
 				{created.label && (

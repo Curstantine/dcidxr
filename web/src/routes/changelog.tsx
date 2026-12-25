@@ -11,7 +11,12 @@ import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
-import { InfiniteResultsSection, ResultListItem, ResultsFallback } from "@/components/results-list";
+import {
+	InfiniteResultsSection,
+	ResultCardHeader,
+	ResultListItem,
+	ResultsFallback,
+} from "@/components/results-list";
 import { AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 import { SortSelect } from "@/components/sort-select";
@@ -269,46 +274,44 @@ function ChangeLogCard({
 
 	return (
 		<ResultListItem deferred={deferred}>
-			<div className="flex flex-wrap items-start justify-between gap-2 pb-1">
-				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-					<Badge variant={getActionBadgeVariant(item.action)} className="cursor-default">
-						{getChangeLogActionLabel(item.action)}
-					</Badge>
-
-					{item.circleName && (
-						<h2 className="font-medium">
-							{item.circle ? (
-								<Link
-									to="/"
-									search={{ circleId: item.circle.id }}
-									className="underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
-								>
-									{item.circleName}
-								</Link>
-							) : (
-								item.circleName
-							)}
-						</h2>
-					)}
-
-					{created.label && (
-						<time dateTime={created.iso} className="text-xs text-muted-foreground">
-							{created.label}
-						</time>
-					)}
-				</div>
-
-				{isAdmin && (
-					<div className="flex shrink-0 flex-wrap items-center gap-1">
+			<ResultCardHeader
+				actions={
+					isAdmin ? (
 						<AdminCardActions
 							onEdit={onEdit}
 							editLabel={`Edit changelog entry ${item.id}`}
 							onDelete={onDelete}
 							deleteLabel={`Delete changelog entry ${item.id}`}
 						/>
-					</div>
+					) : undefined
+				}
+			>
+				<Badge variant={getActionBadgeVariant(item.action)} className="cursor-default">
+					{getChangeLogActionLabel(item.action)}
+				</Badge>
+
+				{item.circleName && (
+					<h2 className="font-medium">
+						{item.circle ? (
+							<Link
+								to="/"
+								search={{ circleId: item.circle.id }}
+								className="underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
+							>
+								{item.circleName}
+							</Link>
+						) : (
+							item.circleName
+						)}
+					</h2>
 				)}
-			</div>
+
+				{created.label && (
+					<time dateTime={created.iso} className="text-xs text-muted-foreground">
+						{created.label}
+					</time>
+				)}
+			</ResultCardHeader>
 
 			{item.releases.length > 0 && (
 				<ul className="space-y-1 pl-2 text-xs text-muted-foreground sm:space-y-0.5 sm:text-sm">
