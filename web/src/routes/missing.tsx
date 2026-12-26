@@ -70,6 +70,7 @@ export const Route = createFileRoute("/missing")({
 
 function RouteComponent() {
 	const { isAdmin } = Route.useRouteContext();
+	const search = Route.useSearch();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editId, setEditId] = useState<number | null>(null);
 	const [deleteTarget, setDeleteTarget] = useState<{ id: number; circleName: string } | null>(
@@ -87,6 +88,8 @@ function RouteComponent() {
 
 			<Suspense fallback={<ResultsFallback />}>
 				<Results
+					// Reset expansion state whenever the route search or filters change.
+					key={JSON.stringify(search)}
 					isAdmin={isAdmin}
 					onEdit={(id) => setEditId(id)}
 					onDelete={(target) => setDeleteTarget(target)}
@@ -226,6 +229,12 @@ function Results({
 	onDelete: (target: { id: number; circleName: string }) => void;
 }) {
 	const { search, searchType, format, messageId, circleId, sort } = Route.useSearch();
+	// Default collapsed: plain listings; Default expanded: filtered or searched listings.
+	const shouldExpandByDefault = Boolean(
+		search?.trim() || format !== "all" || messageId || circleId !== undefined,
+	);
+	const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
+	const [collapsedIds, setCollapsedIds] = useState<Set<number>>(new Set());
 
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
 		missingInfiniteQueryOptions({ search, searchType, format, messageId, circleId, sort }),
@@ -247,6 +256,34 @@ function Results({
 					item={item}
 					deferred={index >= 6}
 					isAdmin={isAdmin}
+					expanded={
+						shouldExpandByDefault
+							? !collapsedIds.has(item.id)
+							: expandedIds.has(item.id)
+					}
+					onToggle={() => {
+						if (shouldExpandByDefault) {
+							setCollapsedIds((current) => {
+								const next = new Set(current);
+								if (next.has(item.id)) {
+									next.delete(item.id);
+								} else {
+									next.add(item.id);
+								}
+								return next;
+							});
+							return;
+						}
+						setExpandedIds((current) => {
+							const next = new Set(current);
+							if (next.has(item.id)) {
+								next.delete(item.id);
+							} else {
+								next.add(item.id);
+							}
+							return next;
+						});
+					}}
 					onEdit={() => onEdit(item.id)}
 					onDelete={() => onDelete({ id: item.id, circleName: item.circleName })}
 				/>
@@ -300,12 +337,16 @@ function MissingDiscographyCard({
 	item,
 	deferred,
 	isAdmin,
+	expanded,
+	onToggle,
 	onEdit,
 	onDelete,
 }: {
 	item: FetchMissingShape["discographies"][number];
 	deferred?: boolean;
 	isAdmin: boolean;
+	expanded: boolean;
+	onToggle: () => void;
 	onEdit: () => void;
 	onDelete: () => void;
 }) {
@@ -329,7 +370,27 @@ function MissingDiscographyCard({
 		<ResultListItem deferred={deferred}>
 			<div className="flex items-start justify-between gap-2 pb-2">
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-					<h2 className="font-medium">{item.circleName}</h2>
+					<h2 className="font-medium">
+						{sections.length > 0 || item.notes ? (
+							<button
+								type="button"
+								aria-expanded={expanded}
+								className="inline-flex min-h-6 items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2"
+								onClick={onToggle}
+							>
+								<span>{item.circleName}</span>
+								<span
+									className={cn(
+										"iconify size-4 shrink-0 lucide--chevron-right",
+										expanded && "rotate-90",
+									)}
+									aria-hidden="true"
+								/>
+							</button>
+						) : (
+							item.circleName
+						)}
+					</h2>
 					{sections.map((section) => (
 						<Badge
 							key={`${section.format}::${section.formatLabel}`}
@@ -367,31 +428,33 @@ function MissingDiscographyCard({
 				</div>
 			</div>
 
-			{sections.length > 0 && (
-				<div className="space-y-3">
-					{sections.map((section) => (
-						<section
-							key={`${section.format}::${section.formatLabel}`}
-							className="space-y-1"
-						>
-							<h3 className="text-xs font-medium text-foreground sm:text-sm">
-								{section.formatLabel}
-							</h3>
-							<ul className="space-y-1 pl-2 text-xs text-muted-foreground sm:space-y-0.5 sm:text-sm">
-								{section.items.map((release) => (
-									<li key={release.id}>{release.content}</li>
-								))}
-							</ul>
-						</section>
-					))}
-				</div>
-			)}
+			<div hidden={!expanded}>
+				{sections.length > 0 && (
+					<div className="space-y-3">
+						{sections.map((section) => (
+							<section
+								key={`${section.format}::${section.formatLabel}`}
+								className="space-y-1"
+							>
+								<h3 className="text-xs font-medium text-foreground sm:text-sm">
+									{section.formatLabel}
+								</h3>
+								<ul className="space-y-1 pl-2 text-xs text-muted-foreground sm:space-y-0.5 sm:text-sm">
+									{section.items.map((release) => (
+										<li key={release.id}>{release.content}</li>
+									))}
+								</ul>
+							</section>
+						))}
+					</div>
+				)}
 
-			{item.notes && (
-				<p className="mt-2 border-t border-border/60 pt-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
-					{renderTextWithLinks(item.notes)}
-				</p>
-			)}
+				{item.notes && (
+					<p className="mt-2 border-t border-border/60 pt-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
+						{renderTextWithLinks(item.notes)}
+					</p>
+				)}
+			</div>
 		</ResultListItem>
 	);
 }
