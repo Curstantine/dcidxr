@@ -10,6 +10,7 @@ import { m } from "@/paraglide/messages";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
+import { LinkedText } from "@/components/linked-text";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import {
 	InfiniteResultsSection,
@@ -35,7 +36,6 @@ import {
 	getChangeLogActionLabel,
 	getSearchTypeItems,
 } from "@/utils/grammar";
-import { renderTextWithLinks } from "@/utils/links";
 
 import type {
 	ChangeLogAction,
@@ -325,11 +325,7 @@ function ChangeLogCard({
 				<p className="mt-1.5 text-xs text-muted-foreground">prev: {item.previousFormat}</p>
 			)}
 
-			{item.notes && (
-				<p className="mt-2 border-t border-border/60 pt-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
-					{renderTextWithLinks(item.notes)}
-				</p>
-			)}
+			<LinkedText text={item.notes} />
 		</ResultListItem>
 	);
 }

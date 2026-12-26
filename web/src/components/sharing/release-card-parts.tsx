@@ -3,6 +3,7 @@ import { cn } from "cn";
 import { Badge, badgeVariants } from "@/components/badge";
 import { Button } from "@/components/button";
 import { DownloadHostIcon } from "@/components/download-host-icon";
+import { LinkedText } from "@/components/linked-text";
 import { ResultListItem } from "@/components/results-list";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/tooltip";
 
@@ -11,7 +12,6 @@ import type { InfoLink, SharedDownloadLink } from "db/schema";
 import { copyToClipboard } from "@/utils/clipboard";
 import { formatDateDisplay } from "@/utils/date";
 import { getRequestFormatLabel, getShareFormatLabel } from "@/utils/grammar";
-import { renderTextWithLinks } from "@/utils/links";
 
 import type { RequestFormatKind } from "@/types/requests";
 import type { ShareFormatKind } from "@/types/sharing";
@@ -349,11 +349,7 @@ export function ReleaseDetailsFooter({
 }) {
 	return (
 		<>
-			{notes && (
-				<p className="mt-2 border-t border-border/60 pt-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
-					{renderTextWithLinks(notes)}
-				</p>
-			)}
+			<LinkedText text={notes} />
 			<InfoLinksRow links={infoLinks} />
 		</>
 	);
