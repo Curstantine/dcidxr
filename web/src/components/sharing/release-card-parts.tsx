@@ -327,7 +327,7 @@ export function ReleaseDetailsFooter({
 	return (
 		<>
 			{notes && (
-				<p className="border-t border-border/60 py-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
+				<p className="mt-2 border-t border-border/60 pt-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
 					{renderTextWithLinks(notes)}
 				</p>
 			)}
