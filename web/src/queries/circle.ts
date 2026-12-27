@@ -13,7 +13,7 @@ import {
 	userFavoriteCircle,
 } from "db/schema";
 
-import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
+import { adminAuthMiddleware, collectionsAuthMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
 import { linkUnlinkedCircleReferences, normalizeNullableText } from "./mutation-helpers";
@@ -71,7 +71,7 @@ const fetchCirclesInput = z.object({
 
 export const fetchCircles = createServerFn({ method: "GET" })
 	.validator(fetchCirclesInput)
-	.middleware([authMiddleware, loggingMiddleware])
+	.middleware([collectionsAuthMiddleware, loggingMiddleware])
 	.handler(
 		async ({
 			context,
@@ -284,7 +284,7 @@ const searchCircleOptionsInput = z.object({
 
 export const searchCircleOptions = createServerFn({ method: "GET" })
 	.validator(searchCircleOptionsInput)
-	.middleware([authMiddleware, loggingMiddleware])
+	.middleware([collectionsAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { search } }) => {
 		const sv = search?.trim() ?? "";
 

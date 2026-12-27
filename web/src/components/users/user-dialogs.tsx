@@ -3,6 +3,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import * as z from "zod/mini";
 
+import type { AppRole } from "@/auth/roles";
+
 import { Button } from "@/components/button";
 import { Checkbox } from "@/components/checkbox";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
@@ -17,6 +19,14 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/field";
 import { Input } from "@/components/input";
 import { PasswordInput } from "@/components/password-input";
+import {
+	Select,
+	SelectContent,
+	SelectGroup,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/select";
 import { toast } from "@/components/toast";
 
 import {
@@ -35,6 +45,24 @@ import type { UserItem } from "@/types/users";
 
 import { useConfirmActionMutation } from "@/hooks/use-confirm-action-mutation";
 
+const ROLE_OPTIONS: readonly { value: AppRole; label: string; description: string }[] = [
+	{
+		value: "user",
+		label: "User",
+		description: "Access to Upload, OST, Misc, Requests, and Submissions.",
+	},
+	{
+		value: "blessed",
+		label: "Blessed",
+		description: "Includes access to Collections, Missing, and Changelog.",
+	},
+	{
+		value: "admin",
+		label: "Admin",
+		description: "Full access including content moderation and user management.",
+	},
+];
+
 type CreateFieldErrors = Partial<
 	Record<keyof z.infer<typeof createEmailUserInput>, string[] | undefined>
 >;
@@ -45,15 +73,18 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
 	const emailId = useId();
 	const nameId = useId();
 	const passwordId = useId();
+	const roleId = useId();
 	const [fieldErrors, setFieldErrors] = useState<CreateFieldErrors>({});
 	const [email, setEmail] = useState("");
 	const [name, setName] = useState("");
 	const [password, setPassword] = useState("");
+	const [role, setRole] = useState<AppRole>("user");
 
 	const handleClose = () => {
 		setEmail("");
 		setName("");
 		setPassword("");
+		setRole("user");
 		setFieldErrors({});
 		onClose();
 	};
@@ -84,7 +115,7 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
 	});
 
 	const handleSubmit = (formValues: Form.Values) => {
-		const parsed = createEmailUserInput.safeParse(formValues);
+		const parsed = createEmailUserInput.safeParse({ ...formValues, role });
 		if (!parsed.success) {
 			setFieldErrors(z.flattenError(parsed.error).fieldErrors);
 			return;
@@ -93,7 +124,8 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
 		createMutation.mutate(parsed.data);
 	};
 
-	const isDirty = email.length > 0 || name.length > 0 || password.length > 0;
+	const isDirty = email.length > 0 || name.length > 0 || password.length > 0 || role !== "user";
+	const selectedRoleMeta = ROLE_OPTIONS.find((opt) => opt.value === role);
 
 	return (
 		<Dialog
@@ -165,6 +197,35 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
 							allowCopy
 							required
 						/>
+						<FieldError />
+					</Field>
+
+					<Field name="role">
+						<FieldLabel htmlFor={roleId}>Role</FieldLabel>
+						<Select<AppRole>
+							name="role"
+							items={ROLE_OPTIONS}
+							value={role}
+							onValueChange={(value) => {
+								if (value !== null) setRole(value);
+							}}
+						>
+							<SelectTrigger id={roleId} className="w-full">
+								<SelectValue placeholder="Select role" />
+							</SelectTrigger>
+							<SelectContent alignItemWithTrigger={false}>
+								<SelectGroup>
+									{ROLE_OPTIONS.map((opt) => (
+										<SelectItem key={opt.value} value={opt.value}>
+											{opt.label}
+										</SelectItem>
+									))}
+								</SelectGroup>
+							</SelectContent>
+						</Select>
+						{selectedRoleMeta && (
+							<FieldDescription>{selectedRoleMeta.description}</FieldDescription>
+						)}
 						<FieldError />
 					</Field>
 
@@ -327,53 +388,134 @@ export function ResetPasswordDialog({
 	);
 }
 
-export function ToggleAdminRoleDialog({
+export function ChangeUserRoleDialog({
 	user,
 	onClose,
 }: {
 	user: UserItem | null;
 	onClose: () => void;
 }) {
-	const nextRole = user?.isAdmin ? "user" : "admin";
+	const queryClient = useQueryClient();
+	const titleId = useId();
+	const roleId = useId();
+	const [draft, setDraft] = useState<{ userId: string; role: AppRole } | null>(null);
+	const [error, setError] = useState<string | null>(null);
 
-	const roleMutation = useConfirmActionMutation({
-		mutationFn: async (input: { userId: string; role: "admin" | "user" }) =>
+	const selectedRole: AppRole =
+		user && draft && draft.userId === user.id ? draft.role : (user?.role ?? "user");
+
+	const handleClose = () => {
+		setDraft(null);
+		setError(null);
+		onClose();
+	};
+
+	const roleMutation = useMutation({
+		mutationFn: async (input: { userId: string; role: AppRole }) =>
 			setUserRole({ data: input }),
-		invalidateKeys: [["users"]],
-		successMessage: (variables) =>
-			variables.role === "admin"
-				? `Granted admin role to ${user?.email ?? "user"}`
-				: `Removed admin role from ${user?.email ?? "user"}`,
-		errorMessage: "Failed to update user role.",
-		onClose,
+		onSuccess: async (_res, variables) => {
+			await queryClient.invalidateQueries({ queryKey: ["users"] });
+			const label =
+				ROLE_OPTIONS.find((opt) => opt.value === variables.role)?.label ?? variables.role;
+			toast.add({
+				type: "success",
+				title: `Updated role for ${user?.email ?? "user"} to ${label}`,
+			});
+			handleClose();
+		},
+		onError: (err) => {
+			setError(err instanceof Error ? err.message : "Failed to update user role.");
+		},
 	});
 
+	const selectedRoleMeta = ROLE_OPTIONS.find((opt) => opt.value === selectedRole);
+	const hasDiscord = user?.providers.includes("discord") ?? false;
+	const isUnchanged = !user || selectedRole === user.role;
+
 	return (
-		<ConfirmActionDialog
+		<Dialog
 			open={user !== null}
-			onClose={onClose}
-			title={user?.isAdmin ? "Remove admin role" : "Grant admin role"}
-			description={
-				user?.isAdmin ? (
-					<>
-						This will revoke admin privileges from{" "}
-						<code className="bg-accent px-1 py-0.5 text-foreground">{user.email}</code>.
-						They will no longer be able to access user management.
-					</>
-				) : (
-					<>
-						This will grant admin privileges to{" "}
-						<code className="bg-accent px-1 py-0.5 text-foreground">{user?.email}</code>
-						, allowing them to manage users and roles.
-					</>
-				)
-			}
-			confirmLabel={user?.isAdmin ? "Remove admin" : "Make admin"}
-			pendingLabel="Updating..."
-			isPending={roleMutation.isPending}
-			disabled={!user}
-			onConfirm={() => user && roleMutation.mutate({ userId: user.id, role: nextRole })}
-		/>
+			preventDismiss={!isUnchanged}
+			onOpenChange={(nextOpen) => {
+				if (!nextOpen) handleClose();
+			}}
+		>
+			<DialogContent className="sm:max-w-md">
+				<DialogHeader>
+					<DialogTitle id={titleId}>Change user role</DialogTitle>
+					{user && (
+						<DialogDescription>
+							Select the access role for{" "}
+							<code className="bg-accent px-1 py-0.5 text-foreground">
+								{user.email}
+							</code>
+							.
+						</DialogDescription>
+					)}
+				</DialogHeader>
+				<form
+					aria-labelledby={titleId}
+					onSubmit={(e) => {
+						e.preventDefault();
+						if (!user || isUnchanged) return;
+						setError(null);
+						roleMutation.mutate({ userId: user.id, role: selectedRole });
+					}}
+					className="flex flex-col gap-3"
+				>
+					<Field name="role">
+						<FieldLabel htmlFor={roleId}>Role</FieldLabel>
+						<Select<AppRole>
+							name="role"
+							items={ROLE_OPTIONS}
+							value={selectedRole}
+							onValueChange={(value) => {
+								if (value !== null && user) {
+									setDraft({ userId: user.id, role: value });
+								}
+							}}
+						>
+							<SelectTrigger id={roleId} className="w-full">
+								<SelectValue placeholder="Select role" />
+							</SelectTrigger>
+							<SelectContent alignItemWithTrigger={false}>
+								<SelectGroup>
+									{ROLE_OPTIONS.map((opt) => (
+										<SelectItem key={opt.value} value={opt.value}>
+											{opt.label}
+										</SelectItem>
+									))}
+								</SelectGroup>
+							</SelectContent>
+						</Select>
+						{selectedRoleMeta && (
+							<FieldDescription>{selectedRoleMeta.description}</FieldDescription>
+						)}
+						{hasDiscord && selectedRole !== "admin" && (
+							<FieldDescription>
+								Note: Non-admin Discord roles are re-synced from Discord server
+								roles on next sign-in.
+							</FieldDescription>
+						)}
+						{error && <p className="text-xs text-destructive">{error}</p>}
+					</Field>
+
+					<DialogFooter className="mt-1">
+						<Button
+							type="button"
+							variant="outline"
+							disabled={roleMutation.isPending}
+							onClick={handleClose}
+						>
+							Cancel
+						</Button>
+						<Button type="submit" disabled={isUnchanged || roleMutation.isPending}>
+							{roleMutation.isPending ? "Updating..." : "Save role"}
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
 	);
 }
 

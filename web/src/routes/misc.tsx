@@ -20,8 +20,16 @@ export const Route = createFileRoute("/misc")({
 });
 
 function RouteComponent() {
-	const { isAdmin, user } = Route.useRouteContext();
+	const { isAdmin, canAccessCollections, user } = Route.useRouteContext();
 	const searchParams = Route.useSearch();
 
-	return <SharingPage channel="misc" isAdmin={isAdmin} userName={user.name} {...searchParams} />;
+	return (
+		<SharingPage
+			channel="misc"
+			isAdmin={isAdmin}
+			canAccessCollections={canAccessCollections}
+			userName={user.name}
+			{...searchParams}
+		/>
+	);
 }

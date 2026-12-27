@@ -4,6 +4,8 @@ import { setResponseHeader, setResponseStatus } from "@tanstack/react-start/serv
 import { waitUntil } from "cloudflare:workers";
 import { eq, sql } from "drizzle-orm";
 
+import { canAccessCollections } from "@/auth/roles";
+
 import { statsCache } from "db/schema";
 
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
@@ -211,22 +213,69 @@ async function loadStatsOverview(): Promise<StatsOverview> {
 	return await recomputeAndStore();
 }
 
+function redactCollectionsStats(data: StatsOverview): StatsOverview {
+	return {
+		...data,
+		summary: {
+			...data.summary,
+			totalCircles: 0,
+			totalCollectionReleases: 0,
+			totalCollectionTracks: 0,
+			totalMissingDiscographies: 0,
+			totalMissingReleases: 0,
+			totalChangeLogs: 0,
+		},
+		collections: {
+			byStatus: {
+				complete: 0,
+				incomplete: 0,
+				missing: 0,
+			},
+			avgReleasesPerCircle: 0,
+			avgTracksPerRelease: 0,
+			topCircles: [],
+		},
+		missingByFormat: {
+			any: 0,
+			lossless: 0,
+			log100: 0,
+			other: 0,
+		},
+		changelog: {
+			byAction: {
+				added: 0,
+				updated: 0,
+				retagged: 0,
+				changed: 0,
+				removed: 0,
+				other: 0,
+			},
+			monthlyTrend: [],
+		},
+	};
+}
+
 export const fetchStatsOverview = createServerFn({ method: "GET" })
 	.middleware([authMiddleware, loggingMiddleware])
-	.handler(async (): Promise<StatsOverview> => {
+	.handler(async ({ context }): Promise<StatsOverview> => {
 		setPrivateCacheHeaders();
 
+		let overview: StatsOverview;
 		if (memoryCache && memoryCache.expiresAt > Date.now()) {
-			return memoryCache.data;
+			overview = memoryCache.data;
+		} else {
+			if (!inflightLoad) {
+				inflightLoad = loadStatsOverview().finally(() => {
+					inflightLoad = null;
+				});
+			}
+
+			overview = await inflightLoad;
 		}
 
-		if (!inflightLoad) {
-			inflightLoad = loadStatsOverview().finally(() => {
-				inflightLoad = null;
-			});
-		}
-
-		return await inflightLoad;
+		return canAccessCollections(context.auth.session.user.role)
+			? overview
+			: redactCollectionsStats(overview);
 	});
 
 export const refreshStatsOverview = createServerFn({ method: "POST" })

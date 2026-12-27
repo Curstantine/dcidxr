@@ -1,12 +1,12 @@
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
-import { deleteSessionCookie } from "better-auth/cookies";
+import { deleteSessionCookie, setSessionCookie } from "better-auth/cookies";
 import { betterAuth } from "better-auth/minimal";
 import { admin } from "better-auth/plugins/admin";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 
 import { checkDiscordAccess } from "@/auth/func";
-import { isAdminRole } from "@/auth/roles";
+import { ac, isAdminRole, roles } from "@/auth/roles";
 
 import * as schema from "db/schema";
 
@@ -89,7 +89,22 @@ export const auth = betterAuth({
 					throw new APIError("UNAUTHORIZED", { message: "No access token" });
 				}
 
-				await checkDiscordAccess(accessToken);
+				const discordRole = await checkDiscordAccess(accessToken);
+				const currentRole = newSession.user.role;
+
+				// Preserve admin role if this Discord user was promoted in-app;
+				// otherwise sync their role with their Discord server & env-role membership.
+				if (!isAdminRole(currentRole) && currentRole !== discordRole) {
+					const updatedUser = await ctx.context.internalAdapter.updateUser(userId, {
+						role: discordRole,
+					});
+					if (updatedUser) {
+						await setSessionCookie(ctx, {
+							session: newSession.session,
+							user: updatedUser,
+						});
+					}
+				}
 			} catch (e) {
 				try {
 					await revokeNewSession();
@@ -110,5 +125,8 @@ export const auth = betterAuth({
 			}
 		}),
 	},
-	plugins: [admin(), tanstackStartCookies()],
+	plugins: [
+		admin({ ac, roles, defaultRole: "user", adminRoles: ["admin"] }),
+		tanstackStartCookies(),
+	],
 });

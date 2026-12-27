@@ -5,7 +5,7 @@ import { APIError } from "better-auth/api";
 import { and, eq, ne, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
-import { isAdminRole } from "@/auth/roles";
+import { APP_ROLES, getPrimaryRole, isAdminRole } from "@/auth/roles";
 
 import { account, session, user } from "db/schema";
 
@@ -122,6 +122,7 @@ export const fetchUsers = createServerFn({ method: "GET" })
 				updatedAt: row.updatedAt,
 				providers,
 				activeSessionCount,
+				role: getPrimaryRole(row.role),
 				isAdmin: isAdminRole(row.role),
 				isCurrentUser: row.id === context.auth.session.user.id,
 			});
@@ -150,6 +151,7 @@ export const createEmailUserInput = z.object({
 	name: z.optional(
 		z.string().check(z.trim(), z.maxLength(100, "Name must be at most 100 characters")),
 	),
+	role: z._default(z.optional(z.enum(APP_ROLES)), "user"),
 });
 
 export const createEmailUser = createServerFn({ method: "POST" })
@@ -166,7 +168,7 @@ export const createEmailUser = createServerFn({ method: "POST" })
 					email,
 					password: data.password,
 					name,
-					role: "user",
+					role: data.role,
 				},
 			});
 
@@ -237,7 +239,7 @@ export const revokeUserSessions = createServerFn({ method: "POST" })
 
 const setUserRoleInput = z.object({
 	userId: userIdSchema,
-	role: z.enum(["admin", "user"]),
+	role: z.enum(APP_ROLES),
 });
 
 export const setUserRole = createServerFn({ method: "POST" })

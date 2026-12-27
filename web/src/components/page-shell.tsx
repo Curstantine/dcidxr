@@ -19,6 +19,7 @@ type PageShellProps = {
 	current?: SiteNavCurrent;
 	title: ReactNode;
 	isAdmin?: boolean;
+	canAccessCollections?: boolean;
 	skipTo?: string;
 	skipLabel?: string;
 	footer?: ReactNode;
@@ -29,6 +30,7 @@ export function PageShell({
 	current,
 	title,
 	isAdmin,
+	canAccessCollections,
 	skipTo = "#results",
 	skipLabel,
 	footer,
@@ -42,7 +44,12 @@ export function PageShell({
 			>
 				{skipLabel ?? m.nav_skip_results()}
 			</a>
-			<SiteNav current={current} isAdmin={isAdmin} title={title} />
+			<SiteNav
+				current={current}
+				isAdmin={isAdmin}
+				canAccessCollections={canAccessCollections}
+				title={title}
+			/>
 
 			<main id="main-content">
 				<StatusAnnouncementBanner className="mt-1" />

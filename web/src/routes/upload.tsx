@@ -20,10 +20,16 @@ export const Route = createFileRoute("/upload")({
 });
 
 function RouteComponent() {
-	const { isAdmin, user } = Route.useRouteContext();
+	const { isAdmin, canAccessCollections, user } = Route.useRouteContext();
 	const searchParams = Route.useSearch();
 
 	return (
-		<SharingPage channel="upload" isAdmin={isAdmin} userName={user.name} {...searchParams} />
+		<SharingPage
+			channel="upload"
+			isAdmin={isAdmin}
+			canAccessCollections={canAccessCollections}
+			userName={user.name}
+			{...searchParams}
+		/>
 	);
 }

@@ -80,7 +80,7 @@ export const Route = createFileRoute("/submissions")({
 });
 
 function RouteComponent() {
-	const { isAdmin, user } = Route.useRouteContext();
+	const { isAdmin, canAccessCollections, user } = Route.useRouteContext();
 	const { status, channel, sort } = Route.useSearch();
 	const effectiveStatus: SubmissionStatusFilter = status ?? (isAdmin ? "pending" : "all");
 
@@ -104,6 +104,7 @@ function RouteComponent() {
 		<PageShell
 			current="submissions"
 			isAdmin={isAdmin}
+			canAccessCollections={canAccessCollections}
 			title={m.submissions_title()}
 			skipTo="#submissions"
 			skipLabel={m.nav_skip_submissions()}

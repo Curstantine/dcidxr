@@ -4,6 +4,8 @@ import { setResponseStatus } from "@tanstack/react-start/server";
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import * as z from "zod/mini";
 
+import { canAccessCollections } from "@/auth/roles";
+
 import {
 	pushSubscription,
 	userFavoriteCircle,
@@ -34,9 +36,10 @@ export const fetchNotificationSettings = createServerFn({ method: "GET" })
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(async ({ context }) => {
 		const userId = context.auth.session.user.id;
+		const hasCollectionsAccess = canAccessCollections(context.auth.session.user.role);
 		const pushConfigured = isWebPushConfigured();
 
-		const [[pref], subs, [favCount]] = await Promise.all([
+		const [[pref], subs, favRows] = await Promise.all([
 			db
 				.select({
 					pushEnabled: userNotificationPreference.pushEnabled,
@@ -58,10 +61,12 @@ export const fetchNotificationSettings = createServerFn({ method: "GET" })
 				.from(pushSubscription)
 				.where(eq(pushSubscription.userId, userId))
 				.orderBy(desc(pushSubscription.createdAt)),
-			db
-				.select({ total: count() })
-				.from(userFavoriteCircle)
-				.where(eq(userFavoriteCircle.userId, userId)),
+			hasCollectionsAccess
+				? db
+						.select({ total: count() })
+						.from(userFavoriteCircle)
+						.where(eq(userFavoriteCircle.userId, userId))
+				: Promise.resolve([{ total: 0 }]),
 		]);
 
 		return {
@@ -69,7 +74,7 @@ export const fetchNotificationSettings = createServerFn({ method: "GET" })
 			vapidPublicKey: pushConfigured ? (env.VAPID_PUBLIC_KEY ?? null) : null,
 			preferences: pref ?? DEFAULT_PREFERENCES,
 			subscriptions: subs,
-			favoriteCount: favCount?.total ?? 0,
+			favoriteCount: favRows[0]?.total ?? 0,
 		};
 	});
 

@@ -6,7 +6,7 @@ import * as z from "zod/mini";
 
 import { collectionCircle, userFavoriteCircle } from "db/schema";
 
-import { authMiddleware } from "@/integrations/auth";
+import { collectionsAuthMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
 import { positiveIdSchema } from "./validation-helpers";
@@ -20,7 +20,7 @@ const toggleFavoriteCircleInput = z.object({
 
 export const toggleFavoriteCircle = createServerFn({ method: "POST" })
 	.validator(toggleFavoriteCircleInput)
-	.middleware([authMiddleware, loggingMiddleware])
+	.middleware([collectionsAuthMiddleware, loggingMiddleware])
 	.handler(async ({ context, data: { circleId, favorited } }) => {
 		const userId = context.auth.session.user.id;
 
@@ -52,7 +52,7 @@ export const toggleFavoriteCircle = createServerFn({ method: "POST" })
 	});
 
 export const fetchFavoriteCount = createServerFn({ method: "GET" })
-	.middleware([authMiddleware, loggingMiddleware])
+	.middleware([collectionsAuthMiddleware, loggingMiddleware])
 	.handler(async ({ context }) => {
 		const userId = context.auth.session.user.id;
 		const [row] = await db

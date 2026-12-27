@@ -100,6 +100,7 @@ export function loadSharingRoute(
 type SharingPageProps = {
 	channel: ShareChannel;
 	isAdmin: boolean;
+	canAccessCollections: boolean;
 	userName: string;
 	search?: string;
 	searchType: ShareSearchType;
@@ -112,6 +113,7 @@ type SharingPageProps = {
 export function SharingPage({
 	channel,
 	isAdmin,
+	canAccessCollections,
 	userName,
 	search,
 	searchType,
@@ -143,6 +145,7 @@ export function SharingPage({
 		<PageShell
 			current={channel}
 			isAdmin={isAdmin}
+			canAccessCollections={canAccessCollections}
 			title={getShareChannelHeading(channel)}
 			footer={<ServerMetaFooter keys={META_KEY_BY_CHANNEL[channel]} />}
 		>
