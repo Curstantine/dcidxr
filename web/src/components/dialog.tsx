@@ -3,6 +3,8 @@ import { type ShouldBlockFn, useBlocker } from "@tanstack/react-router";
 import { cn } from "cn";
 import * as React from "react";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 
@@ -52,10 +54,10 @@ function Dialog({
 			<ConfirmActionDialog
 				open={blocker.status === "blocked"}
 				onClose={() => blocker.reset?.()}
-				title="Leave page?"
-				description="You have unsaved changes. Leaving this page will discard them."
-				confirmLabel="Leave page"
-				pendingLabel="Leaving..."
+				title={m.dialog_leave_page_title()}
+				description={m.dialog_leave_page_description()}
+				confirmLabel={m.dialog_leave_page_confirm()}
+				pendingLabel={m.dialog_leave_page_pending()}
 				isPending={false}
 				variant="destructive"
 				onConfirm={() => blocker.proceed?.()}
