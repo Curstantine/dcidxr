@@ -9,7 +9,7 @@ export const env = createEnv({
 		DISCORD_SECRET: z.string(),
 		DISCORD_GUILD_ID: z.string(),
 		DISCORD_ROLE_IDS: z.pipe(
-			z.string(),
+			z._default(z.optional(z.string()), ""),
 			z.transform((x) =>
 				x
 					.split(";")

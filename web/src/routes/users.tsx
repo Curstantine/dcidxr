@@ -34,9 +34,9 @@ const ResetPasswordDialog = lazy(() =>
 		default: m.ResetPasswordDialog,
 	})),
 );
-const ToggleAdminRoleDialog = lazy(() =>
+const ChangeUserRoleDialog = lazy(() =>
 	import("@/components/users/user-dialogs").then((m) => ({
-		default: m.ToggleAdminRoleDialog,
+		default: m.ChangeUserRoleDialog,
 	})),
 );
 const RevokeSessionsDialog = lazy(() =>
@@ -73,6 +73,7 @@ function RouteComponent() {
 		<PageShell
 			current="users"
 			isAdmin
+			canAccessCollections
 			title={m.users_title()}
 			skipTo="#users"
 			skipLabel={m.nav_skip_users()}
@@ -105,7 +106,7 @@ function RouteComponent() {
 			)}
 			{roleTarget !== null && (
 				<Suspense fallback={null}>
-					<ToggleAdminRoleDialog user={roleTarget} onClose={() => setRoleTarget(null)} />
+					<ChangeUserRoleDialog user={roleTarget} onClose={() => setRoleTarget(null)} />
 				</Suspense>
 			)}
 			{revokeTarget !== null && (

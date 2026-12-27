@@ -6,6 +6,7 @@ import * as z from "zod/mini";
 
 import { authClient } from "@/auth/client";
 import { sessionQueryOptions } from "@/auth/func";
+import { getDefaultRouteForRole } from "@/auth/roles";
 
 import { m } from "@/paraglide/messages";
 
@@ -28,7 +29,7 @@ export const Route = createFileRoute("/auth/login")({
 	}),
 	beforeLoad: async ({ context }) => {
 		const session = await context.queryClient.ensureQueryData(sessionQueryOptions());
-		if (session) throw redirect({ to: "/" });
+		if (session) throw redirect({ to: getDefaultRouteForRole(session.user.role) });
 		return null;
 	},
 	component: RouteComponent,

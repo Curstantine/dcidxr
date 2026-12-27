@@ -1,6 +1,8 @@
 import { adminClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 
+import { ac, roles } from "@/auth/roles";
+
 export const authClient = createAuthClient({
-	plugins: [adminClient()],
+	plugins: [adminClient({ ac, roles })],
 });

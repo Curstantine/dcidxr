@@ -6,7 +6,7 @@ import * as z from "zod/mini";
 
 import { changeLog, changeLogActionEnum, collectionCircle } from "db/schema";
 
-import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
+import { adminAuthMiddleware, collectionsAuthMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
 import { normalizeNullableText, rethrowDbConstraintError } from "./mutation-helpers";
@@ -50,7 +50,7 @@ const fetchChangeLogInput = z.object({
 
 export const fetchChangeLog = createServerFn({ method: "GET" })
 	.validator(fetchChangeLogInput)
-	.middleware([authMiddleware, loggingMiddleware])
+	.middleware([collectionsAuthMiddleware, loggingMiddleware])
 	.handler(
 		async ({
 			data: {

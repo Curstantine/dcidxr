@@ -6,7 +6,7 @@ import * as z from "zod/mini";
 
 import { missingDiscography, missingFormatEnum, missingRelease } from "db/schema";
 
-import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
+import { adminAuthMiddleware, collectionsAuthMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
 import type { MissingFormat } from "@/types/missing";
@@ -62,7 +62,7 @@ const fetchMissingInput = z.object({
 
 export const fetchMissing = createServerFn({ method: "GET" })
 	.validator(fetchMissingInput)
-	.middleware([authMiddleware, loggingMiddleware])
+	.middleware([collectionsAuthMiddleware, loggingMiddleware])
 	.handler(
 		async ({
 			data: {
