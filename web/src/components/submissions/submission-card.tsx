@@ -4,12 +4,11 @@ import { m } from "@/paraglide/messages";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
-import { ResultListItem } from "@/components/results-list";
 import {
 	CopyLinksButton,
 	formatReleaseDisplayTitle,
-	InfoLinksRow,
-	ReleaseCoverThumbnail,
+	ReleaseCardLayout,
+	ReleaseDetailsFooter,
 	ReleaseDownloadLinks,
 	ReleaseFormatBadge,
 } from "@/components/sharing/release-card-parts";
@@ -18,7 +17,6 @@ import type { SubmissionItem } from "@/queries/submissions";
 
 import { formatDateDisplay } from "@/utils/date";
 import { getShareChannelTag, getSubmissionStatusLabel } from "@/utils/grammar";
-import { renderTextWithLinks } from "@/utils/links";
 import { renderRichMessage } from "@/utils/rich-text";
 
 const STATUS_BADGE_VARIANT: Record<
@@ -58,7 +56,6 @@ export function SubmissionCard({
 	const created = formatDateDisplay(item.createdAt);
 	const reviewed = item.reviewedAt ? formatDateDisplay(item.reviewedAt) : null;
 	const displayTitle = formatReleaseDisplayTitle(item);
-	const hasCover = showCovers && item.images.length > 0;
 	const isPending = item.status === "pending";
 
 	const cardContent = (
@@ -231,13 +228,7 @@ export function SubmissionCard({
 				</div>
 			)}
 
-			{item.notes && (
-				<p className="border-t border-border/60 py-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
-					{renderTextWithLinks(item.notes)}
-				</p>
-			)}
-
-			<InfoLinksRow links={item.infoLinks} />
+			<ReleaseDetailsFooter notes={item.notes} infoLinks={item.infoLinks} />
 
 			{item.status !== "pending" && (
 				<div className="mt-2 flex flex-col gap-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
@@ -307,21 +298,15 @@ export function SubmissionCard({
 	);
 
 	return (
-		<ResultListItem deferred={deferred}>
-			{hasCover ? (
-				<div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-					<ReleaseCoverThumbnail
-						images={item.images}
-						title={displayTitle}
-						index={index}
-						size="md"
-						onOpenLightbox={onOpenLightbox}
-					/>
-					<div className="min-w-0 flex-1">{cardContent}</div>
-				</div>
-			) : (
-				cardContent
-			)}
-		</ResultListItem>
+		<ReleaseCardLayout
+			images={item.images}
+			title={displayTitle}
+			index={index}
+			deferred={deferred}
+			showCovers={showCovers}
+			onOpenLightbox={onOpenLightbox}
+		>
+			{cardContent}
+		</ReleaseCardLayout>
 	);
 }
