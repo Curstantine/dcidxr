@@ -426,7 +426,7 @@
 	"users_create": "ユーザーを作成",
 	"users_empty": "ユーザーが見つかりません",
 	"users_badge_admin": "管理者",
-	"users_badge_collector": "コレクター",
+	"users_badge_blessed": "祝福された人",
 	"users_email_account_aria": "メールアカウント",
 	"users_discord_account_aria": "Discord アカウント",
 	"users_reset_password": "パスワードをリセット",

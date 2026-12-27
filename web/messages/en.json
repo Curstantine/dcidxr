@@ -429,7 +429,7 @@
 	"users_create": "Create user",
 	"users_empty": "No users found",
 	"users_badge_admin": "Admin",
-	"users_badge_collector": "Collector",
+	"users_badge_blessed": "Blessed",
 	"users_email_account_aria": "Email account",
 	"users_discord_account_aria": "Discord account",
 	"users_reset_password": "Reset password",

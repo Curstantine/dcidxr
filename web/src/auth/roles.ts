@@ -13,7 +13,7 @@ export const userRole = ac.newRole({
 	collections: [],
 });
 
-export const collectorRole = ac.newRole({
+export const blessedRole = ac.newRole({
 	...userAc.statements,
 	collections: ["view"],
 });
@@ -25,13 +25,13 @@ export const adminRole = ac.newRole({
 
 export const roles = {
 	user: userRole,
-	collector: collectorRole,
+	blessed: blessedRole,
 	admin: adminRole,
 } as const;
 
 export type AppRole = keyof typeof roles;
 
-export const APP_ROLES = ["user", "collector", "admin"] as const satisfies readonly AppRole[];
+export const APP_ROLES = ["user", "blessed", "admin"] as const satisfies readonly AppRole[];
 
 type PermissionRequest = {
 	[K in keyof typeof statement]?: (typeof statement)[K][number][];
@@ -41,7 +41,7 @@ export function parseRoles(role?: string | null): string[] {
 	if (!role) return ["user"];
 	const parsed = role
 		.split(",")
-		.map((r) => r.trim())
+		.map((r) => (r.trim() === "collector" ? "blessed" : r.trim()))
 		.filter(Boolean);
 	return parsed.length > 0 ? parsed : ["user"];
 }
@@ -69,7 +69,7 @@ export function canAccessCollections(role?: string | null): boolean {
 
 export function getPrimaryRole(role?: string | null): AppRole {
 	if (isAdminRole(role)) return "admin";
-	if (canAccessCollections(role)) return "collector";
+	if (canAccessCollections(role)) return "blessed";
 	return "user";
 }
 

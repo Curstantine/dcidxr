@@ -106,7 +106,7 @@ type DiscordGuildMember = {
 };
 
 export const checkDiscordAccess = createServerOnlyFn(
-	async (token: string): Promise<"user" | "collector"> => {
+	async (token: string): Promise<"user" | "blessed"> => {
 		let res: Response;
 		try {
 			res = await fetch(
@@ -139,6 +139,6 @@ export const checkDiscordAccess = createServerOnlyFn(
 			Array.isArray(member.roles) &&
 			member.roles.some((r: string) => env.DISCORD_ROLE_IDS.includes(r));
 
-		return hasCollectionsRole ? "collector" : "user";
+		return hasCollectionsRole ? "blessed" : "user";
 	},
 );
