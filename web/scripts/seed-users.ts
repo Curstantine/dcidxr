@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { relations } from "db/relations";
 import * as schema from "db/schema";
 
-import { isAdminRole } from "../src/auth/roles.ts";
+import { ac, isAdminRole, roles } from "../src/auth/roles.ts";
 
 config({ path: [".env.local", ".env"] });
 
@@ -21,7 +21,7 @@ const auth = betterAuth({
 	emailAndPassword: {
 		enabled: true,
 	},
-	plugins: [admin()],
+	plugins: [admin({ ac, roles, defaultRole: "user", adminRoles: ["admin"] })],
 });
 
 const split = process.env.ADMIN_USERS?.split(";");

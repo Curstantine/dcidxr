@@ -3,6 +3,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { eq } from "drizzle-orm";
 import * as z from "zod/mini";
 
+import { canAccessCollections } from "@/auth/roles";
+
 import { serverMeta, serverMetaKeyEnum } from "db/schema";
 
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
@@ -17,6 +19,12 @@ export const COLLECTIONS_META_KEYS = ["last_crawled", "last_indexed"] as const;
 export const MISSING_META_KEYS = ["last_missing_indexed"] as const;
 export const CHANGELOG_META_KEYS = ["last_change_log_indexed"] as const;
 
+const RESTRICTED_META_KEYS = new Set<string>([
+	...COLLECTIONS_META_KEYS,
+	...MISSING_META_KEYS,
+	...CHANGELOG_META_KEYS,
+]);
+
 export const META_KEY_BY_CHANNEL: Record<ShareChannel, readonly ServerMetaKey[]> = {
 	misc: ["last_misc_indexed", "last_misc_links_checked"],
 	ost: ["last_ost_indexed", "last_ost_links_checked"],
@@ -30,10 +38,13 @@ const fetchServerMetaInput = z.object({
 export const fetchServerMeta = createServerFn({ method: "GET" })
 	.validator(fetchServerMetaInput)
 	.middleware([authMiddleware, loggingMiddleware])
-	.handler(async ({ data: { keys } }) => {
-		if (keys.length === 0) return [];
+	.handler(async ({ context, data: { keys } }) => {
+		const allowedKeys = canAccessCollections(context.auth.session.user.role)
+			? keys
+			: keys.filter((key) => !RESTRICTED_META_KEYS.has(key));
+		if (allowedKeys.length === 0) return [];
 		return await db.query.serverMeta.findMany({
-			where: { key: { in: keys } },
+			where: { key: { in: allowedKeys } },
 		});
 	});
 

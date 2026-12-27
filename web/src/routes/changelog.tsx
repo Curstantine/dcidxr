@@ -3,7 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { lazy, Suspense, useState } from "react";
 
-import { requireSession } from "@/auth/func";
+import { requireCollectionsAccess } from "@/auth/func";
 
 import { m } from "@/paraglide/messages";
 
@@ -70,12 +70,12 @@ export const Route = createFileRoute("/changelog")({
 			)
 			.catch(noop);
 	},
-	beforeLoad: requireSession,
+	beforeLoad: requireCollectionsAccess,
 	component: RouteComponent,
 });
 
 function RouteComponent() {
-	const { isAdmin } = Route.useRouteContext();
+	const { isAdmin, canAccessCollections } = Route.useRouteContext();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editTarget, setEditTarget] = useState<FetchChangeLogShape["entries"][number] | null>(
 		null,
@@ -88,6 +88,7 @@ function RouteComponent() {
 		<PageShell
 			current="changelog"
 			isAdmin={isAdmin}
+			canAccessCollections={canAccessCollections}
 			title={m.changelog_title()}
 			footer={<ServerMetaFooter keys={CHANGELOG_META_KEYS} />}
 		>

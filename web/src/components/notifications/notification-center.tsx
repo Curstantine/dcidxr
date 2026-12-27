@@ -32,7 +32,11 @@ import { renderRichMessage } from "@/utils/rich-text";
 
 import { useNotificationSync, usePushNotifications } from "@/hooks/use-push-notifications";
 
-export function NotificationCenterTrigger() {
+export function NotificationCenterTrigger({
+	canAccessCollections = false,
+}: {
+	canAccessCollections?: boolean;
+}) {
 	const [open, setOpen] = useState(false);
 	const { data: unreadCount } = useQuery(unreadNotificationCountQueryOptions());
 
@@ -66,6 +70,7 @@ export function NotificationCenterTrigger() {
 				<NotificationCenterDialog
 					open={open}
 					unreadCount={count}
+					canAccessCollections={canAccessCollections}
 					onClose={() => setOpen(false)}
 				/>
 			)}
@@ -78,10 +83,12 @@ type DialogTab = "inbox" | "settings";
 function NotificationCenterDialog({
 	open,
 	unreadCount,
+	canAccessCollections,
 	onClose,
 }: {
 	open: boolean;
 	unreadCount: number;
+	canAccessCollections: boolean;
 	onClose: () => void;
 }) {
 	const [tab, setTab] = useState<DialogTab>("inbox");
@@ -145,7 +152,10 @@ function NotificationCenterDialog({
 						onOpenSettings={() => setTab("settings")}
 					/>
 				) : (
-					<NotificationsSettingsTab onClose={onClose} />
+					<NotificationsSettingsTab
+						canAccessCollections={canAccessCollections}
+						onClose={onClose}
+					/>
 				)}
 			</DialogContent>
 		</Dialog>
@@ -348,7 +358,13 @@ function NotificationsInboxTab({
 	);
 }
 
-function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
+function NotificationsSettingsTab({
+	canAccessCollections,
+	onClose,
+}: {
+	canAccessCollections: boolean;
+	onClose: () => void;
+}) {
 	const queryClient = useQueryClient();
 	const { data: settings, isLoading } = useQuery(notificationSettingsQueryOptions());
 
@@ -525,14 +541,16 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 					<h3 className="text-xs font-medium text-foreground">
 						{m.notifications_preferences_heading()}
 					</h3>
-					<Link
-						to="/"
-						search={{ favoritesOnly: true }}
-						onClick={onClose}
-						className="text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
-					>
-						{m.notifications_favorited_circles({ count: settings.favoriteCount })}
-					</Link>
+					{canAccessCollections && (
+						<Link
+							to="/"
+							search={{ favoritesOnly: true }}
+							onClick={onClose}
+							className="text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+						>
+							{m.notifications_favorited_circles({ count: settings.favoriteCount })}
+						</Link>
+					)}
 				</div>
 
 				<div className="space-y-2 rounded-md border border-border p-3">
@@ -555,24 +573,26 @@ function NotificationsSettingsTab({ onClose }: { onClose: () => void }) {
 						</span>
 					</label>
 
-					<label className="flex cursor-pointer items-start gap-2.5">
-						<Checkbox
-							checked={prefs.collectionReleases}
-							disabled={prefMutation.isPending}
-							onCheckedChange={(checked) =>
-								updatePref({ collectionReleases: Boolean(checked) })
-							}
-							className="mt-0.5"
-						/>
-						<span className="space-y-0.5">
-							<span className="block text-xs text-foreground">
-								{m.notifications_pref_collections_title()}
+					{canAccessCollections && (
+						<label className="flex cursor-pointer items-start gap-2.5">
+							<Checkbox
+								checked={prefs.collectionReleases}
+								disabled={prefMutation.isPending}
+								onCheckedChange={(checked) =>
+									updatePref({ collectionReleases: Boolean(checked) })
+								}
+								className="mt-0.5"
+							/>
+							<span className="space-y-0.5">
+								<span className="block text-xs text-foreground">
+									{m.notifications_pref_collections_title()}
+								</span>
+								<span className="block text-[11px] text-muted-foreground">
+									{m.notifications_pref_collections_desc()}
+								</span>
 							</span>
-							<span className="block text-[11px] text-muted-foreground">
-								{m.notifications_pref_collections_desc()}
-							</span>
-						</span>
-					</label>
+						</label>
+					)}
 
 					<label className="flex cursor-pointer items-start gap-2.5">
 						<Checkbox

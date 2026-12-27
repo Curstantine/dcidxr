@@ -38,7 +38,10 @@ export function UserCard({
 				<h2 className="font-medium">{user.name}</h2>
 				<span className="font-mono text-xs text-muted-foreground">{user.email}</span>
 
-				{user.isAdmin && <Badge variant="default">{m.users_badge_admin()}</Badge>}
+				{user.role === "admin" && <Badge variant="default">{m.users_badge_admin()}</Badge>}
+				{user.role === "collector" && (
+					<Badge variant="secondary">{m.users_badge_collector()}</Badge>
+				)}
 				{user.isCurrentUser && <Badge variant="outline">{m.common_you()}</Badge>}
 				{hasCredential && (
 					<span
@@ -83,17 +86,8 @@ export function UserCard({
 						disabled={user.isCurrentUser}
 						onClick={() => onToggleRole(user)}
 					>
-						{user.isAdmin ? (
-							<>
-								<span className="iconify lucide--shield-minus" aria-hidden="true" />
-								{m.users_remove_admin()}
-							</>
-						) : (
-							<>
-								<span className="iconify lucide--shield-plus" aria-hidden="true" />
-								{m.users_make_admin()}
-							</>
-						)}
+						<span className="iconify lucide--shield" aria-hidden="true" />
+						{m.users_change_role()}
 					</Button>
 					<Button
 						type="button"

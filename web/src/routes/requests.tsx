@@ -88,7 +88,7 @@ export const Route = createFileRoute("/requests")({
 });
 
 function RouteComponent() {
-	const { isAdmin, user } = Route.useRouteContext();
+	const { isAdmin, canAccessCollections, user } = Route.useRouteContext();
 	const { search, searchType, status, format, requestId, sort } = Route.useSearch();
 
 	const [showCovers, setShowCovers] = useShowCovers();
@@ -111,6 +111,7 @@ function RouteComponent() {
 		<PageShell
 			current="requests"
 			isAdmin={isAdmin}
+			canAccessCollections={canAccessCollections}
 			title={m.requests_title()}
 			skipTo="#requests"
 			skipLabel={m.nav_skip_requests()}

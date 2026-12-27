@@ -43,18 +43,19 @@ export const Route = createFileRoute("/stats")({
 });
 
 function RouteComponent() {
-	const { isAdmin } = Route.useRouteContext();
+	const { isAdmin, canAccessCollections } = Route.useRouteContext();
 
 	return (
 		<PageShell
 			isAdmin={isAdmin}
+			canAccessCollections={canAccessCollections}
 			title={m.stats_title()}
 			skipTo="#stats-content"
 			skipLabel={m.nav_skip_stats()}
 			footer={<StatsFooter isAdmin={isAdmin} />}
 		>
 			<Suspense fallback={<ResultsFallback />}>
-				<StatsContent />
+				<StatsContent canAccessCollections={canAccessCollections} />
 			</Suspense>
 		</PageShell>
 	);
@@ -221,7 +222,7 @@ function buildSharingRollups(data: StatsOverview) {
 	};
 }
 
-function StatsContent() {
+function StatsContent({ canAccessCollections }: { canAccessCollections: boolean }) {
 	const { data } = useSuspenseQuery(statsOverviewQueryOptions());
 	const { summary, collections, missingByFormat, changelog } = data;
 	const {
@@ -250,28 +251,32 @@ function StatsContent() {
 			}),
 			icon: "lucide--share-2",
 		},
-		{
-			label: m.stats_kpi_circles(),
-			value: NUMBER_FORMAT.format(summary.totalCircles),
-			sub: m.stats_kpi_releases_sub({
-				count: NUMBER_FORMAT.format(summary.totalCollectionReleases),
-			}),
-			icon: "lucide--disc-3",
-		},
-		{
-			label: m.stats_kpi_indexed_tracks(),
-			value: NUMBER_FORMAT.format(summary.totalCollectionTracks),
-			sub: m.stats_kpi_avg_tracks({ avg: collections.avgTracksPerRelease }),
-			icon: "lucide--music-2",
-		},
-		{
-			label: m.stats_kpi_missing_releases(),
-			value: NUMBER_FORMAT.format(summary.totalMissingReleases),
-			sub: m.stats_kpi_circles_sub({
-				count: NUMBER_FORMAT.format(summary.totalMissingDiscographies),
-			}),
-			icon: "lucide--search-x",
-		},
+		...(canAccessCollections
+			? [
+					{
+						label: m.stats_kpi_circles(),
+						value: NUMBER_FORMAT.format(summary.totalCircles),
+						sub: m.stats_kpi_releases_sub({
+							count: NUMBER_FORMAT.format(summary.totalCollectionReleases),
+						}),
+						icon: "lucide--disc-3",
+					},
+					{
+						label: m.stats_kpi_indexed_tracks(),
+						value: NUMBER_FORMAT.format(summary.totalCollectionTracks),
+						sub: m.stats_kpi_avg_tracks({ avg: collections.avgTracksPerRelease }),
+						icon: "lucide--music-2",
+					},
+					{
+						label: m.stats_kpi_missing_releases(),
+						value: NUMBER_FORMAT.format(summary.totalMissingReleases),
+						sub: m.stats_kpi_circles_sub({
+							count: NUMBER_FORMAT.format(summary.totalMissingDiscographies),
+						}),
+						icon: "lucide--search-x",
+					},
+				]
+			: []),
 		{
 			label: m.stats_kpi_requests_fulfilled(),
 			value: totalRequests > 0 ? `${fulfillmentPct}%` : "—",
@@ -429,80 +434,82 @@ function StatsContent() {
 				</StatsCard>
 			</div>
 
-			<div className="grid gap-3 md:grid-cols-2">
-				<StatsCard
-					id="collections-status"
-					title={m.stats_collections_overview_title()}
-					description={m.stats_collections_overview_desc({
-						releases: collections.avgReleasesPerCircle,
-						tracks: collections.avgTracksPerRelease,
-					})}
-				>
-					<div className="space-y-4">
-						<SegmentedBar items={collectionStatusSegments} />
-						<div className="space-y-2 border-t border-border/60 pt-3">
-							<h3 className="text-[0.7rem] text-muted-foreground">
-								{m.stats_top_circles_heading()}
-							</h3>
-							<TopCirclesList circles={collections.topCircles} />
-						</div>
-					</div>
-				</StatsCard>
-
-				<div className="flex flex-col gap-3">
+			{canAccessCollections && (
+				<div className="grid gap-3 md:grid-cols-2">
 					<StatsCard
-						id="changelog-activity"
-						title={m.stats_changelog_activity_title()}
-						description={m.stats_changelog_entries_indexed({
-							count: NUMBER_FORMAT.format(summary.totalChangeLogs),
+						id="collections-status"
+						title={m.stats_collections_overview_title()}
+						description={m.stats_collections_overview_desc({
+							releases: collections.avgReleasesPerCircle,
+							tracks: collections.avgTracksPerRelease,
 						})}
 					>
-						<MiniSparkline points={changelog.monthlyTrend} />
-						<SegmentedBar items={changeLogActionSegments} />
-					</StatsCard>
-
-					<StatsCard
-						id="missing-community"
-						title={m.stats_missing_pulse_title()}
-						description={m.stats_missing_pulse_desc()}
-					>
 						<div className="space-y-4">
-							<div className="space-y-1.5">
+							<SegmentedBar items={collectionStatusSegments} />
+							<div className="space-y-2 border-t border-border/60 pt-3">
 								<h3 className="text-[0.7rem] text-muted-foreground">
-									{m.stats_missing_formats_heading()}
+									{m.stats_top_circles_heading()}
 								</h3>
-								<SegmentedBar items={missingFormatSegments} />
+								<TopCirclesList circles={collections.topCircles} />
 							</div>
-							<dl className="grid grid-cols-3 gap-2 border-t border-border/60 pt-3 text-xs">
-								<div>
-									<dt className="text-[0.65rem] text-muted-foreground">
-										{m.stats_approved_subs()}
-									</dt>
-									<dd className="font-medium text-foreground tabular-nums">
-										{NUMBER_FORMAT.format(summary.submissionsApproved)}
-									</dd>
-								</div>
-								<div>
-									<dt className="text-[0.65rem] text-muted-foreground">
-										{m.stats_pending_subs()}
-									</dt>
-									<dd className="font-medium text-foreground tabular-nums">
-										{NUMBER_FORMAT.format(summary.submissionsPending)}
-									</dd>
-								</div>
-								<div>
-									<dt className="text-[0.65rem] text-muted-foreground">
-										{m.stats_open_requests()}
-									</dt>
-									<dd className="font-medium text-foreground tabular-nums">
-										{NUMBER_FORMAT.format(summary.openUploadRequests)}
-									</dd>
-								</div>
-							</dl>
 						</div>
 					</StatsCard>
+
+					<div className="flex flex-col gap-3">
+						<StatsCard
+							id="changelog-activity"
+							title={m.stats_changelog_activity_title()}
+							description={m.stats_changelog_entries_indexed({
+								count: NUMBER_FORMAT.format(summary.totalChangeLogs),
+							})}
+						>
+							<MiniSparkline points={changelog.monthlyTrend} />
+							<SegmentedBar items={changeLogActionSegments} />
+						</StatsCard>
+
+						<StatsCard
+							id="missing-community"
+							title={m.stats_missing_pulse_title()}
+							description={m.stats_missing_pulse_desc()}
+						>
+							<div className="space-y-4">
+								<div className="space-y-1.5">
+									<h3 className="text-[0.7rem] text-muted-foreground">
+										{m.stats_missing_formats_heading()}
+									</h3>
+									<SegmentedBar items={missingFormatSegments} />
+								</div>
+								<dl className="grid grid-cols-3 gap-2 border-t border-border/60 pt-3 text-xs">
+									<div>
+										<dt className="text-[0.65rem] text-muted-foreground">
+											{m.stats_approved_subs()}
+										</dt>
+										<dd className="font-medium text-foreground tabular-nums">
+											{NUMBER_FORMAT.format(summary.submissionsApproved)}
+										</dd>
+									</div>
+									<div>
+										<dt className="text-[0.65rem] text-muted-foreground">
+											{m.stats_pending_subs()}
+										</dt>
+										<dd className="font-medium text-foreground tabular-nums">
+											{NUMBER_FORMAT.format(summary.submissionsPending)}
+										</dd>
+									</div>
+									<div>
+										<dt className="text-[0.65rem] text-muted-foreground">
+											{m.stats_open_requests()}
+										</dt>
+										<dd className="font-medium text-foreground tabular-nums">
+											{NUMBER_FORMAT.format(summary.openUploadRequests)}
+										</dd>
+									</div>
+								</dl>
+							</div>
+						</StatsCard>
+					</div>
 				</div>
-			</div>
+			)}
 		</div>
 	);
 }

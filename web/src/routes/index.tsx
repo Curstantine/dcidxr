@@ -9,7 +9,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { lazy, Suspense, useState } from "react";
 
-import { requireSession } from "@/auth/func";
+import { requireCollectionsAccess } from "@/auth/func";
 
 import { m } from "@/paraglide/messages";
 
@@ -72,12 +72,12 @@ export const Route = createFileRoute("/")({
 			)
 			.catch(noop);
 	},
-	beforeLoad: requireSession,
+	beforeLoad: requireCollectionsAccess,
 	component: RouteComponent,
 });
 
 function RouteComponent() {
-	const { isAdmin } = Route.useRouteContext();
+	const { isAdmin, canAccessCollections } = Route.useRouteContext();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editCircleId, setEditCircleId] = useState<number | null>(null);
 	const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
@@ -86,6 +86,7 @@ function RouteComponent() {
 		<PageShell
 			current="index"
 			isAdmin={isAdmin}
+			canAccessCollections={canAccessCollections}
 			title={m.collections_title()}
 			footer={<ServerMetaFooter keys={COLLECTIONS_META_KEYS} />}
 		>

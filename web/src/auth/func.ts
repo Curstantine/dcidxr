@@ -4,7 +4,7 @@ import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { getRequestHeaders, setResponseStatus } from "@tanstack/react-start/server";
 import { APIError } from "better-auth/api";
 
-import { isAdminRole } from "@/auth/roles";
+import { canAccessCollections, getDefaultRouteForRole, isAdminRole } from "@/auth/roles";
 
 import { auth } from "@/auth";
 import { getOrLoadRequestSession } from "@/db";
@@ -15,7 +15,11 @@ export const getSession = createServerFn({ method: "GET" }).handler(async () => 
 	const session = await getOrLoadRequestSession(() => auth.api.getSession({ headers }));
 	if (!session) return null;
 
-	return { ...session, isAdmin: isAdminRole(session.user.role) };
+	return {
+		...session,
+		isAdmin: isAdminRole(session.user.role),
+		canAccessCollections: canAccessCollections(session.user.role),
+	};
 });
 
 export const sessionQueryOptions = () =>
@@ -29,14 +33,29 @@ export async function requireSession({ context }: { context: { queryClient: Quer
 	const session = await context.queryClient.ensureQueryData(sessionQueryOptions());
 	if (!session) throw redirect({ to: "/auth/login" });
 
-	return { user: session.user, isAdmin: session.isAdmin };
+	return {
+		user: session.user,
+		isAdmin: session.isAdmin,
+		canAccessCollections: session.canAccessCollections,
+	};
+}
+
+export async function requireCollectionsAccess(opts: { context: { queryClient: QueryClient } }) {
+	const session = await requireSession(opts);
+	if (!session.canAccessCollections) {
+		throw redirect({ to: "/upload" });
+	}
+
+	return session;
 }
 
 export async function requireAdmin(opts: { context: { queryClient: QueryClient } }) {
-	const { user, isAdmin } = await requireSession(opts);
-	if (!isAdmin) throw redirect({ to: "/" });
+	const session = await requireSession(opts);
+	if (!session.isAdmin) {
+		throw redirect({ to: getDefaultRouteForRole(session.user.role) });
+	}
 
-	return { user, isAdmin };
+	return session;
 }
 
 export const ensureSessionUtil = createServerOnlyFn(async () => {
@@ -46,6 +65,17 @@ export const ensureSessionUtil = createServerOnlyFn(async () => {
 	if (!session) {
 		setResponseStatus(401);
 		throw new Error("Unauthorized");
+	}
+
+	return { headers, session };
+});
+
+export const ensureCollectionsSessionUtil = createServerOnlyFn(async () => {
+	const { headers, session } = await ensureSessionUtil();
+
+	if (!canAccessCollections(session.user.role)) {
+		setResponseStatus(403);
+		throw new Error("Forbidden");
 	}
 
 	return { headers, session };
@@ -75,41 +105,40 @@ type DiscordGuildMember = {
 	roles: string[];
 };
 
-export const checkDiscordAccess = createServerOnlyFn(async (token: string) => {
-	let res: Response;
-	try {
-		res = await fetch(
-			`https://discord.com/api/users/@me/guilds/${env.DISCORD_GUILD_ID}/member`,
-			{ headers: { Authorization: `Bearer ${token}` } },
-		);
-	} catch (e) {
-		console.error("[checkDiscordAccess]: network error:", e);
-		throw new APIError("SERVICE_UNAVAILABLE", {
-			message: "Unable to verify Discord access right now. Please try again.",
-		});
-	}
+export const checkDiscordAccess = createServerOnlyFn(
+	async (token: string): Promise<"user" | "collector"> => {
+		let res: Response;
+		try {
+			res = await fetch(
+				`https://discord.com/api/users/@me/guilds/${env.DISCORD_GUILD_ID}/member`,
+				{ headers: { Authorization: `Bearer ${token}` } },
+			);
+		} catch (e) {
+			console.error("[checkDiscordAccess]: network error:", e);
+			throw new APIError("SERVICE_UNAVAILABLE", {
+				message: "Unable to verify Discord access right now. Please try again.",
+			});
+		}
 
-	if (res.status === 401 || res.status === 403 || res.status === 404) {
-		throw new APIError("FORBIDDEN", {
-			message: "You must be a member of the required server.",
-		});
-	}
+		if (res.status === 401 || res.status === 403 || res.status === 404) {
+			throw new APIError("FORBIDDEN", {
+				message: "You must be a member of the required server.",
+			});
+		}
 
-	if (!res.ok) {
-		console.error("[checkDiscordAccess]: HTTP status:", res.status);
-		throw new APIError("SERVICE_UNAVAILABLE", {
-			message: "Unable to verify Discord access right now. Please try again.",
-		});
-	}
+		if (!res.ok) {
+			console.error("[checkDiscordAccess]: HTTP status:", res.status);
+			throw new APIError("SERVICE_UNAVAILABLE", {
+				message: "Unable to verify Discord access right now. Please try again.",
+			});
+		}
 
-	const member: DiscordGuildMember = await res.json();
+		const member: DiscordGuildMember = await res.json();
 
-	if (
-		!Array.isArray(member.roles) ||
-		!member.roles.some((r: string) => env.DISCORD_ROLE_IDS.includes(r))
-	) {
-		throw new APIError("FORBIDDEN", {
-			message: "You don't have the required role.",
-		});
-	}
-});
+		const hasCollectionsRole =
+			Array.isArray(member.roles) &&
+			member.roles.some((r: string) => env.DISCORD_ROLE_IDS.includes(r));
+
+		return hasCollectionsRole ? "collector" : "user";
+	},
+);

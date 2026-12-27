@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { requireCollectionsAccess } from "@/auth/func";
+
 import { m } from "@/paraglide/messages";
 
 import { HelpSearchSection, HelpShell } from "@/components/help-shell";
@@ -8,6 +10,7 @@ export const Route = createFileRoute("/help/collections")({
 	head: () => ({
 		meta: [{ title: m.meta_title_help_collections() }],
 	}),
+	beforeLoad: requireCollectionsAccess,
 	component: RouteComponent,
 });
 
