@@ -435,7 +435,7 @@
 	"users_create": "Создать пользователя",
 	"users_empty": "Пользователи не найдены",
 	"users_badge_admin": "Администратор",
-	"users_badge_collector": "Коллекционер",
+	"users_badge_blessed": "Благословенный",
 	"users_email_account_aria": "Аккаунт по email",
 	"users_discord_account_aria": "Аккаунт Discord",
 	"users_reset_password": "Сбросить пароль",

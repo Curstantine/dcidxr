@@ -39,8 +39,8 @@ export function UserCard({
 				<span className="font-mono text-xs text-muted-foreground">{user.email}</span>
 
 				{user.role === "admin" && <Badge variant="default">{m.users_badge_admin()}</Badge>}
-				{user.role === "collector" && (
-					<Badge variant="secondary">{m.users_badge_collector()}</Badge>
+				{user.role === "blessed" && (
+					<Badge variant="secondary">{m.users_badge_blessed()}</Badge>
 				)}
 				{user.isCurrentUser && <Badge variant="outline">{m.common_you()}</Badge>}
 				{hasCredential && (

@@ -52,8 +52,8 @@ const ROLE_OPTIONS: readonly { value: AppRole; label: string; description: strin
 		description: "Access to Upload, OST, Misc, Requests, and Submissions.",
 	},
 	{
-		value: "collector",
-		label: "Collector",
+		value: "blessed",
+		label: "Blessed",
 		description: "Includes access to Collections, Missing, and Changelog.",
 	},
 	{

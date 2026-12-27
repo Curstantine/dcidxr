@@ -426,7 +426,7 @@
 	"users_create": "创建用户",
 	"users_empty": "未找到用户",
 	"users_badge_admin": "管理员",
-	"users_badge_collector": "收藏家",
+	"users_badge_blessed": "受祝福者",
 	"users_email_account_aria": "邮箱账户",
 	"users_discord_account_aria": "Discord 账户",
 	"users_reset_password": "重置密码",
