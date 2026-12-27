@@ -8,14 +8,14 @@ import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
-import { InfiniteResultsSection, ResultListItem, ResultsFallback } from "@/components/results-list";
+import { InfiniteResultsSection, ResultsFallback } from "@/components/results-list";
 import { ActiveFilterBanner, AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 import {
 	CopyLinksButton,
 	formatReleaseDisplayTitle,
-	InfoLinksRow,
-	ReleaseCoverThumbnail,
+	ReleaseCardLayout,
+	ReleaseDetailsFooter,
 	ReleaseDownloadLinks,
 	ReleaseFormatBadge,
 } from "@/components/sharing/release-card-parts";
@@ -35,7 +35,6 @@ import {
 	getShareLinkStatusItems,
 	getShareSearchTypeItems,
 } from "@/utils/grammar";
-import { renderTextWithLinks } from "@/utils/links";
 
 import type {
 	ShareChannel,
@@ -464,7 +463,6 @@ function SharedReleaseCard({
 }) {
 	const created = formatDateDisplay(item.createdAt);
 	const displayTitle = formatReleaseDisplayTitle(item);
-	const hasCover = showCovers && item.images.length > 0;
 	const liveUrls = item.downloadLinks.filter((l) => l.status !== "dead").map((l) => l.url);
 	const copyUrls = liveUrls.length > 0 ? liveUrls : item.downloadLinks.map((l) => l.url);
 
@@ -522,32 +520,20 @@ function SharedReleaseCard({
 
 			<ReleaseDownloadLinks links={item.downloadLinks} />
 
-			{item.notes && (
-				<p className="border-t border-border/60 py-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
-					{renderTextWithLinks(item.notes)}
-				</p>
-			)}
-
-			<InfoLinksRow links={item.infoLinks} />
+			<ReleaseDetailsFooter notes={item.notes} infoLinks={item.infoLinks} />
 		</>
 	);
 
 	return (
-		<ResultListItem deferred={deferred}>
-			{hasCover ? (
-				<div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-					<ReleaseCoverThumbnail
-						images={item.images}
-						title={displayTitle}
-						index={index}
-						size="md"
-						onOpenLightbox={onOpenLightbox}
-					/>
-					<div className="min-w-0 flex-1">{cardContent}</div>
-				</div>
-			) : (
-				cardContent
-			)}
-		</ResultListItem>
+		<ReleaseCardLayout
+			images={item.images}
+			title={displayTitle}
+			index={index}
+			deferred={deferred}
+			showCovers={showCovers}
+			onOpenLightbox={onOpenLightbox}
+		>
+			{cardContent}
+		</ReleaseCardLayout>
 	);
 }
