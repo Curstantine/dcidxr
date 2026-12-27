@@ -1,10 +1,13 @@
 import { env as cfEnv, waitUntil } from "cloudflare:workers";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
+import { canAccessCollections } from "@/auth/roles";
+
 import {
 	type NotificationPayload,
 	type notificationKindEnum,
 	pushSubscription,
+	user,
 	userFavoriteCircle,
 	userNotification,
 	userNotificationPreference,
@@ -83,9 +86,10 @@ export async function createCircleReleaseNotifications(
 ): Promise<number> {
 	if (input.addedReleaseNames.length === 0) return 0;
 
-	const recipients = await executor
-		.select({ userId: userFavoriteCircle.userId })
+	const rawRecipients = await executor
+		.select({ userId: userFavoriteCircle.userId, role: user.role })
 		.from(userFavoriteCircle)
+		.innerJoin(user, eq(user.id, userFavoriteCircle.userId))
 		.leftJoin(
 			userNotificationPreference,
 			eq(userNotificationPreference.userId, userFavoriteCircle.userId),
@@ -96,6 +100,8 @@ export async function createCircleReleaseNotifications(
 				sql`COALESCE(${userNotificationPreference.collectionReleases}, true) = true`,
 			),
 		);
+
+	const recipients = rawRecipients.filter((r) => canAccessCollections(r.role));
 
 	if (recipients.length === 0) return 0;
 

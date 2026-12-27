@@ -3,7 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { lazy, Suspense, useState } from "react";
 
-import { requireSession } from "@/auth/func";
+import { requireCollectionsAccess } from "@/auth/func";
 
 import { m } from "@/paraglide/messages";
 
@@ -64,12 +64,12 @@ export const Route = createFileRoute("/missing")({
 			)
 			.catch(noop);
 	},
-	beforeLoad: requireSession,
+	beforeLoad: requireCollectionsAccess,
 	component: RouteComponent,
 });
 
 function RouteComponent() {
-	const { isAdmin } = Route.useRouteContext();
+	const { isAdmin, canAccessCollections } = Route.useRouteContext();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editId, setEditId] = useState<number | null>(null);
 	const [deleteTarget, setDeleteTarget] = useState<{ id: number; circleName: string } | null>(
@@ -80,6 +80,7 @@ function RouteComponent() {
 		<PageShell
 			current="missing"
 			isAdmin={isAdmin}
+			canAccessCollections={canAccessCollections}
 			title={m.missing_title()}
 			footer={<ServerMetaFooter keys={MISSING_META_KEYS} />}
 		>

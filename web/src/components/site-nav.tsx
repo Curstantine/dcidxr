@@ -57,6 +57,7 @@ type SiteNavProps = {
 	current?: SiteNavCurrent;
 	title: ReactNode;
 	isAdmin?: boolean;
+	canAccessCollections?: boolean;
 };
 
 type NavItem = {
@@ -91,17 +92,23 @@ const HELP_ROUTE_BY_CURRENT: Partial<Record<SiteNavCurrent, HelpRoute>> = {
 	changelog: "/help/changelog",
 };
 
-function getBaseNavItems(): readonly NavItem[] {
-	return [
-		{ key: "index", to: "/", label: m.nav_collections() },
-		{ key: "missing", to: "/missing", label: m.nav_missing() },
-		{ key: "changelog", to: "/changelog", label: m.nav_changelog() },
+function getBaseNavItems(canAccessCollections: boolean): readonly NavItem[] {
+	const items: NavItem[] = [];
+	if (canAccessCollections) {
+		items.push(
+			{ key: "index", to: "/", label: m.nav_collections() },
+			{ key: "missing", to: "/missing", label: m.nav_missing() },
+			{ key: "changelog", to: "/changelog", label: m.nav_changelog() },
+		);
+	}
+	items.push(
 		{ key: "upload", to: "/upload", label: m.nav_upload() },
 		{ key: "ost", to: "/ost", label: m.nav_ost() },
 		{ key: "misc", to: "/misc", label: m.nav_misc() },
 		{ key: "requests", to: "/requests", label: m.nav_requests() },
 		{ key: "submissions", to: "/submissions", label: m.nav_submissions() },
-	];
+	);
+	return items;
 }
 
 function SortableNavItem({
@@ -158,7 +165,7 @@ function SortableNavItem({
 	);
 }
 
-export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
+export function SiteNav({ current, title, isAdmin, canAccessCollections = false }: SiteNavProps) {
 	const router = useRouter();
 	const queryClient = useQueryClient();
 	const { data: pendingCount } = useQuery({
@@ -245,9 +252,9 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 			cancelAnimationFrame(rafId);
 			observer.disconnect();
 		};
-	}, [isAdmin]);
+	}, [isAdmin, canAccessCollections]);
 
-	const baseItems = getBaseNavItems();
+	const baseItems = getBaseNavItems(canAccessCollections);
 	const defaultItems: readonly NavItem[] = isAdmin
 		? [...baseItems, { key: "users", to: "/users", label: m.nav_users() }]
 		: baseItems;
@@ -319,7 +326,7 @@ export function SiteNav({ current, title, isAdmin }: SiteNavProps) {
 				<h1 className="truncate text-sm font-normal">{title}</h1>
 
 				<div className="flex flex-1 items-center justify-end gap-1">
-					<NotificationCenterTrigger />
+					<NotificationCenterTrigger canAccessCollections={canAccessCollections} />
 					{isAdmin && <StatusAnnouncementTrigger />}
 					<Button
 						type="button"

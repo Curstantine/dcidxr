@@ -17,8 +17,8 @@ Copy [`.env.example`](./.env.example) to `.env.local` and fill in the required v
 - `BETTER_AUTH_URL` - Base URL of the web app (e.g. `http://localhost:3000`)
 - `BETTER_AUTH_SECRET` - Signing secret for Better Auth (`pnpx @better-auth/cli secret`)
 - `DISCORD_ID` / `DISCORD_SECRET` - Discord OAuth application credentials
-- `DISCORD_GUILD_ID` - Required Discord server ID for role verification
-- `DISCORD_ROLE_IDS` - Semicolon-separated list of allowed Discord role IDs
+- `DISCORD_GUILD_ID` - Required Discord server ID for member access (`user` role)
+- `DISCORD_ROLE_IDS` - Optional semicolon-separated list of Discord role IDs that grant `collector` access (Collections, Missing, and Changelog)
 - `VITE_SOURCE_URL` - Build-time source repository URL shown in the UI (configure under Cloudflare Workers Builds → Build variables and secrets for production)
 - `ADMIN_USERS` - Optional semicolon-separated `email;password` pairs used by `pnpm seed:users`
 - `R2_PUBLIC_URL` - Optional public Cloudflare R2 URL (custom domain or `r2.dev` URL) prepended to sharing channel cover image keys (when omitted, cover images are disabled)
