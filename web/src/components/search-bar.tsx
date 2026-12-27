@@ -4,6 +4,12 @@ import { cn } from "cn";
 import { m } from "@/paraglide/messages";
 
 import { Button } from "@/components/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/dropdown-menu";
 
 import type { ReactNode, SubmitEvent } from "react";
 
@@ -69,27 +75,30 @@ export function AdminCardActions({
 	deleteLabel: string;
 }) {
 	return (
-		<>
-			<Button
-				type="button"
-				variant="outline"
-				size="icon-sm"
-				onClick={onEdit}
-				aria-label={editLabel}
-				title={editLabel}
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				render={
+					<Button
+						type="button"
+						variant="outline"
+						size="icon-sm"
+						aria-label={m.common_actions()}
+						title={m.common_actions()}
+					/>
+				}
 			>
-				<span className="iconify lucide--pencil" aria-hidden="true" />
-			</Button>
-			<Button
-				type="button"
-				variant="destructive"
-				size="icon-sm"
-				onClick={onDelete}
-				aria-label={deleteLabel}
-				title={deleteLabel}
-			>
-				<span className="iconify lucide--trash-2" aria-hidden="true" />
-			</Button>
-		</>
+				<span className="iconify lucide--ellipsis-vertical" aria-hidden="true" />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent>
+				<DropdownMenuItem onClick={onEdit} aria-label={editLabel}>
+					<span className="iconify lucide--pencil" aria-hidden="true" />
+					<span>{m.common_edit()}</span>
+				</DropdownMenuItem>
+				<DropdownMenuItem variant="destructive" onClick={onDelete} aria-label={deleteLabel}>
+					<span className="iconify lucide--trash-2" aria-hidden="true" />
+					<span>{m.common_delete()}</span>
+				</DropdownMenuItem>
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }
