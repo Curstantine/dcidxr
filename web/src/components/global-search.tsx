@@ -2,7 +2,15 @@ import { useDebouncedValue } from "@tanstack/react-pacer";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { type MouseEvent, type SubmitEvent, useEffect, useId, useRef, useState } from "react";
+import {
+	type KeyboardEvent as ReactKeyboardEvent,
+	type MouseEvent,
+	type SubmitEvent,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
 
 import { m } from "@/paraglide/messages";
 
@@ -230,6 +238,20 @@ function GlobalSearchDialog({
 		{ key: "misc", label: m.nav_misc(), count: counts.misc },
 	];
 
+	const handleTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
+		let nextIndex: number | null = null;
+		if (e.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+		else if (e.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+		else if (e.key === "Home") nextIndex = 0;
+		else if (e.key === "End") nextIndex = tabs.length - 1;
+		if (nextIndex === null) return;
+		e.preventDefault();
+		onScopeChange(tabs[nextIndex].key);
+		e.currentTarget.parentElement
+			?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+			[nextIndex]?.focus();
+	};
+
 	const sharingCountForScope =
 		scope === "upload" || scope === "ost" || scope === "misc"
 			? counts[scope]
@@ -310,28 +332,38 @@ function GlobalSearchDialog({
 				<div
 					role="tablist"
 					aria-label={m.global_search_tabs_aria()}
-					className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border pb-2"
+					className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border"
 				>
-					{tabs.map((tab) => {
+					{tabs.map((tab, idx) => {
 						const active = scope === tab.key;
 						return (
-							<Button
+							<button
 								key={tab.key}
 								type="button"
 								role="tab"
 								aria-selected={active}
-								size="sm"
-								variant={active ? "secondary" : "ghost"}
+								tabIndex={active ? 0 : -1}
 								onClick={() => onScopeChange(tab.key)}
-								className="h-7 shrink-0 gap-1.5 px-2.5 text-xs"
+								onKeyDown={(e) => handleTabKeyDown(e, idx)}
+								className={cn(
+									"relative inline-flex h-8 shrink-0 items-center gap-1.5 px-2.5 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+									active
+										? "text-foreground after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-primary"
+										: "text-muted-foreground hover:text-foreground",
+								)}
 							>
 								<span>{tab.label}</span>
 								{hasQuery && query.data && (
-									<span className="text-muted-foreground tabular-nums">
+									<span
+										className={cn(
+											"text-[11px] font-normal tabular-nums",
+											active ? "text-foreground/70" : "text-muted-foreground",
+										)}
+									>
 										[{formatTabCount(tab.count)}]
 									</span>
 								)}
-							</Button>
+							</button>
 						);
 					})}
 				</div>
@@ -510,12 +542,8 @@ function GlobalSearchCircleRow({
 				to="/"
 				search={{ circleId: item.id }}
 				onClick={onNavigateClick}
-				className="flex items-start gap-2.5 px-3 py-2 text-left transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
+				className="flex items-start px-3 py-2 text-left transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
 			>
-				<span
-					className="mt-0.5 iconify size-3.5 shrink-0 text-muted-foreground lucide--disc-3"
-					aria-hidden="true"
-				/>
 				<div className="min-w-0 flex-1 space-y-0.5">
 					<div className="flex flex-wrap items-center gap-1.5">
 						<span className="truncate text-xs font-medium text-foreground">
