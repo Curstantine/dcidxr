@@ -14,7 +14,6 @@ import { InfiniteResultsSection, ResultsFallback } from "@/components/results-li
 import { SearchBar } from "@/components/search-bar";
 import { SortSelect } from "@/components/sort-select";
 import { SubmissionCard } from "@/components/submissions/submission-card";
-import { Toggle } from "@/components/toggle";
 
 import {
 	MAX_PENDING_SUBMISSIONS_PER_USER,
@@ -84,7 +83,7 @@ function RouteComponent() {
 	const { status, channel, sort } = Route.useSearch();
 	const effectiveStatus: SubmissionStatusFilter = status ?? (isAdmin ? "pending" : "all");
 
-	const [showCovers, setShowCovers] = useShowCovers();
+	const [showCovers] = useShowCovers();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editPendingTarget, setEditPendingTarget] = useState<SubmissionItem | null>(null);
 	const [withdrawTarget, setWithdrawTarget] = useState<SubmissionItem | null>(null);
@@ -126,7 +125,6 @@ function RouteComponent() {
 					channel={channel}
 					sort={sort}
 					showCovers={showCovers}
-					onShowCoversChange={setShowCovers}
 					onOpenCreate={() => setCreateOpen(true)}
 					onEditPending={setEditPendingTarget}
 					onWithdrawPending={setWithdrawTarget}
@@ -242,7 +240,6 @@ function SubmissionsContent({
 	channel,
 	sort,
 	showCovers,
-	onShowCoversChange,
 	onOpenCreate,
 	onEditPending,
 	onWithdrawPending,
@@ -255,7 +252,6 @@ function SubmissionsContent({
 	channel: SubmissionChannelFilter;
 	sort?: SortOption;
 	showCovers: boolean;
-	onShowCoversChange: (next: boolean) => void;
 	onOpenCreate: () => void;
 	onEditPending: (item: SubmissionItem) => void;
 	onWithdrawPending: (item: SubmissionItem) => void;
@@ -279,8 +275,8 @@ function SubmissionsContent({
 				className={cn(
 					"items-center gap-1",
 					isAdmin
-						? "grid-cols-2 md:grid-cols-[9.5rem_8.5rem_9.5rem_auto_1fr]"
-						: "grid-cols-2 md:grid-cols-[9.5rem_8.5rem_9.5rem_auto_1fr_auto]",
+						? "grid-cols-3 md:grid-cols-[9.5rem_8.5rem_9.5rem_1fr]"
+						: "grid-cols-3 md:grid-cols-[9.5rem_8.5rem_9.5rem_1fr_auto]",
 				)}
 			>
 				<FilterSelect<SubmissionChannelFilter>
@@ -330,16 +326,6 @@ function SubmissionsContent({
 						});
 					}}
 				/>
-
-				<Toggle
-					variant="outline"
-					title={m.common_show_covers()}
-					pressed={showCovers}
-					onPressedChange={onShowCoversChange}
-				>
-					<span className="iconify lucide--images" aria-hidden="true" />
-					{m.common_show_covers()}
-				</Toggle>
 
 				<div className="hidden md:block" />
 

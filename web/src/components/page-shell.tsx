@@ -8,12 +8,15 @@ import { LocaleSelector } from "@/components/locale-selector";
 import { SiteNav, type SiteNavCurrent } from "@/components/site-nav";
 import { StatusAnnouncementBanner } from "@/components/status-announcement";
 import { ThemeSelector } from "@/components/theme-selector";
+import { Toggle } from "@/components/toggle";
 
 import { serverMetaQueryOptions } from "@/queries/meta";
 
 import { getServerMetaLabel } from "@/utils/grammar";
 
 import type { ServerMetaKey } from "@/types/meta";
+
+import { useShowCovers } from "@/hooks/use-show-covers";
 
 type PageShellProps = {
 	current?: SiteNavCurrent;
@@ -36,6 +39,8 @@ export function PageShell({
 	footer,
 	children,
 }: PageShellProps) {
+	const [showCovers, setShowCovers] = useShowCovers();
+
 	return (
 		<div className="mx-auto max-w-4xl px-2">
 			<a
@@ -61,7 +66,18 @@ export function PageShell({
 
 				<div className="flex-1" />
 				<div className="flex flex-col items-end gap-4">
-					<div className="flex items-center gap-2">
+					<div className="flex flex-wrap items-center justify-end gap-2">
+						<Toggle
+							variant="outline"
+							size="sm"
+							title={m.common_show_covers()}
+							aria-label={m.common_show_covers()}
+							pressed={showCovers}
+							onPressedChange={setShowCovers}
+						>
+							<span className="iconify lucide--images" aria-hidden="true" />
+							<span>{m.common_show_covers()}</span>
+						</Toggle>
 						<LocaleSelector />
 						<ThemeSelector />
 					</div>

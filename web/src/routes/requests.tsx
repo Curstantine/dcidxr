@@ -15,7 +15,6 @@ import { InfiniteResultsSection, ResultsFallback } from "@/components/results-li
 import { ActiveFilterBanner, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
 import { SortSelect } from "@/components/sort-select";
-import { Toggle } from "@/components/toggle";
 
 import {
 	MAX_OPEN_REQUESTS_PER_USER,
@@ -91,7 +90,7 @@ function RouteComponent() {
 	const { isAdmin, canAccessCollections, user } = Route.useRouteContext();
 	const { search, searchType, status, format, requestId, sort } = Route.useSearch();
 
-	const [showCovers, setShowCovers] = useShowCovers();
+	const [showCovers] = useShowCovers();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editTarget, setEditTarget] = useState<UploadRequestItem | null>(null);
 	const [deleteTarget, setDeleteTarget] = useState<UploadRequestItem | null>(null);
@@ -137,8 +136,6 @@ function RouteComponent() {
 				format={format}
 				requestId={requestId}
 				sort={sort}
-				showCovers={showCovers}
-				onShowCoversChange={setShowCovers}
 				onOpenCreate={handleOpenCreate}
 			/>
 
@@ -277,8 +274,6 @@ function RequestsForm({
 	format,
 	requestId,
 	sort,
-	showCovers,
-	onShowCoversChange,
 	onOpenCreate,
 }: {
 	isAdmin: boolean;
@@ -288,8 +283,6 @@ function RequestsForm({
 	format: RequestFormatFilter;
 	requestId?: number;
 	sort?: SortOption;
-	showCovers: boolean;
-	onShowCoversChange: (next: boolean) => void;
 	onOpenCreate: () => void;
 }) {
 	const hasSearch = Boolean(search?.trim());
@@ -307,7 +300,7 @@ function RequestsForm({
 				onSubmit={handleSubmit}
 				className={cn(
 					"grid items-center gap-1",
-					"grid-cols-[7rem_1fr_1fr_auto] sm:grid-cols-[repeat(5,1fr)_auto] lg:grid-cols-[6.5rem_1fr_7rem_7.5rem_9rem_auto_auto]",
+					"grid-cols-2 sm:grid-cols-4 lg:grid-cols-[6.5rem_1fr_7rem_7.5rem_9rem_auto]",
 				)}
 			>
 				<FilterSelect<ShareSearchType>
@@ -319,15 +312,28 @@ function RequestsForm({
 					onValueChange={(value) => navigateWithSearch({ searchType: value })}
 				/>
 
-				<SearchInput
-					id="requests-search-input"
-					label={m.common_search()}
-					inputRef={inputRef}
-					placeholder={m.requests_search_placeholder()}
-					defaultValue={search}
-					className="order-998 col-span-3 sm:col-span-5 lg:order-[unset] lg:col-span-1"
-					onChange={(value) => queueSearchPreload.maybeExecute(value)}
-				/>
+				<div className="order-998 col-span-full flex items-center gap-1 lg:contents">
+					<SearchInput
+						id="requests-search-input"
+						label={m.common_search()}
+						inputRef={inputRef}
+						placeholder={m.requests_search_placeholder()}
+						defaultValue={search}
+						className="flex-1 lg:order-[unset]"
+						onChange={(value) => queueSearchPreload.maybeExecute(value)}
+					/>
+
+					<Button
+						type="button"
+						size="icon"
+						aria-label={m.requests_create_aria()}
+						title={isAdmin ? m.requests_create_title() : m.requests_post_title()}
+						className="shrink-0 lg:order-last"
+						onClick={onOpenCreate}
+					>
+						<span className="iconify lucide--plus" aria-hidden="true" />
+					</Button>
+				</div>
 
 				<FilterSelect<UploadRequestStatusFilter>
 					name="status"
@@ -344,38 +350,14 @@ function RequestsForm({
 					value={format}
 					ariaLabel={m.requests_preferred_format_aria()}
 					placeholder={m.common_format()}
-					triggerClassName="col-span-2 sm:col-span-1"
 					onValueChange={(value) => navigateWithSearch({ format: value })}
 				/>
 
 				<SortSelect
 					value={effectiveSort}
 					showRelevance={hasSearch}
-					triggerClassName="col-span-2 sm:col-span-1"
 					onValueChange={(value) => navigateWithSearch({ sort: value })}
 				/>
-
-				<Toggle
-					variant="outline"
-					title={m.common_show_covers()}
-					pressed={showCovers}
-					className="col-span-2 lg:col-span-1"
-					onPressedChange={onShowCoversChange}
-				>
-					<span className="iconify lucide--images" aria-hidden="true" />
-					{m.common_show_covers()}
-				</Toggle>
-
-				<Button
-					type="button"
-					size="icon"
-					aria-label={m.requests_create_aria()}
-					title={isAdmin ? m.requests_create_title() : m.requests_post_title()}
-					className="order-last"
-					onClick={onOpenCreate}
-				>
-					<span className="iconify lucide--plus" aria-hidden="true" />
-				</Button>
 			</SearchBar>
 
 			{requestId !== undefined && (

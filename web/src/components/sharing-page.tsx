@@ -20,7 +20,6 @@ import {
 	ReleaseFormatBadge,
 } from "@/components/sharing/release-card-parts";
 import { SortSelect } from "@/components/sort-select";
-import { Toggle } from "@/components/toggle";
 import { TooltipProvider } from "@/components/tooltip";
 
 import { META_KEY_BY_CHANNEL, serverMetaQueryOptions } from "@/queries/meta";
@@ -121,7 +120,7 @@ export function SharingPage({
 	releaseId,
 	sort,
 }: SharingPageProps) {
-	const [showCovers, setShowCovers] = useShowCovers();
+	const [showCovers] = useShowCovers();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editTarget, setEditTarget] = useState<FetchSharingShape["releases"][number] | null>(
 		null,
@@ -157,8 +156,6 @@ export function SharingPage({
 				linkStatus={linkStatus}
 				releaseId={releaseId}
 				sort={sort}
-				showCovers={showCovers}
-				onShowCoversChange={setShowCovers}
 				onOpenCreate={handleOpenCreate}
 			/>
 
@@ -241,8 +238,6 @@ function SharingForm({
 	linkStatus,
 	releaseId,
 	sort,
-	showCovers,
-	onShowCoversChange,
 	onOpenCreate,
 }: {
 	channel: ShareChannel;
@@ -253,8 +248,6 @@ function SharingForm({
 	linkStatus: ShareLinkStatusFilter;
 	releaseId?: number;
 	sort?: SortOption;
-	showCovers: boolean;
-	onShowCoversChange: (next: boolean) => void;
 	onOpenCreate: () => void;
 }) {
 	const routePath = `/${channel}` as const;
@@ -273,7 +266,7 @@ function SharingForm({
 				onSubmit={handleSubmit}
 				className={cn(
 					"grid items-center gap-1",
-					"grid-cols-[7rem_1fr_1fr_auto] sm:grid-cols-[repeat(5,1fr)_auto] lg:grid-cols-[6.5rem_1fr_6.5rem_7rem_9rem_auto_auto]",
+					"grid-cols-2 sm:grid-cols-4 lg:grid-cols-[6.5rem_1fr_6.5rem_7rem_9rem_auto]",
 				)}
 			>
 				<FilterSelect<ShareSearchType>
@@ -285,18 +278,38 @@ function SharingForm({
 					onValueChange={(value) => navigateWithSearch({ searchType: value })}
 				/>
 
-				<SearchInput
-					id={`${channel}-search-input`}
-					label={m.sharing_search_label({ channel: getShareChannelHeading(channel) })}
-					inputRef={inputRef}
-					placeholder={m.sharing_search_placeholder({
-						channel: getShareChannelTag(channel),
-					})}
-					defaultValue={search}
-					// className="col-span-2 sm:col-span-4 lg:col-span-1"
-					className="order-998 col-span-3 sm:col-span-5 lg:order-[unset] lg:col-span-1"
-					onChange={(value) => queueSearchPreload.maybeExecute(value)}
-				/>
+				<div className="order-998 col-span-full flex items-center gap-1 lg:contents">
+					<SearchInput
+						id={`${channel}-search-input`}
+						label={m.sharing_search_label({ channel: getShareChannelHeading(channel) })}
+						inputRef={inputRef}
+						placeholder={m.sharing_search_placeholder({
+							channel: getShareChannelTag(channel),
+						})}
+						defaultValue={search}
+						className="flex-1 lg:order-[unset]"
+						onChange={(value) => queueSearchPreload.maybeExecute(value)}
+					/>
+
+					<Button
+						type="button"
+						size="icon"
+						aria-label={
+							isAdmin
+								? m.sharing_add_release_aria({
+										channel: getShareChannelHeading(channel),
+									})
+								: m.sharing_submit_release_aria({
+										channel: getShareChannelTag(channel),
+									})
+						}
+						title={isAdmin ? m.sharing_add_release() : m.sharing_submit_for_approval()}
+						className="shrink-0 lg:order-last"
+						onClick={onOpenCreate}
+					>
+						<span className="iconify lucide--plus" aria-hidden="true" />
+					</Button>
+				</div>
 
 				<FilterSelect<ShareFormatFilter>
 					name="format"
@@ -313,46 +326,14 @@ function SharingForm({
 					value={linkStatus}
 					ariaLabel={m.sharing_link_status_aria()}
 					placeholder={m.common_links()}
-					triggerClassName="col-span-2 sm:col-span-1"
 					onValueChange={(value) => navigateWithSearch({ linkStatus: value })}
 				/>
 
 				<SortSelect
 					value={effectiveSort}
 					showRelevance={hasSearch}
-					triggerClassName="col-span-2 sm:col-span-1"
 					onValueChange={(value) => navigateWithSearch({ sort: value })}
 				/>
-
-				<Toggle
-					variant="outline"
-					title={m.common_show_covers()}
-					pressed={showCovers}
-					className="col-span-2 lg:col-span-1"
-					onPressedChange={onShowCoversChange}
-				>
-					<span className="iconify lucide--images" aria-hidden="true" />
-					{m.common_show_covers()}
-				</Toggle>
-
-				<Button
-					type="button"
-					size="icon"
-					aria-label={
-						isAdmin
-							? m.sharing_add_release_aria({
-									channel: getShareChannelHeading(channel),
-								})
-							: m.sharing_submit_release_aria({
-									channel: getShareChannelTag(channel),
-								})
-					}
-					title={isAdmin ? m.sharing_add_release() : m.sharing_submit_for_approval()}
-					className="order-last"
-					onClick={onOpenCreate}
-				>
-					<span className="iconify lucide--plus" aria-hidden="true" />
-				</Button>
 			</SearchBar>
 
 			{releaseId !== undefined && (
