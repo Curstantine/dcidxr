@@ -573,5 +573,41 @@
 	"stats_missing_formats_heading": "Missing release formats",
 	"stats_approved_subs": "Approved subs",
 	"stats_pending_subs": "Pending subs",
-	"stats_open_requests": "Open requests"
+	"stats_open_requests": "Open requests",
+	"global_search_title": "Global search",
+	"global_search_trigger_aria": "Global search (Ctrl+Shift+K)",
+	"global_search_description_all": "Search across Collections and #upload-sharing, #ost-sharing, and #misc-sharing.",
+	"global_search_description_sharing": "Search across #upload-sharing, #ost-sharing, and #misc-sharing.",
+	"global_search_input_label": "Search everything",
+	"global_search_placeholder_all": "Search circles, releases, artists, events...",
+	"global_search_placeholder_sharing": "Search titles, artists, catalogs, events...",
+	"global_search_clear_aria": "Clear search query",
+	"global_search_tabs_aria": "Filter search results by source",
+	"global_search_sharing_heading": "Sharing",
+	"global_search_idle_title": "Search across the index",
+	"global_search_idle_hint": "Supports websearch syntax (\"exact phrase\", OR, -exclude), prefix matching, and English/romaji/Japanese.",
+	"global_search_empty": "No results found for \"{query}\".",
+	"global_search_error": "Failed to run global search.",
+	"global_search_view_all": "View all in {target}",
+	"global_search_matched_releases": "Matched: {names}",
+	"global_search_release_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} release",
+				"countPlural=other": "{count} releases"
+			}
+		}
+	],
+	"global_search_results_summary": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} result found",
+				"countPlural=other": "{count} results found"
+			}
+		}
+	]
 }

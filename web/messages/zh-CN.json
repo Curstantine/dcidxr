@@ -569,5 +569,41 @@
 	"stats_missing_formats_heading": "缺失发布格式",
 	"stats_approved_subs": "已通过投稿",
 	"stats_pending_subs": "待审核投稿",
-	"stats_open_requests": "待满足请求"
+	"stats_open_requests": "待满足请求",
+	"global_search_title": "全局搜索",
+	"global_search_trigger_aria": "全局搜索 (Ctrl+Shift+K)",
+	"global_search_description_all": "在合集以及 #upload-sharing、#ost-sharing 和 #misc-sharing 中搜索。",
+	"global_search_description_sharing": "在 #upload-sharing、#ost-sharing 和 #misc-sharing 中搜索。",
+	"global_search_input_label": "搜索全部",
+	"global_search_placeholder_all": "搜索社团、专辑、艺术家、展会...",
+	"global_search_placeholder_sharing": "搜索标题、艺术家、编号、展会...",
+	"global_search_clear_aria": "清除搜索词",
+	"global_search_tabs_aria": "按来源筛选搜索结果",
+	"global_search_sharing_heading": "分享",
+	"global_search_idle_title": "搜索整个索引",
+	"global_search_idle_hint": "支持搜索语法（\"精确短语\"、OR、-排除）、前缀匹配以及英文/罗马音/日文。",
+	"global_search_empty": "未找到“{query}”的结果。",
+	"global_search_error": "全局搜索失败。",
+	"global_search_view_all": "在{target}中查看全部",
+	"global_search_matched_releases": "匹配：{names}",
+	"global_search_release_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} 张专辑",
+				"countPlural=other": "{count} 张专辑"
+			}
+		}
+	],
+	"global_search_results_summary": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "找到 {count} 条结果",
+				"countPlural=other": "找到 {count} 条结果"
+			}
+		}
+	]
 }
