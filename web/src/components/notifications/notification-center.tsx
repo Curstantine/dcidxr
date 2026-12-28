@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useId, useState } from "react";
 
 import { m } from "@/paraglide/messages";
 
@@ -14,6 +14,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/dialog";
+import { Switch } from "@/components/switch";
 import { toast } from "@/components/toast";
 
 import {
@@ -80,6 +81,8 @@ export function NotificationCenterTrigger({
 
 type DialogTab = "inbox" | "settings";
 
+const DIALOG_TABS: readonly DialogTab[] = ["inbox", "settings"];
+
 function NotificationCenterDialog({
 	open,
 	unreadCount,
@@ -92,6 +95,35 @@ function NotificationCenterDialog({
 	onClose: () => void;
 }) {
 	const [tab, setTab] = useState<DialogTab>("inbox");
+
+	const handleTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
+		let nextIndex: number | null = null;
+		if (e.key === "ArrowRight") nextIndex = (index + 1) % DIALOG_TABS.length;
+		else if (e.key === "ArrowLeft")
+			nextIndex = (index - 1 + DIALOG_TABS.length) % DIALOG_TABS.length;
+		else if (e.key === "Home") nextIndex = 0;
+		else if (e.key === "End") nextIndex = DIALOG_TABS.length - 1;
+		if (nextIndex === null) return;
+		e.preventDefault();
+		setTab(DIALOG_TABS[nextIndex]);
+		e.currentTarget.parentElement
+			?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+			[nextIndex]?.focus();
+	};
+
+	const tabs: Array<{ key: DialogTab; label: string; icon: string; count?: number }> = [
+		{
+			key: "inbox",
+			label: m.notifications_tab_inbox(),
+			icon: "lucide--inbox",
+			count: unreadCount > 0 ? unreadCount : undefined,
+		},
+		{
+			key: "settings",
+			label: m.notifications_tab_settings(),
+			icon: "lucide--sliders-horizontal",
+		},
+	];
 
 	return (
 		<Dialog
@@ -109,40 +141,44 @@ function NotificationCenterDialog({
 				<div
 					role="tablist"
 					aria-label={m.notifications_sections_aria()}
-					className="flex items-center gap-1 border-b border-border pb-2"
+					className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border"
 				>
-					<Button
-						type="button"
-						role="tab"
-						aria-selected={tab === "inbox"}
-						size="sm"
-						variant={tab === "inbox" ? "secondary" : "ghost"}
-						onClick={() => setTab("inbox")}
-						className="h-7 gap-1.5 px-2.5 text-xs"
-					>
-						<span className="iconify size-3.5 lucide--inbox" aria-hidden="true" />
-						<span>{m.notifications_tab_inbox()}</span>
-						{unreadCount > 0 && (
-							<span className="text-muted-foreground">
-								[{unreadCount > 99 ? "99+" : unreadCount}]
-							</span>
-						)}
-					</Button>
-					<Button
-						type="button"
-						role="tab"
-						aria-selected={tab === "settings"}
-						size="sm"
-						variant={tab === "settings" ? "secondary" : "ghost"}
-						onClick={() => setTab("settings")}
-						className="h-7 gap-1.5 px-2.5 text-xs"
-					>
-						<span
-							className="iconify size-3.5 lucide--sliders-horizontal"
-							aria-hidden="true"
-						/>
-						<span>{m.notifications_tab_settings()}</span>
-					</Button>
+					{tabs.map((item, idx) => {
+						const active = tab === item.key;
+						return (
+							<button
+								key={item.key}
+								type="button"
+								role="tab"
+								aria-selected={active}
+								tabIndex={active ? 0 : -1}
+								onClick={() => setTab(item.key)}
+								onKeyDown={(e) => handleTabKeyDown(e, idx)}
+								className={cn(
+									"relative inline-flex h-8 shrink-0 items-center gap-1.5 px-2.5 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+									active
+										? "text-foreground after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-primary"
+										: "text-muted-foreground hover:text-foreground",
+								)}
+							>
+								<span
+									className={cn("iconify size-3.5", item.icon)}
+									aria-hidden="true"
+								/>
+								<span>{item.label}</span>
+								{item.count !== undefined && (
+									<span
+										className={cn(
+											"text-[11px] font-normal tabular-nums",
+											active ? "text-foreground/70" : "text-muted-foreground",
+										)}
+									>
+										[{item.count > 99 ? "99+" : item.count}]
+									</span>
+								)}
+							</button>
+						);
+					})}
 				</div>
 
 				{tab === "inbox" ? (
@@ -366,6 +402,8 @@ function NotificationsSettingsTab({
 	onClose: () => void;
 }) {
 	const queryClient = useQueryClient();
+	const pushHeadingId = useId();
+	const pushDescId = useId();
 	const { data: settings, isLoading } = useQuery(notificationSettingsQueryOptions());
 
 	const push = usePushNotifications({
@@ -436,14 +474,15 @@ function NotificationsSettingsTab({
 		prefMutation.mutate({ ...prefs, ...patch });
 	};
 
-	const handleToggleDevicePush = async () => {
+	const handleToggleDevicePush = async (nextEnabled: boolean) => {
+		if (nextEnabled === push.isSubscribed) return;
 		try {
-			if (push.isSubscribed) {
-				await push.unsubscribe();
-				toast.add({ type: "success", title: m.notifications_push_disabled() });
-			} else {
+			if (nextEnabled) {
 				await push.subscribe();
 				toast.add({ type: "success", title: m.notifications_push_enabled() });
+			} else {
+				await push.unsubscribe();
+				toast.add({ type: "success", title: m.notifications_push_disabled() });
 			}
 		} catch (err) {
 			toast.add({
@@ -458,29 +497,22 @@ function NotificationsSettingsTab({
 			<section className="space-y-2 rounded-md border border-border p-3">
 				<div className="flex items-center justify-between gap-2">
 					<div>
-						<h3 className="text-xs font-medium text-foreground">
+						<h3 id={pushHeadingId} className="text-xs font-medium text-foreground">
 							{m.notifications_push_heading()}
 						</h3>
-						<p className="text-[11px] text-muted-foreground">
+						<p id={pushDescId} className="text-[11px] text-muted-foreground">
 							{m.notifications_push_desc()}
 						</p>
 					</div>
 
 					{push.supportState === "ready" && push.permission !== "denied" && (
-						<Button
-							type="button"
-							size="sm"
-							variant={push.isSubscribed ? "outline" : "default"}
+						<Switch
+							checked={push.isSubscribed}
 							disabled={push.busy}
-							onClick={() => void handleToggleDevicePush()}
-							className="h-7 shrink-0 text-xs"
-						>
-							{push.busy
-								? m.notifications_push_working()
-								: push.isSubscribed
-									? m.notifications_push_disable()
-									: m.notifications_push_enable()}
-						</Button>
+							aria-labelledby={pushHeadingId}
+							aria-describedby={pushDescId}
+							onCheckedChange={(checked) => void handleToggleDevicePush(checked)}
+						/>
 					)}
 				</div>
 
