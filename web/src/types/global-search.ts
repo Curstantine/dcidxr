@@ -9,7 +9,6 @@ export type GlobalSearchCircleItem = {
 	status: CircleStatus;
 	statusText: string;
 	releaseCount: number;
-	matchedReleases: string[];
 };
 
 export type GlobalSearchSharingItem = {

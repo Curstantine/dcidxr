@@ -553,16 +553,6 @@ function GlobalSearchCircleRow({
 					</div>
 					<div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground">
 						<span>{m.global_search_release_count({ count: item.releaseCount })}</span>
-						{item.matchedReleases.length > 0 && (
-							<>
-								<span aria-hidden="true">•</span>
-								<span className="truncate">
-									{m.global_search_matched_releases({
-										names: item.matchedReleases.join(", "),
-									})}
-								</span>
-							</>
-						)}
 					</div>
 				</div>
 			</Link>

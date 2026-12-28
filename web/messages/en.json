@@ -576,8 +576,8 @@
 	"stats_open_requests": "Open requests",
 	"global_search_title": "Global search",
 	"global_search_trigger_aria": "Global search (Ctrl+Shift+K)",
-	"global_search_description_all": "Search across Collections and #upload-sharing, #ost-sharing, and #misc-sharing.",
-	"global_search_description_sharing": "Search across #upload-sharing, #ost-sharing, and #misc-sharing.",
+	"global_search_description_all": "Search across Collections, Upload, OST, and Misc.",
+	"global_search_description_sharing": "Search across Upload, OST, and Misc.",
 	"global_search_input_label": "Search everything",
 	"global_search_placeholder_all": "Search circles, releases, artists, events...",
 	"global_search_placeholder_sharing": "Search titles, artists, catalogs, events...",
@@ -589,7 +589,6 @@
 	"global_search_empty": "No results found for \"{query}\".",
 	"global_search_error": "Failed to run global search.",
 	"global_search_view_all": "View all in {target}",
-	"global_search_matched_releases": "Matched: {names}",
 	"global_search_release_count": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

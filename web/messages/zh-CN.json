@@ -572,8 +572,8 @@
 	"stats_open_requests": "待满足请求",
 	"global_search_title": "全局搜索",
 	"global_search_trigger_aria": "全局搜索 (Ctrl+Shift+K)",
-	"global_search_description_all": "在合集以及 #upload-sharing、#ost-sharing 和 #misc-sharing 中搜索。",
-	"global_search_description_sharing": "在 #upload-sharing、#ost-sharing 和 #misc-sharing 中搜索。",
+	"global_search_description_all": "在合集、上传、OST 和其他中搜索。",
+	"global_search_description_sharing": "在上传、OST 和其他中搜索。",
 	"global_search_input_label": "搜索全部",
 	"global_search_placeholder_all": "搜索社团、专辑、艺术家、展会...",
 	"global_search_placeholder_sharing": "搜索标题、艺术家、编号、展会...",
@@ -585,7 +585,6 @@
 	"global_search_empty": "未找到“{query}”的结果。",
 	"global_search_error": "全局搜索失败。",
 	"global_search_view_all": "在{target}中查看全部",
-	"global_search_matched_releases": "匹配：{names}",
 	"global_search_release_count": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

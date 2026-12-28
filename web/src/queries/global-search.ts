@@ -1,6 +1,6 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
 import { canAccessCollections } from "@/auth/roles";
@@ -11,7 +11,6 @@ import { authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
 import type {
-	GlobalSearchCircleItem,
 	GlobalSearchCounts,
 	GlobalSearchResult,
 	GlobalSearchScope,
@@ -25,7 +24,6 @@ import { db } from "@/db";
 const ALL_COLLECTIONS_LIMIT = 8;
 const ALL_SHARING_LIMIT = 12;
 const SCOPED_LIMIT = 25;
-const MAX_MATCHED_RELEASES = 2;
 
 const globalSearchInput = z.object({
 	search: z.string().check(z.trim(), z.maxLength(200)),
@@ -154,42 +152,10 @@ export const fetchGlobalSearch = createServerFn({ method: "GET" })
 			counts[row.channel] = row.count;
 		}
 
-		let circles: GlobalSearchCircleItem[] = [];
-		if (circleRows.length > 0) {
-			const circleIds = circleRows.map((c) => c.id);
-			const matchedReleaseRows = await db
-				.select({
-					circleId: collectionRelease.circleId,
-					name: collectionRelease.name,
-				})
-				.from(collectionRelease)
-				.where(
-					and(
-						inArray(collectionRelease.circleId, circleIds),
-						sql`to_tsvector('simple', ${collectionRelease.name}) @@ ${tsQuery}`,
-					),
-				)
-				.orderBy(collectionRelease.id);
-
-			const matchedByCircle = new Map<number, string[]>();
-			for (const rel of matchedReleaseRows) {
-				const list = matchedByCircle.get(rel.circleId) ?? [];
-				if (list.length < MAX_MATCHED_RELEASES) {
-					list.push(rel.name);
-					matchedByCircle.set(rel.circleId, list);
-				}
-			}
-
-			circles = circleRows.map((c) => ({
-				...c,
-				matchedReleases: matchedByCircle.get(c.id) ?? [],
-			}));
-		}
-
 		return {
 			canAccessCollections: hasCollectionsAccess,
 			counts,
-			circles,
+			circles: circleRows,
 			releases,
 		};
 	});

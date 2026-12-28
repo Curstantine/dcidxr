@@ -584,8 +584,8 @@
 	"stats_open_requests": "Открыто запросов",
 	"global_search_title": "Глобальный поиск",
 	"global_search_trigger_aria": "Глобальный поиск (Ctrl+Shift+K)",
-	"global_search_description_all": "Поиск по коллекциям и каналам #upload-sharing, #ost-sharing и #misc-sharing.",
-	"global_search_description_sharing": "Поиск по каналам #upload-sharing, #ost-sharing и #misc-sharing.",
+	"global_search_description_all": "Поиск по коллекциям, загрузкам, OST и разному.",
+	"global_search_description_sharing": "Поиск по загрузкам, OST и разному.",
 	"global_search_input_label": "Искать везде",
 	"global_search_placeholder_all": "Поиск кружков, релизов, исполнителей, событий...",
 	"global_search_placeholder_sharing": "Поиск названий, исполнителей, каталогов, событий...",
@@ -597,7 +597,6 @@
 	"global_search_empty": "По запросу «{query}» ничего не найдено.",
 	"global_search_error": "Не удалось выполнить глобальный поиск.",
 	"global_search_view_all": "Показать все в {target}",
-	"global_search_matched_releases": "Совпало: {names}",
 	"global_search_release_count": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

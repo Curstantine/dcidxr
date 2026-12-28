@@ -572,8 +572,8 @@
 	"stats_open_requests": "受付中リクエスト",
 	"global_search_title": "グローバル検索",
 	"global_search_trigger_aria": "グローバル検索 (Ctrl+Shift+K)",
-	"global_search_description_all": "コレクションと #upload-sharing、#ost-sharing、#misc-sharing を横断検索します。",
-	"global_search_description_sharing": "#upload-sharing、#ost-sharing、#misc-sharing を横断検索します。",
+	"global_search_description_all": "コレクション、アップロード、OST、その他を横断検索します。",
+	"global_search_description_sharing": "アップロード、OST、その他を横断検索します。",
 	"global_search_input_label": "すべて検索",
 	"global_search_placeholder_all": "サークル、リリース、アーティスト、イベントを検索...",
 	"global_search_placeholder_sharing": "タイトル、アーティスト、型番、イベントを検索...",
@@ -585,7 +585,6 @@
 	"global_search_empty": "「{query}」に一致する結果はありません。",
 	"global_search_error": "グローバル検索に失敗しました。",
 	"global_search_view_all": "{target}ですべて表示",
-	"global_search_matched_releases": "一致: {names}",
 	"global_search_release_count": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
