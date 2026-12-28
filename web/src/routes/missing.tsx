@@ -1,7 +1,7 @@
 import { noop, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 
 import { requireCollectionsAccess } from "@/auth/func";
 
@@ -71,7 +71,6 @@ export const Route = createFileRoute("/missing")({
 
 function RouteComponent() {
 	const { isAdmin, canAccessCollections } = Route.useRouteContext();
-	const search = Route.useSearch();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editId, setEditId] = useState<number | null>(null);
 	const [deleteTarget, setDeleteTarget] = useState<{ id: number; circleName: string } | null>(
@@ -90,8 +89,6 @@ function RouteComponent() {
 
 			<Suspense fallback={<ResultsFallback />}>
 				<Results
-					// Reset expansion state whenever the route search or filters change.
-					key={JSON.stringify(search)}
 					isAdmin={isAdmin}
 					onEdit={(id) => setEditId(id)}
 					onDelete={(target) => setDeleteTarget(target)}
@@ -232,10 +229,18 @@ function Results({
 }) {
 	const { search, searchType, format, messageId, circleId, sort } = Route.useSearch();
 	// Default collapsed: plain listings; Default expanded: filtered or searched listings.
+	const normalizedSearch = search?.trim() || "";
 	const shouldExpandByDefault = Boolean(
-		search?.trim() || format !== "all" || messageId || circleId !== undefined,
+		normalizedSearch || format !== "all" || messageId || circleId !== undefined,
 	);
-	const expandable = useExpandableEntries<number>(shouldExpandByDefault);
+	const filterResetKey = JSON.stringify([
+		normalizedSearch,
+		normalizedSearch ? searchType : "",
+		format,
+		messageId ?? "",
+		circleId ?? null,
+	]);
+	const expandable = useExpandableEntries<number>(shouldExpandByDefault, filterResetKey);
 
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
 		missingInfiniteQueryOptions({ search, searchType, format, messageId, circleId, sort }),
@@ -325,7 +330,9 @@ function MissingDiscographyCard({
 	onEdit: () => void;
 	onDelete: () => void;
 }) {
+	const panelId = useId();
 	const sections = groupReleasesBySection(item.releases);
+	const hasDetails = sections.length > 0 || Boolean(item.notes);
 
 	const copyMissingList = () => {
 		const lines: string[] = [item.circleName];
@@ -343,20 +350,26 @@ function MissingDiscographyCard({
 
 	return (
 		<ResultListItem deferred={deferred}>
-			<div className="flex items-start justify-between gap-2 pb-2">
+			<div
+				className={cn(
+					"flex items-start justify-between gap-2",
+					hasDetails && expanded && "pb-2",
+				)}
+			>
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
 					<h2 className="font-medium">
-						{sections.length > 0 || item.notes ? (
+						{hasDetails ? (
 							<button
 								type="button"
 								aria-expanded={expanded}
-								className="inline-flex min-h-6 items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2"
+								aria-controls={panelId}
+								className="inline-flex min-h-6 cursor-pointer items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 								onClick={onToggle}
 							>
 								<span>{item.circleName}</span>
 								<span
 									className={cn(
-										"iconify size-4 shrink-0 lucide--chevron-right",
+										"iconify size-4 shrink-0 lucide--chevron-right transition-transform",
 										expanded && "rotate-90",
 									)}
 									aria-hidden="true"
@@ -403,33 +416,35 @@ function MissingDiscographyCard({
 				</div>
 			</div>
 
-			<div hidden={!expanded}>
-				{sections.length > 0 && (
-					<div className="space-y-3">
-						{sections.map((section) => (
-							<section
-								key={`${section.format}::${section.formatLabel}`}
-								className="space-y-1"
-							>
-								<h3 className="text-xs font-medium text-foreground sm:text-sm">
-									{section.formatLabel}
-								</h3>
-								<ul className="space-y-1 pl-2 text-xs text-muted-foreground sm:space-y-0.5 sm:text-sm">
-									{section.items.map((release) => (
-										<li key={release.id}>{release.content}</li>
-									))}
-								</ul>
-							</section>
-						))}
-					</div>
-				)}
+			{hasDetails && (
+				<div id={panelId} hidden={!expanded}>
+					{sections.length > 0 && (
+						<div className="space-y-3">
+							{sections.map((section) => (
+								<section
+									key={`${section.format}::${section.formatLabel}`}
+									className="space-y-1"
+								>
+									<h3 className="text-xs font-medium text-foreground sm:text-sm">
+										{section.formatLabel}
+									</h3>
+									<ul className="space-y-1 pl-2 text-xs text-muted-foreground sm:space-y-0.5 sm:text-sm">
+										{section.items.map((release) => (
+											<li key={release.id}>{release.content}</li>
+										))}
+									</ul>
+								</section>
+							))}
+						</div>
+					)}
 
-				{item.notes && (
-					<p className="mt-2 border-t border-border/60 pt-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
-						{renderTextWithLinks(item.notes)}
-					</p>
-				)}
-			</div>
+					{item.notes && (
+						<p className="mt-2 border-t border-border/60 pt-2 text-xs whitespace-pre-line text-muted-foreground sm:text-sm">
+							{renderTextWithLinks(item.notes)}
+						</p>
+					)}
+				</div>
+			)}
 		</ResultListItem>
 	);
 }

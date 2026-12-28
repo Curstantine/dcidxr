@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 
 import { requireCollectionsAccess } from "@/auth/func";
 
@@ -79,7 +79,6 @@ export const Route = createFileRoute("/")({
 
 function RouteComponent() {
 	const { isAdmin, canAccessCollections } = Route.useRouteContext();
-	const search = Route.useSearch();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editCircleId, setEditCircleId] = useState<number | null>(null);
 	const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
@@ -96,8 +95,6 @@ function RouteComponent() {
 
 			<Suspense fallback={<ResultsFallback />}>
 				<Results
-					// Reset expansion state whenever the route search or filters change.
-					key={JSON.stringify(search)}
 					isAdmin={isAdmin}
 					onEdit={(id) => setEditCircleId(id)}
 					onDelete={(circle) => setDeleteTarget(circle)}
@@ -253,10 +250,18 @@ function Results({
 	const queryClient = useQueryClient();
 	const { search, searchType, includeTracks, favoritesOnly, circleId, sort } = Route.useSearch();
 	// Default collapsed: plain listings; Default expanded: filtered or searched listings.
+	const normalizedSearch = search?.trim() || "";
 	const shouldExpandByDefault = Boolean(
-		search?.trim() || includeTracks || favoritesOnly || circleId !== undefined,
+		normalizedSearch || includeTracks || favoritesOnly || circleId !== undefined,
 	);
-	const expandable = useExpandableEntries<number>(shouldExpandByDefault);
+	const filterResetKey = JSON.stringify([
+		normalizedSearch,
+		normalizedSearch ? searchType : "",
+		includeTracks,
+		favoritesOnly,
+		circleId ?? null,
+	]);
+	const expandable = useExpandableEntries<number>(shouldExpandByDefault, filterResetKey);
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
 		circlesInfiniteQueryOptions({
 			search,
@@ -383,22 +388,31 @@ function CircleLine({
 	onEdit: () => void;
 	onDelete: () => void;
 }) {
+	const panelId = useId();
+	const hasDetails = releases.length > 0 || infoLinks.length > 0;
+
 	return (
 		<ResultListItem deferred={deferred}>
-			<div className="flex items-start justify-between gap-2 pb-2">
+			<div
+				className={cn(
+					"flex items-start justify-between gap-2",
+					hasDetails && expanded && "pb-2",
+				)}
+			>
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
 					<h2 className="font-medium">
-						{releases.length > 0 || infoLinks.length > 0 ? (
+						{hasDetails ? (
 							<button
 								type="button"
 								aria-expanded={expanded}
-								className="inline-flex min-h-6 items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2"
+								aria-controls={panelId}
+								className="inline-flex min-h-6 cursor-pointer items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 								onClick={onToggle}
 							>
 								<span>{name}</span>
 								<span
 									className={cn(
-										"iconify size-4 shrink-0 lucide--chevron-right",
+										"iconify size-4 shrink-0 lucide--chevron-right transition-transform",
 										expanded && "rotate-90",
 									)}
 									aria-hidden="true"
@@ -460,14 +474,16 @@ function CircleLine({
 					)}
 				</div>
 			</div>
-			<div hidden={!expanded}>
-				<ul className="space-y-3 text-xs text-muted-foreground sm:space-y-0 sm:text-sm">
-					{releases.map((release) => (
-						<ReleaseLine key={release.id} release={release} />
-					))}
-				</ul>
-				<InfoLinksRow links={infoLinks} className="mt-2" />
-			</div>
+			{hasDetails && (
+				<div id={panelId} hidden={!expanded}>
+					<ul className="space-y-3 text-xs text-muted-foreground sm:space-y-0 sm:text-sm">
+						{releases.map((release) => (
+							<ReleaseLine key={release.id} release={release} />
+						))}
+					</ul>
+					<InfoLinksRow links={infoLinks} className="mt-2" />
+				</div>
+			)}
 		</ResultListItem>
 	);
 }
