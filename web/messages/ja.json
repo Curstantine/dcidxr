@@ -569,5 +569,41 @@
 	"stats_missing_formats_heading": "不足リリースの形式",
 	"stats_approved_subs": "承認済み投稿",
 	"stats_pending_subs": "保留中投稿",
-	"stats_open_requests": "受付中リクエスト"
+	"stats_open_requests": "受付中リクエスト",
+	"global_search_title": "グローバル検索",
+	"global_search_trigger_aria": "グローバル検索 (Ctrl+Shift+K)",
+	"global_search_description_all": "コレクションと #upload-sharing、#ost-sharing、#misc-sharing を横断検索します。",
+	"global_search_description_sharing": "#upload-sharing、#ost-sharing、#misc-sharing を横断検索します。",
+	"global_search_input_label": "すべて検索",
+	"global_search_placeholder_all": "サークル、リリース、アーティスト、イベントを検索...",
+	"global_search_placeholder_sharing": "タイトル、アーティスト、型番、イベントを検索...",
+	"global_search_clear_aria": "検索語をクリア",
+	"global_search_tabs_aria": "検索結果をソースで絞り込み",
+	"global_search_sharing_heading": "共有",
+	"global_search_idle_title": "インデックス全体を検索",
+	"global_search_idle_hint": "Web検索構文（\"完全一致\"、OR、-除外）、前方一致、英語/ローマ字/日本語に対応しています。",
+	"global_search_empty": "「{query}」に一致する結果はありません。",
+	"global_search_error": "グローバル検索に失敗しました。",
+	"global_search_view_all": "{target}ですべて表示",
+	"global_search_matched_releases": "一致: {names}",
+	"global_search_release_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} リリース",
+				"countPlural=other": "{count} リリース"
+			}
+		}
+	],
+	"global_search_results_summary": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} 件の結果が見つかりました",
+				"countPlural=other": "{count} 件の結果が見つかりました"
+			}
+		}
+	]
 }

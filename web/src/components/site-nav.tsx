@@ -26,6 +26,7 @@ import { authClient } from "@/auth/client";
 import { m } from "@/paraglide/messages";
 
 import { Button } from "@/components/button";
+import { GlobalSearchTrigger } from "@/components/global-search";
 import { NotificationCenterTrigger } from "@/components/notifications/notification-center";
 import { StatusAnnouncementTrigger } from "@/components/status-announcement";
 
@@ -326,6 +327,7 @@ export function SiteNav({ current, title, isAdmin, canAccessCollections = false 
 				<h1 className="truncate text-sm font-normal">{title}</h1>
 
 				<div className="flex flex-1 items-center justify-end gap-1">
+					<GlobalSearchTrigger canAccessCollections={canAccessCollections} />
 					<NotificationCenterTrigger canAccessCollections={canAccessCollections} />
 					{isAdmin && <StatusAnnouncementTrigger />}
 					<Button

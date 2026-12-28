@@ -3,7 +3,12 @@ import { type RefObject, useEffect } from "react";
 export function useSearchShortcut(inputRef: RefObject<HTMLInputElement | null>) {
 	useEffect(() => {
 		const handler = (e: KeyboardEvent) => {
-			if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey)) {
+			if (
+				e.key.toLowerCase() === "k" &&
+				(e.ctrlKey || e.metaKey) &&
+				!e.shiftKey &&
+				!e.altKey
+			) {
 				if (document.querySelector('dialog[open], [role="dialog"]')) {
 					return;
 				}

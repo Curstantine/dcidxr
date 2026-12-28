@@ -569,5 +569,41 @@
 	"stats_missing_formats_heading": "Format rilisan hilang",
 	"stats_approved_subs": "Kiriman disetujui",
 	"stats_pending_subs": "Kiriman tertunda",
-	"stats_open_requests": "Permintaan terbuka"
+	"stats_open_requests": "Permintaan terbuka",
+	"global_search_title": "Pencarian global",
+	"global_search_trigger_aria": "Pencarian global (Ctrl+Shift+K)",
+	"global_search_description_all": "Cari di Koleksi serta #upload-sharing, #ost-sharing, dan #misc-sharing.",
+	"global_search_description_sharing": "Cari di #upload-sharing, #ost-sharing, dan #misc-sharing.",
+	"global_search_input_label": "Cari semua",
+	"global_search_placeholder_all": "Cari circle, rilisan, artis, acara...",
+	"global_search_placeholder_sharing": "Cari judul, artis, katalog, acara...",
+	"global_search_clear_aria": "Hapus kueri pencarian",
+	"global_search_tabs_aria": "Filter hasil pencarian berdasarkan sumber",
+	"global_search_sharing_heading": "Berbagi",
+	"global_search_idle_title": "Cari di seluruh indeks",
+	"global_search_idle_hint": "Mendukung sintaks websearch (\"frasa persis\", OR, -exclude), pencocokan awalan, serta Inggris/romaji/Jepang.",
+	"global_search_empty": "Tidak ada hasil untuk \"{query}\".",
+	"global_search_error": "Gagal menjalankan pencarian global.",
+	"global_search_view_all": "Lihat semua di {target}",
+	"global_search_matched_releases": "Cocok: {names}",
+	"global_search_release_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} rilisan",
+				"countPlural=other": "{count} rilisan"
+			}
+		}
+	],
+	"global_search_results_summary": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} hasil ditemukan",
+				"countPlural=other": "{count} hasil ditemukan"
+			}
+		}
+	]
 }
