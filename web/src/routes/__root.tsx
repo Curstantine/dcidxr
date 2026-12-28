@@ -10,6 +10,7 @@ import { Toaster } from "@/components/toast";
 
 import { statusAnnouncementQueryOptions } from "@/queries/meta";
 
+import { FONT_INIT_SCRIPT } from "@/utils/font";
 import { THEME_INIT_SCRIPT } from "@/utils/theme";
 
 import type { QueryClient } from "@tanstack/react-query";
@@ -32,7 +33,7 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 			{ name: "color-scheme", content: "light dark" },
 			{ title: m.site_name() },
 		],
-		scripts: [{ children: THEME_INIT_SCRIPT }],
+		scripts: [{ children: THEME_INIT_SCRIPT }, { children: FONT_INIT_SCRIPT }],
 		links: [
 			{ rel: "stylesheet", href: appCss },
 			{ rel: "icon", type: "image/x-icon", href: "/favicon.ico" },

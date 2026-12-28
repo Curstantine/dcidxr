@@ -5,14 +5,14 @@ const CHANGE_EVENT = "dcidxr:show-covers-change";
 
 function getSnapshot(): boolean {
 	try {
-		return window.localStorage.getItem(STORAGE_KEY) === "true";
+		return window.localStorage.getItem(STORAGE_KEY) !== "false";
 	} catch {
-		return false;
+		return true;
 	}
 }
 
 function getServerSnapshot(): boolean {
-	return false;
+	return true;
 }
 
 function subscribe(callback: () => void): () => void {

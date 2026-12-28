@@ -30,7 +30,11 @@ export function ThemeSelector() {
 				listeners.forEach((l) => l());
 			}}
 		>
-			<SelectTrigger size="sm" aria-label={m.theme_selector_label()}>
+			<SelectTrigger size="sm" aria-label={m.theme_selector_label()} className="gap-1.5">
+				<span
+					className="iconify size-3.5 text-muted-foreground lucide--palette"
+					aria-hidden="true"
+				/>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent alignItemWithTrigger={false} side="top">

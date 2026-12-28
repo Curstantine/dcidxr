@@ -4,6 +4,7 @@ import { type ReactNode, Suspense } from "react";
 
 import { m } from "@/paraglide/messages";
 
+import { FontSelector } from "@/components/font-selector";
 import { LocaleSelector } from "@/components/locale-selector";
 import { SiteNav, type SiteNavCurrent } from "@/components/site-nav";
 import { StatusAnnouncementBanner } from "@/components/status-announcement";
@@ -40,6 +41,7 @@ export function PageShell({
 	children,
 }: PageShellProps) {
 	const [showCovers, setShowCovers] = useShowCovers();
+	const hideCovers = !showCovers;
 
 	return (
 		<div className="mx-auto max-w-4xl px-2">
@@ -70,15 +72,16 @@ export function PageShell({
 						<Toggle
 							variant="outline"
 							size="sm"
-							title={m.common_show_covers()}
-							aria-label={m.common_show_covers()}
-							pressed={showCovers}
-							onPressedChange={setShowCovers}
+							title={m.common_hide_covers()}
+							aria-label={m.common_hide_covers()}
+							pressed={hideCovers}
+							onPressedChange={(pressed) => setShowCovers(!pressed)}
 						>
-							<span className="iconify lucide--images" aria-hidden="true" />
-							<span>{m.common_show_covers()}</span>
+							<span className="iconify lucide--image-off" aria-hidden="true" />
+							<span>{m.common_hide_covers()}</span>
 						</Toggle>
 						<LocaleSelector />
+						<FontSelector />
 						<ThemeSelector />
 					</div>
 					<div className="flex items-center gap-4">

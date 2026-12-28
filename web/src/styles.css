@@ -3,6 +3,8 @@
 @import "shadcn/tailwind.css";
 
 @import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource/opendyslexic/400.css";
+@import "@fontsource/opendyslexic/700.css";
 
 /*@custom-variant dark (&:is(.dark *));*/
 
@@ -206,6 +208,16 @@
 	--sidebar-accent-foreground: #e2e2e3;
 	--sidebar-border: #414550;
 	--sidebar-ring: #7f8490;
+}
+
+:root[data-font="opendyslexic"] {
+	--font-sans: "OpenDyslexic", "IBM Plex Sans JP", system-ui, sans-serif;
+	--font-heading: "OpenDyslexic", "IBM Plex Sans JP", system-ui, sans-serif;
+}
+
+:root[data-font="system"] {
+	--font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+	--font-heading: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 .circle-item-deferred {
