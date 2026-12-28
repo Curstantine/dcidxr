@@ -30,6 +30,7 @@ import { renderTextWithLinks } from "@/utils/links";
 
 import type { MissingFormat, MissingFormatFilter, MissingSearchType } from "@/types/missing";
 
+import { useExpandableEntries } from "@/hooks/use-expandable-entries";
 import { useSearchNavigation } from "@/hooks/use-search-navigation";
 
 const MissingFormDialog = lazy(() =>
@@ -234,8 +235,7 @@ function Results({
 	const shouldExpandByDefault = Boolean(
 		search?.trim() || format !== "all" || messageId || circleId !== undefined,
 	);
-	const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
-	const [collapsedIds, setCollapsedIds] = useState<Set<number>>(new Set());
+	const expandable = useExpandableEntries<number>(shouldExpandByDefault);
 
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
 		missingInfiniteQueryOptions({ search, searchType, format, messageId, circleId, sort }),
@@ -257,34 +257,8 @@ function Results({
 					item={item}
 					deferred={index >= 6}
 					isAdmin={isAdmin}
-					expanded={
-						shouldExpandByDefault
-							? !collapsedIds.has(item.id)
-							: expandedIds.has(item.id)
-					}
-					onToggle={() => {
-						if (shouldExpandByDefault) {
-							setCollapsedIds((current) => {
-								const next = new Set(current);
-								if (next.has(item.id)) {
-									next.delete(item.id);
-								} else {
-									next.add(item.id);
-								}
-								return next;
-							});
-							return;
-						}
-						setExpandedIds((current) => {
-							const next = new Set(current);
-							if (next.has(item.id)) {
-								next.delete(item.id);
-							} else {
-								next.add(item.id);
-							}
-							return next;
-						});
-					}}
+					expanded={expandable.isExpanded(item.id)}
+					onToggle={() => expandable.toggle(item.id)}
 					onEdit={() => onEdit(item.id)}
 					onDelete={() => onDelete({ id: item.id, circleName: item.circleName })}
 				/>

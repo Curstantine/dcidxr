@@ -38,6 +38,7 @@ import { getSearchTypeItems } from "@/utils/grammar";
 
 import type { SearchType } from "@/types/circle";
 
+import { useExpandableEntries } from "@/hooks/use-expandable-entries";
 import { useSearchNavigation } from "@/hooks/use-search-navigation";
 
 const CircleFormDialog = lazy(() =>
@@ -255,8 +256,7 @@ function Results({
 	const shouldExpandByDefault = Boolean(
 		search?.trim() || includeTracks || favoritesOnly || circleId !== undefined,
 	);
-	const [expandedCircleIds, setExpandedCircleIds] = useState<Set<number>>(new Set());
-	const [collapsedCircleIds, setCollapsedCircleIds] = useState<Set<number>>(new Set());
+	const expandable = useExpandableEntries<number>(shouldExpandByDefault);
 	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
 		circlesInfiniteQueryOptions({
 			search,
@@ -347,34 +347,8 @@ function Results({
 							circleName: circle.name,
 						})
 					}
-					expanded={
-						shouldExpandByDefault
-							? !collapsedCircleIds.has(circle.id)
-							: expandedCircleIds.has(circle.id)
-					}
-					onToggle={() => {
-						if (shouldExpandByDefault) {
-							setCollapsedCircleIds((current) => {
-								const next = new Set(current);
-								if (next.has(circle.id)) {
-									next.delete(circle.id);
-								} else {
-									next.add(circle.id);
-								}
-								return next;
-							});
-							return;
-						}
-						setExpandedCircleIds((current) => {
-							const next = new Set(current);
-							if (next.has(circle.id)) {
-								next.delete(circle.id);
-							} else {
-								next.add(circle.id);
-							}
-							return next;
-						});
-					}}
+					expanded={expandable.isExpanded(circle.id)}
+					onToggle={() => expandable.toggle(circle.id)}
 					onEdit={() => onEdit(circle.id)}
 					onDelete={() => onDelete({ id: circle.id, name: circle.name })}
 				/>
