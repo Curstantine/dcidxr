@@ -610,8 +610,5 @@
 	"sharing_layout_aria": "レイアウト",
 	"sharing_layout_list": "リスト",
 	"sharing_layout_grid": "グリッド",
-	"collections_layout_aria": "表示モード",
-	"collections_layout_tree": "ツリー",
-	"collections_layout_grid": "グリッド",
 	"common_empty_filter_hint": "検索条件やフィルターを変更してみてください。"
 }

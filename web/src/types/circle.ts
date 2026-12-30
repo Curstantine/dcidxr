@@ -9,5 +9,3 @@ export const CIRCLE_STATUSES = [
 export type CircleStatus = (typeof CIRCLE_STATUSES)[number];
 
 export type SearchType = "release" | "circle" | "all";
-
-export type CollectionsLayout = "tree" | "grid";

@@ -3,12 +3,7 @@ import { setResponseStatus } from "@tanstack/react-start/server";
 import { env as cfEnv } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
 
-import {
-	collectionRelease,
-	sharedRelease,
-	sharedReleaseSubmission,
-	uploadRequest,
-} from "db/schema";
+import { sharedRelease, sharedReleaseSubmission, uploadRequest } from "db/schema";
 
 import { extractUrlHost } from "@/utils/links";
 
@@ -227,10 +222,6 @@ export const deleteUnreferencedR2Keys = createServerOnlyFn(async (keys: string[]
 				SELECT unnest(${uploadRequest.images}) AS key
 				FROM ${uploadRequest}
 				WHERE ${uploadRequest.images} && ${keysArray}
-				UNION ALL
-				SELECT unnest(${collectionRelease.images}) AS key
-				FROM ${collectionRelease}
-				WHERE ${collectionRelease.images} && ${keysArray}
 			) AS refs
 			WHERE key = ANY(${keysArray})
 		`);

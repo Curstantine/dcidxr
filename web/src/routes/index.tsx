@@ -13,21 +13,14 @@ import { requireCollectionsAccess } from "@/auth/func";
 
 import { m } from "@/paraglide/messages";
 
-import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { ReleaseLine } from "@/components/collections/release-line";
-import { Empty, EmptyMedia } from "@/components/empty";
 import { FilterSelect } from "@/components/filter-select";
-import { LayoutToggle } from "@/components/layout-toggle";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem, ResultsFallback } from "@/components/results-list";
 import { ActiveFilterBanner, AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
-import {
-	CopyLinksButton,
-	InfoLinksRow,
-	ReleaseCoverThumbnail,
-} from "@/components/sharing/release-card-parts";
+import { CopyLinksButton, InfoLinksRow } from "@/components/sharing/release-card-parts";
 import { SortSelect } from "@/components/sort-select";
 import { StatusIndicator } from "@/components/status-indicator";
 import { toast } from "@/components/toast";
@@ -37,29 +30,19 @@ import { TooltipProvider } from "@/components/tooltip";
 import {
 	circlesInfiniteQueryOptions,
 	circlesRouteSearchInput,
-	collectionReleasesInfiniteQueryOptions,
 	type FetchCirclesShape,
-	type FetchCollectionReleasesShape,
 } from "@/queries/circle";
 import { toggleFavoriteCircle } from "@/queries/favorites";
 import { COLLECTIONS_META_KEYS, serverMetaQueryOptions } from "@/queries/meta";
 import { resolveEffectiveSort } from "@/queries/search-helpers";
 
-import { copyToClipboard } from "@/utils/clipboard";
 import { getSearchTypeItems } from "@/utils/grammar";
 
-import type { CollectionsLayout, SearchType } from "@/types/circle";
+import type { SearchType } from "@/types/circle";
 
-import { useCollectionsLayout } from "@/hooks/use-collections-layout";
 import { useExpandableEntries } from "@/hooks/use-expandable-entries";
 import { useSearchNavigation } from "@/hooks/use-search-navigation";
-import { useShowCovers } from "@/hooks/use-show-covers";
 
-const ImageLightbox = lazy(() =>
-	import("@/components/image-lightbox").then((m) => ({
-		default: m.ImageLightbox,
-	})),
-);
 const CircleFormDialog = lazy(() =>
 	import("@/components/collections/circle-dialogs").then((m) => ({
 		default: m.CircleFormDialog,
@@ -98,20 +81,9 @@ export const Route = createFileRoute("/")({
 
 function RouteComponent() {
 	const { isAdmin, canAccessCollections } = Route.useRouteContext();
-	const [layout, setLayout] = useCollectionsLayout();
-	const [showCovers] = useShowCovers();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editCircleId, setEditCircleId] = useState<number | null>(null);
 	const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
-	const [lightbox, setLightbox] = useState<{
-		title: string;
-		images: string[];
-		index: number;
-	} | null>(null);
-
-	const handleOpenLightbox = (images: string[], title: string) => {
-		setLightbox({ title, images, index: 0 });
-	};
 
 	return (
 		<PageShell
@@ -122,46 +94,16 @@ function RouteComponent() {
 			footer={<ServerMetaFooter keys={COLLECTIONS_META_KEYS} />}
 		>
 			<TooltipProvider delay={250}>
-				<Form
-					isAdmin={isAdmin}
-					layout={layout}
-					onLayoutChange={setLayout}
-					onOpenCreate={() => setCreateOpen(true)}
-				/>
+				<Form isAdmin={isAdmin} onOpenCreate={() => setCreateOpen(true)} />
 
 				<Suspense fallback={<ResultsFallback />}>
-					{layout === "grid" ? (
-						<GridResults
-							isAdmin={isAdmin}
-							showCovers={showCovers}
-							onEdit={(id) => setEditCircleId(id)}
-							onDelete={(circle) => setDeleteTarget(circle)}
-							onOpenLightbox={handleOpenLightbox}
-						/>
-					) : (
-						<TreeResults
-							isAdmin={isAdmin}
-							onEdit={(id) => setEditCircleId(id)}
-							onDelete={(circle) => setDeleteTarget(circle)}
-						/>
-					)}
-				</Suspense>
-			</TooltipProvider>
-
-			{lightbox !== null && (
-				<Suspense fallback={null}>
-					<ImageLightbox
-						open
-						title={lightbox.title}
-						images={lightbox.images}
-						index={lightbox.index}
-						onIndexChange={(nextIndex) =>
-							setLightbox((prev) => (prev ? { ...prev, index: nextIndex } : null))
-						}
-						onClose={() => setLightbox(null)}
+					<TreeResults
+						isAdmin={isAdmin}
+						onEdit={(id) => setEditCircleId(id)}
+						onDelete={(circle) => setDeleteTarget(circle)}
 					/>
 				</Suspense>
-			)}
+			</TooltipProvider>
 
 			{isAdmin && (createOpen || editCircleId !== null) && (
 				<Suspense fallback={null}>
@@ -188,17 +130,7 @@ function RouteComponent() {
 	);
 }
 
-function Form({
-	isAdmin,
-	layout,
-	onLayoutChange,
-	onOpenCreate,
-}: {
-	isAdmin: boolean;
-	layout: CollectionsLayout;
-	onLayoutChange: (next: CollectionsLayout) => void;
-	onOpenCreate: () => void;
-}) {
+function Form({ isAdmin, onOpenCreate }: { isAdmin: boolean; onOpenCreate: () => void }) {
 	const { search, searchType, includeTracks, favoritesOnly, circleId, sort } = Route.useSearch();
 
 	const hasSearch = Boolean(search?.trim());
@@ -237,24 +169,6 @@ function Form({
 					/>
 
 					<div className="flex shrink-0 items-center gap-1 md:order-last">
-						<LayoutToggle<CollectionsLayout>
-							value={layout}
-							ariaLabel={m.collections_layout_aria()}
-							options={[
-								{
-									value: "tree",
-									label: m.collections_layout_tree(),
-									icon: "lucide--list-tree",
-								},
-								{
-									value: "grid",
-									label: m.collections_layout_grid(),
-									icon: "lucide--layout-grid",
-								},
-							]}
-							onValueChange={onLayoutChange}
-						/>
-
 						{isAdmin && (
 							<Button
 								type="button"
@@ -332,17 +246,9 @@ function useFavoriteCircleMutation(favoritesOnly: boolean) {
 				data: { circleId: vars.circleId, favorited: vars.favorited },
 			}),
 		onMutate: async ({ circleId: targetId, favorited }) => {
-			await Promise.all([
-				queryClient.cancelQueries({ queryKey: ["circles"] }),
-				queryClient.cancelQueries({ queryKey: ["collectionReleases"] }),
-			]);
+			await queryClient.cancelQueries({ queryKey: ["circles"] });
 			const previousCircles = queryClient.getQueriesData<InfiniteData<FetchCirclesShape>>({
 				queryKey: ["circles"],
-			});
-			const previousReleases = queryClient.getQueriesData<
-				InfiniteData<FetchCollectionReleasesShape>
-			>({
-				queryKey: ["collectionReleases"],
 			});
 
 			queryClient.setQueriesData<InfiniteData<FetchCirclesShape>>(
@@ -361,32 +267,11 @@ function useFavoriteCircleMutation(favoritesOnly: boolean) {
 				},
 			);
 
-			queryClient.setQueriesData<InfiniteData<FetchCollectionReleasesShape>>(
-				{ queryKey: ["collectionReleases"] },
-				(old) => {
-					if (!old) return old;
-					return {
-						...old,
-						pages: old.pages.map((page) => ({
-							...page,
-							releases: page.releases.map((r) =>
-								r.circleId === targetId ? { ...r, isFavorited: favorited } : r,
-							),
-						})),
-					};
-				},
-			);
-
-			return { previousCircles, previousReleases };
+			return { previousCircles };
 		},
 		onError: (err, _vars, ctx) => {
 			if (ctx?.previousCircles) {
 				for (const [key, value] of ctx.previousCircles) {
-					queryClient.setQueryData(key, value);
-				}
-			}
-			if (ctx?.previousReleases) {
-				for (const [key, value] of ctx.previousReleases) {
 					queryClient.setQueryData(key, value);
 				}
 			}
@@ -399,7 +284,6 @@ function useFavoriteCircleMutation(favoritesOnly: boolean) {
 			void queryClient.invalidateQueries({ queryKey: ["notificationSettings"] });
 			if (favoritesOnly && !vars.favorited) {
 				void queryClient.invalidateQueries({ queryKey: ["circles"] });
-				void queryClient.invalidateQueries({ queryKey: ["collectionReleases"] });
 			}
 		},
 	});
@@ -474,68 +358,6 @@ function TreeResults({
 					onToggle={() => expandable.toggle(circle.id)}
 					onEdit={() => onEdit(circle.id)}
 					onDelete={() => onDelete({ id: circle.id, name: circle.name })}
-				/>
-			))}
-		</InfiniteResultsSection>
-	);
-}
-
-function GridResults({
-	isAdmin,
-	showCovers,
-	onEdit,
-	onDelete,
-	onOpenLightbox,
-}: {
-	isAdmin: boolean;
-	showCovers: boolean;
-	onEdit: (id: number) => void;
-	onDelete: (circle: { id: number; name: string }) => void;
-	onOpenLightbox: (images: string[], title: string) => void;
-}) {
-	const currentSearch = Route.useSearch();
-	const { search, searchType, includeTracks, favoritesOnly, circleId, sort } = currentSearch;
-	const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(
-		collectionReleasesInfiniteQueryOptions({
-			search,
-			searchType,
-			includeTracks,
-			favoritesOnly,
-			circleId,
-			sort,
-		}),
-	);
-	const favoriteMutation = useFavoriteCircleMutation(favoritesOnly);
-
-	const releases = data.pages.flatMap((p) => p.releases);
-
-	return (
-		<InfiniteResultsSection
-			isEmpty={releases.length === 0}
-			emptyMessage={m.collections_empty()}
-			hasNextPage={hasNextPage}
-			isFetchingNextPage={isFetchingNextPage}
-			onFetchNextPage={() => fetchNextPage()}
-			listClassName="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-2"
-		>
-			{releases.map((item, index) => (
-				<CollectionReleaseGridCard
-					key={item.id}
-					item={item}
-					index={index}
-					currentSearch={currentSearch}
-					deferred={index >= 9}
-					showCovers={showCovers}
-					isAdmin={isAdmin}
-					onToggleFavorite={() =>
-						favoriteMutation.mutate({
-							circleId: item.circleId,
-							favorited: !item.isFavorited,
-						})
-					}
-					onEdit={() => onEdit(item.circleId)}
-					onDelete={() => onDelete({ id: item.circleId, name: item.circleName })}
-					onOpenLightbox={onOpenLightbox}
 				/>
 			))}
 		</InfiniteResultsSection>
@@ -670,189 +492,5 @@ function CircleLine({
 				</div>
 			)}
 		</ResultListItem>
-	);
-}
-
-function CollectionReleaseGridCard({
-	item,
-	index,
-	currentSearch,
-	deferred,
-	showCovers,
-	isAdmin,
-	onToggleFavorite,
-	onEdit,
-	onDelete,
-	onOpenLightbox,
-}: {
-	item: FetchCollectionReleasesShape["releases"][number];
-	index: number;
-	currentSearch: ReturnType<typeof Route.useSearch>;
-	deferred?: boolean;
-	showCovers: boolean;
-	isAdmin: boolean;
-	onToggleFavorite: () => void;
-	onEdit: () => void;
-	onDelete: () => void;
-	onOpenLightbox: (images: string[], title: string) => void;
-}) {
-	const handleCopyLink = () => void copyToClipboard(item.megaLink, m.common_copied_links());
-	const overlayTriggerClass =
-		"bg-background/85 backdrop-blur-xs hover:bg-muted dark:bg-background/85 dark:hover:bg-muted";
-
-	const favoriteButton = (overCover: boolean) => (
-		<Button
-			type="button"
-			variant={overCover ? "outline" : "ghost"}
-			size="icon-sm"
-			aria-pressed={item.isFavorited}
-			aria-label={
-				item.isFavorited
-					? m.collections_favorite_remove_aria({ name: item.circleName })
-					: m.collections_favorite_add_aria({ name: item.circleName })
-			}
-			title={
-				item.isFavorited ? m.collections_favorited_title() : m.collections_favorite_title()
-			}
-			onClick={onToggleFavorite}
-			className={cn(
-				overCover && overlayTriggerClass,
-				item.isFavorited
-					? "text-amber-500 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300"
-					: "text-muted-foreground hover:text-foreground",
-			)}
-		>
-			<span className="iconify size-3.5 lucide--star" aria-hidden="true" />
-		</Button>
-	);
-
-	const cardAction = (overCover: boolean) =>
-		isAdmin ? (
-			<AdminCardActions
-				onCopyLinks={handleCopyLink}
-				onEdit={onEdit}
-				editLabel={m.common_edit_item({ name: item.circleName })}
-				onDelete={onDelete}
-				deleteLabel={m.common_delete_item({ name: item.circleName })}
-				triggerClassName={overCover ? overlayTriggerClass : undefined}
-			/>
-		) : (
-			<Button
-				type="button"
-				variant="outline"
-				size="icon-sm"
-				aria-label={m.common_copy_links()}
-				title={m.common_copy_links()}
-				className={overCover ? overlayTriggerClass : undefined}
-				onClick={handleCopyLink}
-			>
-				<span className="iconify lucide--copy" aria-hidden="true" />
-			</Button>
-		);
-
-	return (
-		<li
-			className={cn(
-				"flex flex-col overflow-hidden rounded-md border border-border bg-card",
-				deferred && "sharing-grid-item-deferred",
-			)}
-		>
-			<article className="group/card flex h-full flex-col">
-				{showCovers && (
-					<div className="relative">
-						{item.images.length > 0 ? (
-							<ReleaseCoverThumbnail
-								images={item.images}
-								title={item.name}
-								index={index}
-								variant="card"
-								onOpenLightbox={onOpenLightbox}
-							/>
-						) : (
-							<Empty
-								aria-hidden="true"
-								className="aspect-square w-full shrink-0 gap-0 rounded-none border-b border-border bg-muted/50 p-0 md:p-0"
-							>
-								<EmptyMedia className="mb-0">
-									<span
-										className="iconify size-10 text-muted-foreground/50 lucide--disc-3"
-										aria-hidden="true"
-									/>
-								</EmptyMedia>
-							</Empty>
-						)}
-						{item.isFavorited && (
-							<div className="absolute top-1.5 left-1.5 z-10">
-								{favoriteButton(true)}
-							</div>
-						)}
-						<div className="absolute top-1.5 right-1.5 z-10 flex items-center gap-1 transition-opacity duration-150 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100 can-hover:opacity-0 can-hover:group-hover/card:opacity-100">
-							{!item.isFavorited && favoriteButton(true)}
-							{cardAction(true)}
-						</div>
-					</div>
-				)}
-
-				<div className="flex flex-1 flex-col gap-2 p-2.5">
-					<header className="flex flex-col gap-1.5">
-						<div className="flex items-start justify-between gap-2">
-							<h2 className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug font-medium">
-								<a
-									href={item.megaLink}
-									target="_blank"
-									rel="noopener noreferrer"
-									className="hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-								>
-									{item.name}
-								</a>
-							</h2>
-							{!showCovers && (
-								<div className="flex shrink-0 items-center gap-1">
-									{favoriteButton(false)}
-									{cardAction(false)}
-								</div>
-							)}
-						</div>
-
-						{item.hasMissing && (
-							<div className="flex flex-wrap items-center gap-1">
-								<Badge
-									variant="outline"
-									render={
-										<Link to="/missing" search={{ circleId: item.circleId }} />
-									}
-								>
-									{m.nav_missing()}
-								</Badge>
-							</div>
-						)}
-
-						<Link
-							to="/"
-							search={{ ...currentSearch, circleId: item.circleId }}
-							className="truncate text-xs text-muted-foreground hover:text-foreground hover:underline"
-						>
-							{item.circleName}
-						</Link>
-					</header>
-
-					{item.tracks && item.tracks.length > 0 && (
-						<ul className="max-h-24 space-y-0.5 overflow-y-auto border-t border-border/60 pt-2 text-xs text-muted-foreground">
-							{item.tracks.map((track) => (
-								<li key={track.id} className="truncate" title={track.name}>
-									{track.name}
-								</li>
-							))}
-						</ul>
-					)}
-
-					{item.circleInfoLinks.length > 0 && (
-						<footer className="mt-auto">
-							<InfoLinksRow links={item.circleInfoLinks} />
-						</footer>
-					)}
-				</div>
-			</article>
-		</li>
 	);
 }
