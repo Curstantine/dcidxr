@@ -90,7 +90,7 @@ export const fetchGlobalSearch = createServerFn({ method: "GET" })
 						name: collectionCircle.name,
 						status: collectionCircle.status,
 						statusText: collectionCircle.statusText,
-						releaseCount: sql<number>`(SELECT count(*)::int FROM ${collectionRelease} WHERE ${collectionRelease.circleId} = ${collectionCircle.id})`,
+						releaseCount: sql<number>`(SELECT count(*)::int FROM ${collectionRelease} WHERE ${collectionRelease}.circle_id = ${collectionCircle}.id)`,
 					})
 					.from(collectionCircle)
 					.where(sql`${collectionCircle.searchVector} @@ ${tsQuery}`)
