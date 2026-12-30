@@ -356,10 +356,7 @@ export const uploadSubmissionImages = createServerFn({ method: "POST" })
 		const files = extractFormDataFiles(formData);
 		validateImageFiles(files);
 
-		return await uploadOptimizedImagesToR2(
-			files,
-			() => `submissions/${userId}/${crypto.randomUUID()}.webp`,
-		);
+		return await uploadOptimizedImagesToR2(files);
 	});
 
 const cleanupSubmissionImagesInput = z.object({
@@ -372,7 +369,11 @@ export const cleanupSubmissionImages = createServerFn({ method: "POST" })
 	.handler(async ({ context, data: { keys } }) => {
 		const userId = context.auth.session.user.id;
 		const safeKeys = keys.filter((k) => isOwnedScopedImageKey("submissions", userId, k));
-		await deleteUnreferencedR2Keys(safeKeys);
+		// Content-addressed covers/* keys are intentionally not deleted on form cancel
+		// to avoid racing with concurrent drafts sharing the same SHA-256 object.
+		if (safeKeys.length > 0) {
+			await deleteUnreferencedR2Keys(safeKeys);
+		}
 		return { ok: true };
 	});
 

@@ -3,7 +3,12 @@ import { setResponseStatus } from "@tanstack/react-start/server";
 import { env as cfEnv } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
 
-import { sharedRelease, sharedReleaseSubmission, uploadRequest } from "db/schema";
+import {
+	collectionRelease,
+	sharedRelease,
+	sharedReleaseSubmission,
+	uploadRequest,
+} from "db/schema";
 
 import { extractUrlHost } from "@/utils/links";
 
@@ -18,10 +23,26 @@ import { env } from "@/env";
 const MAX_IMAGE_DIMENSION = 1200;
 const TARGET_IMAGE_BYTES = 500 * 1024;
 const MAX_ANIMATED_IMAGE_BYTES = 2 * 1024 * 1024;
+const CONTENT_ADDRESSED_KEY_RE = /^covers\/[0-9a-f]{2}\/[0-9a-f]{64}\.webp$/;
+
+export function isContentAddressedImageKey(key: string): boolean {
+	return CONTENT_ADDRESSED_KEY_RE.test(key);
+}
+
+export function buildContentAddressedImageKey(sha256Hex: string): string {
+	return `covers/${sha256Hex.slice(0, 2)}/${sha256Hex}.webp`;
+}
+
+async function computeSha256Hex(bytes: ArrayBuffer | Uint8Array): Promise<string> {
+	const buffer = bytes instanceof Uint8Array ? new Uint8Array(bytes).buffer : bytes;
+	const digest = await crypto.subtle.digest("SHA-256", buffer);
+	return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 function isValidChannelImageKey(channel: string, key: string): boolean {
 	return (
-		(key.startsWith(`${channel}/`) ||
+		(isContentAddressedImageKey(key) ||
+			key.startsWith(`${channel}/`) ||
 			key.startsWith("submissions/") ||
 			key.startsWith("requests/")) &&
 		!key.includes("..") &&
@@ -50,7 +71,11 @@ export function validateUserScopedImageKeys(
 	}
 	const existingSet = new Set(existingKeys);
 	for (const key of cleaned) {
-		if (!existingSet.has(key) && !isOwnedScopedImageKey(scope, userId, key)) {
+		if (
+			!existingSet.has(key) &&
+			!isContentAddressedImageKey(key) &&
+			!isOwnedScopedImageKey(scope, userId, key)
+		) {
 			setResponseStatus(403);
 			throw new Error("Invalid cover image reference.");
 		}
@@ -202,6 +227,10 @@ export const deleteUnreferencedR2Keys = createServerOnlyFn(async (keys: string[]
 				SELECT unnest(${uploadRequest.images}) AS key
 				FROM ${uploadRequest}
 				WHERE ${uploadRequest.images} && ${keysArray}
+				UNION ALL
+				SELECT unnest(${collectionRelease.images}) AS key
+				FROM ${collectionRelease}
+				WHERE ${collectionRelease.images} && ${keysArray}
 			) AS refs
 			WHERE key = ANY(${keysArray})
 		`);
@@ -217,14 +246,12 @@ export const deleteUnreferencedR2Keys = createServerOnlyFn(async (keys: string[]
 });
 
 export const uploadOptimizedImagesToR2 = createServerOnlyFn(
-	async (
-		files: File[],
-		buildKey: (index: number) => string,
-	): Promise<{ keys: string[]; urls: string[] }> => {
+	async (files: File[]): Promise<{ keys: string[]; urls: string[] }> => {
 		const r2PublicUrl = env.R2_PUBLIC_URL?.replace(/\/+$/, "");
 		const keys = Array.from<string>({ length: files.length });
 		const urls = Array.from<string>({ length: files.length });
-		const uploadedKeys: string[] = [];
+		const createdKeys: string[] = [];
+		const inFlight = new Map<string, Promise<void>>();
 
 		const UPLOAD_CONCURRENCY = 3;
 		let nextIdx = 0;
@@ -238,24 +265,35 @@ export const uploadOptimizedImagesToR2 = createServerOnlyFn(
 						const file = files[current];
 						const rawBytes = new Uint8Array(await file.arrayBuffer());
 						const optimized = await optimizeUploadedImage(rawBytes);
-						const key = buildKey(current);
+						const hash = await computeSha256Hex(optimized);
+						const key = buildContentAddressedImageKey(hash);
 
-						await cfEnv.ASSETS.put(key, optimized, {
-							httpMetadata: {
-								contentType: "image/webp",
-								cacheControl: "public, max-age=31536000, immutable",
-							},
-						});
+						let uploadPromise = inFlight.get(key);
+						if (!uploadPromise) {
+							uploadPromise = (async () => {
+								const existing = await cfEnv.ASSETS.head(key);
+								if (!existing) {
+									await cfEnv.ASSETS.put(key, optimized, {
+										httpMetadata: {
+											contentType: "image/webp",
+											cacheControl: "public, max-age=31536000, immutable",
+										},
+									});
+									createdKeys.push(key);
+								}
+							})();
+							inFlight.set(key, uploadPromise);
+						}
+						await uploadPromise;
 
-						uploadedKeys.push(key);
 						keys[current] = key;
 						urls[current] = r2PublicUrl ? `${r2PublicUrl}/${key}` : key;
 					}
 				}),
 			);
 		} catch (error) {
-			if (uploadedKeys.length > 0) {
-				await deleteUnreferencedR2Keys(uploadedKeys);
+			if (createdKeys.length > 0) {
+				await deleteUnreferencedR2Keys(createdKeys);
 			}
 			throw error;
 		}

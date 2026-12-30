@@ -31,6 +31,7 @@ import {
 	type SortPageParam,
 	sortOptionSchema,
 } from "./search-helpers";
+import { deleteUnreferencedR2Keys, resolveR2ImageUrls } from "./sharing-images";
 import {
 	deletePendingSync,
 	dispatchPendingSyncWorkflow,
@@ -306,6 +307,7 @@ export const fetchCollectionReleases = createServerFn({ method: "GET" })
 					id: collectionRelease.id,
 					name: collectionRelease.name,
 					megaLink: collectionRelease.megaLink,
+					images: collectionRelease.images,
 					circleId: collectionCircle.id,
 					circleName: collectionCircle.name,
 					circleStatus: collectionCircle.status,
@@ -350,6 +352,7 @@ export const fetchCollectionReleases = createServerFn({ method: "GET" })
 			return {
 				releases: rows.map((row) => ({
 					...row,
+					images: resolveR2ImageUrls(row.images),
 					tracks: includeTracks ? (tracksByRelease?.get(row.id) ?? []) : undefined,
 				})),
 			};
@@ -677,6 +680,7 @@ export const updateCircle = createServerFn({ method: "POST" })
 					id: collectionRelease.id,
 					name: collectionRelease.name,
 					megaLink: collectionRelease.megaLink,
+					images: collectionRelease.images,
 				})
 				.from(collectionRelease)
 				.where(eq(collectionRelease.circleId, data.id));
@@ -709,6 +713,9 @@ export const updateCircle = createServerFn({ method: "POST" })
 			const toDeleteIds = existingReleases
 				.map((r) => r.id)
 				.filter((id) => !incomingIds.has(id));
+			const removedImageKeys = existingReleases
+				.filter((r) => !incomingIds.has(r.id))
+				.flatMap((r) => r.images);
 
 			if (toDeleteIds.length > 0) {
 				await tx
@@ -855,8 +862,12 @@ export const updateCircle = createServerFn({ method: "POST" })
 						})
 					: 0;
 
-			return { ...row, notifiedCount };
+			return { ...row, notifiedCount, removedImageKeys };
 		});
+
+		if (updatedCircle.removedImageKeys.length > 0) {
+			await deleteUnreferencedR2Keys(updatedCircle.removedImageKeys);
+		}
 
 		dispatchPendingSyncWorkflow({
 			source: "circle:update",
@@ -882,6 +893,11 @@ export const deleteCircle = createServerFn({ method: "POST" })
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: { id } }) => {
 		const deleted = await db.transaction(async (tx) => {
+			const releaseImages = await tx
+				.select({ images: collectionRelease.images })
+				.from(collectionRelease)
+				.where(eq(collectionRelease.circleId, id));
+
 			const rows = await tx
 				.delete(collectionCircle)
 				.where(eq(collectionCircle.id, id))
@@ -890,12 +906,16 @@ export const deleteCircle = createServerFn({ method: "POST" })
 			if (rows.length > 0) {
 				await deletePendingSync(tx, { entityType: "collection_circle", entityId: id });
 			}
-			return rows;
+			return { rows, removedImageKeys: releaseImages.flatMap((r) => r.images) };
 		});
 
-		if (deleted.length === 0) {
+		if (deleted.rows.length === 0) {
 			setResponseStatus(404);
 			throw new Error("Circle not found.");
+		}
+
+		if (deleted.removedImageKeys.length > 0) {
+			await deleteUnreferencedR2Keys(deleted.removedImageKeys);
 		}
 
 		return { ok: true };

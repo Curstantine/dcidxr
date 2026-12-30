@@ -328,15 +328,11 @@ export const uploadSharingImages = createServerFn({ method: "POST" })
 			setResponseStatus(400);
 			throw new Error("Invalid sharing channel.");
 		}
-		const channel = parsedChannel.data;
 
 		const files = extractFormDataFiles(formData);
 		validateImageFiles(files);
 
-		return await uploadOptimizedImagesToR2(
-			files,
-			() => `${channel}/manual/${crypto.randomUUID()}.webp`,
-		);
+		return await uploadOptimizedImagesToR2(files);
 	});
 
 const cleanupSharingImagesInput = z.object({
@@ -351,7 +347,11 @@ export const cleanupSharingImages = createServerFn({ method: "POST" })
 		const safeManualKeys = keys.filter(
 			(k) => k.startsWith(`${channel}/manual/`) && !k.includes(".."),
 		);
-		await deleteUnreferencedR2Keys(safeManualKeys);
+		// Content-addressed covers/* keys are intentionally not deleted on form cancel
+		// to avoid racing with concurrent drafts sharing the same SHA-256 object.
+		if (safeManualKeys.length > 0) {
+			await deleteUnreferencedR2Keys(safeManualKeys);
+		}
 		return { ok: true };
 	});
 

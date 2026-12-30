@@ -23,7 +23,11 @@ import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultListItem, ResultsFallback } from "@/components/results-list";
 import { ActiveFilterBanner, AdminCardActions, SearchBar } from "@/components/search-bar";
 import { SearchInput } from "@/components/search-input";
-import { CopyLinksButton, InfoLinksRow } from "@/components/sharing/release-card-parts";
+import {
+	CopyLinksButton,
+	InfoLinksRow,
+	ReleaseCoverThumbnail,
+} from "@/components/sharing/release-card-parts";
 import { SortSelect } from "@/components/sort-select";
 import { StatusIndicator } from "@/components/status-indicator";
 import { toast } from "@/components/toast";
@@ -51,6 +55,11 @@ import { useExpandableEntries } from "@/hooks/use-expandable-entries";
 import { useSearchNavigation } from "@/hooks/use-search-navigation";
 import { useShowCovers } from "@/hooks/use-show-covers";
 
+const ImageLightbox = lazy(() =>
+	import("@/components/image-lightbox").then((m) => ({
+		default: m.ImageLightbox,
+	})),
+);
 const CircleFormDialog = lazy(() =>
 	import("@/components/collections/circle-dialogs").then((m) => ({
 		default: m.CircleFormDialog,
@@ -94,6 +103,15 @@ function RouteComponent() {
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editCircleId, setEditCircleId] = useState<number | null>(null);
 	const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
+	const [lightbox, setLightbox] = useState<{
+		title: string;
+		images: string[];
+		index: number;
+	} | null>(null);
+
+	const handleOpenLightbox = (images: string[], title: string) => {
+		setLightbox({ title, images, index: 0 });
+	};
 
 	return (
 		<PageShell
@@ -118,6 +136,7 @@ function RouteComponent() {
 							showCovers={showCovers}
 							onEdit={(id) => setEditCircleId(id)}
 							onDelete={(circle) => setDeleteTarget(circle)}
+							onOpenLightbox={handleOpenLightbox}
 						/>
 					) : (
 						<TreeResults
@@ -128,6 +147,21 @@ function RouteComponent() {
 					)}
 				</Suspense>
 			</TooltipProvider>
+
+			{lightbox !== null && (
+				<Suspense fallback={null}>
+					<ImageLightbox
+						open
+						title={lightbox.title}
+						images={lightbox.images}
+						index={lightbox.index}
+						onIndexChange={(nextIndex) =>
+							setLightbox((prev) => (prev ? { ...prev, index: nextIndex } : null))
+						}
+						onClose={() => setLightbox(null)}
+					/>
+				</Suspense>
+			)}
 
 			{isAdmin && (createOpen || editCircleId !== null) && (
 				<Suspense fallback={null}>
@@ -451,11 +485,13 @@ function GridResults({
 	showCovers,
 	onEdit,
 	onDelete,
+	onOpenLightbox,
 }: {
 	isAdmin: boolean;
 	showCovers: boolean;
 	onEdit: (id: number) => void;
 	onDelete: (circle: { id: number; name: string }) => void;
+	onOpenLightbox: (images: string[], title: string) => void;
 }) {
 	const currentSearch = Route.useSearch();
 	const { search, searchType, includeTracks, favoritesOnly, circleId, sort } = currentSearch;
@@ -486,6 +522,7 @@ function GridResults({
 				<CollectionReleaseGridCard
 					key={item.id}
 					item={item}
+					index={index}
 					currentSearch={currentSearch}
 					deferred={index >= 9}
 					showCovers={showCovers}
@@ -498,6 +535,7 @@ function GridResults({
 					}
 					onEdit={() => onEdit(item.circleId)}
 					onDelete={() => onDelete({ id: item.circleId, name: item.circleName })}
+					onOpenLightbox={onOpenLightbox}
 				/>
 			))}
 		</InfiniteResultsSection>
@@ -637,6 +675,7 @@ function CircleLine({
 
 function CollectionReleaseGridCard({
 	item,
+	index,
 	currentSearch,
 	deferred,
 	showCovers,
@@ -644,8 +683,10 @@ function CollectionReleaseGridCard({
 	onToggleFavorite,
 	onEdit,
 	onDelete,
+	onOpenLightbox,
 }: {
 	item: FetchCollectionReleasesShape["releases"][number];
+	index: number;
 	currentSearch: ReturnType<typeof Route.useSearch>;
 	deferred?: boolean;
 	showCovers: boolean;
@@ -653,6 +694,7 @@ function CollectionReleaseGridCard({
 	onToggleFavorite: () => void;
 	onEdit: () => void;
 	onDelete: () => void;
+	onOpenLightbox: (images: string[], title: string) => void;
 }) {
 	const handleCopyLink = () => void copyToClipboard(item.megaLink, m.common_copied_links());
 	const overlayTriggerClass =
@@ -718,17 +760,27 @@ function CollectionReleaseGridCard({
 			<article className="group/card flex h-full flex-col">
 				{showCovers && (
 					<div className="relative">
-						<Empty
-							aria-hidden="true"
-							className="aspect-square w-full shrink-0 gap-0 rounded-none border-b border-border bg-muted/50 p-0 md:p-0"
-						>
-							<EmptyMedia className="mb-0">
-								<span
-									className="iconify size-10 text-muted-foreground/50 lucide--disc-3"
-									aria-hidden="true"
-								/>
-							</EmptyMedia>
-						</Empty>
+						{item.images.length > 0 ? (
+							<ReleaseCoverThumbnail
+								images={item.images}
+								title={item.name}
+								index={index}
+								variant="card"
+								onOpenLightbox={onOpenLightbox}
+							/>
+						) : (
+							<Empty
+								aria-hidden="true"
+								className="aspect-square w-full shrink-0 gap-0 rounded-none border-b border-border bg-muted/50 p-0 md:p-0"
+							>
+								<EmptyMedia className="mb-0">
+									<span
+										className="iconify size-10 text-muted-foreground/50 lucide--disc-3"
+										aria-hidden="true"
+									/>
+								</EmptyMedia>
+							</Empty>
+						)}
 						{item.isFavorited && (
 							<div className="absolute top-1.5 left-1.5 z-10">
 								{favoriteButton(true)}
