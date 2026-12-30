@@ -154,7 +154,10 @@ func (c *Checker) checkMEGA(ctx context.Context, rawURL string) Result {
 	if err == nil {
 		return Result{Status: model.LinkStatusAlive}
 	}
-	if errors.Is(err, mega.ErrInvalidURL) || errors.Is(err, mega.ErrBadKey) || errors.Is(err, mega.ErrNodeNotFound) {
+	if errors.Is(err, mega.ErrInvalidURL) ||
+		errors.Is(err, mega.ErrBadKey) ||
+		errors.Is(err, mega.ErrNodeNotFound) ||
+		errors.Is(err, mega.ErrEmptyFolder) {
 		return Result{Status: model.LinkStatusDead, Reason: err.Error()}
 	}
 	if errors.Is(err, mega.ErrHashcash) {

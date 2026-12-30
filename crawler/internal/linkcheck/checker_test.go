@@ -79,9 +79,38 @@ func TestCheckerMEGA(t *testing.T) {
 	cipher.NewCBCEncrypter(block, make([]byte, aes.BlockSize)).CryptBlocks(enc, plain)
 	at := base64.RawURLEncoding.EncodeToString(enc)
 
+	folderNodeKey := []byte("nodekey123456789")
+	encFolderNodeKey := make([]byte, len(folderNodeKey))
+	block.Encrypt(encFolderNodeKey, folderNodeKey)
+	folderBlock, _ := aes.NewCipher(folderNodeKey)
+	rootPlain := make([]byte, 32)
+	copy(rootPlain, `MEGA{"n":"Album Folder"}`)
+	rootATBytes := make([]byte, len(rootPlain))
+	cipher.NewCBCEncrypter(folderBlock, make([]byte, aes.BlockSize)).CryptBlocks(rootATBytes, rootPlain)
+	rootAT := base64.RawURLEncoding.EncodeToString(rootATBytes)
+	encNodeKeyB64 := base64.RawURLEncoding.EncodeToString(encFolderNodeKey)
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var reqs []map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&reqs)
+		if reqs[0]["a"] == "f" {
+			switch r.URL.Query().Get("n") {
+			case "emptyDir":
+				_ = json.NewEncoder(w).Encode([]any{map[string]any{
+					"f": []map[string]any{
+						{"h": "rootH", "p": "", "t": 1, "a": rootAT, "k": "rootH:" + encNodeKeyB64},
+					},
+				}})
+			case "filledDir":
+				_ = json.NewEncoder(w).Encode([]any{map[string]any{
+					"f": []map[string]any{
+						{"h": "rootH", "p": "", "t": 1, "a": rootAT, "k": "rootH:" + encNodeKeyB64},
+						{"h": "file1", "p": "rootH", "t": 0, "s": 123, "a": "ignored", "k": ""},
+					},
+				}})
+			}
+			return
+		}
 		switch reqs[0]["p"] {
 		case "alive1":
 			_ = json.NewEncoder(w).Encode([]any{map[string]any{"s": 100, "at": at}})
@@ -105,6 +134,12 @@ func TestCheckerMEGA(t *testing.T) {
 	}
 	if r := c.Check(t.Context(), "https://mega.nz/file/dead1#"+keyB64); r.Status != model.LinkStatusDead {
 		t.Errorf("dead MEGA = %+v", r)
+	}
+	if r := c.Check(t.Context(), "https://mega.nz/folder/emptyDir#"+keyB64); r.Status != model.LinkStatusDead || !strings.Contains(r.Reason, "no files") {
+		t.Errorf("empty folder MEGA = %+v, want dead with no files reason", r)
+	}
+	if r := c.Check(t.Context(), "https://mega.nz/folder/filledDir#"+keyB64); r.Status != model.LinkStatusAlive {
+		t.Errorf("filled folder MEGA = %+v, want alive", r)
 	}
 	if r := c.Check(t.Context(), "https://mega.nz/file/rate1#"+keyB64); r.Status != model.LinkStatusUnknown || !r.RateLimited {
 		t.Errorf("ratelimited MEGA = %+v", r)

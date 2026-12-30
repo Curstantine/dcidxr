@@ -141,11 +141,38 @@ func TestCheckPublicLink(t *testing.T) {
 				w.WriteHeader(http.StatusPaymentRequired)
 			}
 		case "f":
-			if r.URL.Query().Get("n") == "aliveFolder" {
+			switch r.URL.Query().Get("n") {
+			case "aliveFolder":
 				_ = json.NewEncoder(w).Encode([]any{map[string]any{
 					"f": []map[string]any{
 						{"h": "rootH", "p": "", "t": 1, "a": rootAT, "k": "rootH:" + encNodeKey},
 						{"h": "child1", "p": "rootH", "t": 0, "s": 512, "a": "ignored", "k": ""},
+					},
+				}})
+				return
+			case "nestedFolder":
+				_ = json.NewEncoder(w).Encode([]any{map[string]any{
+					"f": []map[string]any{
+						{"h": "rootH", "p": "", "t": 1, "a": rootAT, "k": "rootH:" + encNodeKey},
+						{"h": "sub1", "p": "rootH", "t": 1, "a": "ignored", "k": ""},
+						{"h": "subEmpty", "p": "rootH", "t": 1, "a": "ignored", "k": ""},
+						{"h": "deepFile", "p": "sub1", "t": 0, "s": 256, "a": "ignored", "k": ""},
+					},
+				}})
+				return
+			case "emptyFolder":
+				_ = json.NewEncoder(w).Encode([]any{map[string]any{
+					"f": []map[string]any{
+						{"h": "rootH", "p": "", "t": 1, "a": rootAT, "k": "rootH:" + encNodeKey},
+					},
+				}})
+				return
+			case "emptySubfolders":
+				_ = json.NewEncoder(w).Encode([]any{map[string]any{
+					"f": []map[string]any{
+						{"h": "rootH", "p": "", "t": 1, "a": rootAT, "k": "rootH:" + encNodeKey},
+						{"h": "sub1", "p": "rootH", "t": 1, "a": "ignored", "k": ""},
+						{"h": "sub2", "p": "sub1", "t": 1, "a": "ignored", "k": ""},
 					},
 				}})
 				return
@@ -178,6 +205,21 @@ func TestCheckPublicLink(t *testing.T) {
 	}
 	if err := client.CheckPublicLink(t.Context(), "https://mega.nz/folder/aliveFolder#"+folderKeyB64+"/file/missingChild"); !errors.Is(err, ErrNodeNotFound) {
 		t.Errorf("missing child err = %v, want ErrNodeNotFound", err)
+	}
+	if err := client.CheckPublicLink(t.Context(), "https://mega.nz/folder/nestedFolder#"+folderKeyB64); err != nil {
+		t.Errorf("nested folder CheckPublicLink error: %v", err)
+	}
+	if err := client.CheckPublicLink(t.Context(), "https://mega.nz/#F!nestedFolder!"+folderKeyB64+"!sub1"); err != nil {
+		t.Errorf("non-empty subfolder CheckPublicLink error: %v", err)
+	}
+	if err := client.CheckPublicLink(t.Context(), "https://mega.nz/#F!nestedFolder!"+folderKeyB64+"!subEmpty"); !errors.Is(err, ErrEmptyFolder) {
+		t.Errorf("empty subfolder err = %v, want ErrEmptyFolder", err)
+	}
+	if err := client.CheckPublicLink(t.Context(), "https://mega.nz/folder/emptyFolder#"+folderKeyB64); !errors.Is(err, ErrEmptyFolder) {
+		t.Errorf("empty folder err = %v, want ErrEmptyFolder", err)
+	}
+	if err := client.CheckPublicLink(t.Context(), "https://mega.nz/folder/emptySubfolders#"+folderKeyB64); !errors.Is(err, ErrEmptyFolder) {
+		t.Errorf("folder with only empty subfolders err = %v, want ErrEmptyFolder", err)
 	}
 }
 

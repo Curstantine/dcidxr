@@ -38,6 +38,9 @@ var ErrBadKey = errors.New("mega: invalid or mismatched decryption key")
 // ErrNodeNotFound indicates a referenced child node was not found inside the public folder.
 var ErrNodeNotFound = errors.New("mega: node (file or folder) not found in folder")
 
+// ErrEmptyFolder indicates a public MEGA folder contains no files.
+var ErrEmptyFolder = errors.New("mega: folder contains no files")
+
 // APIError represents a negative numeric error code returned by MEGA's API.
 type APIError struct {
 	Code    int
@@ -451,8 +454,38 @@ func findRootFolderNode(nodes []apiNode) *apiNode {
 	return nil
 }
 
-// CheckPublicLink verifies that a public MEGA file or folder link exists and its root
-// attributes decrypt with the URL key, without constructing or decrypting full folder trees.
+func folderHasFile(nodes []apiNode, rootHandle string) bool {
+	children := make(map[string][]int)
+	for i := range nodes {
+		if nodes[i].H == rootHandle {
+			continue
+		}
+		children[nodes[i].P] = append(children[nodes[i].P], i)
+	}
+
+	stack := []string{rootHandle}
+	visited := map[string]struct{}{rootHandle: {}}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, idx := range children[cur] {
+			child := &nodes[idx]
+			if child.T == 0 {
+				return true
+			}
+			if _, seen := visited[child.H]; seen {
+				continue
+			}
+			visited[child.H] = struct{}{}
+			stack = append(stack, child.H)
+		}
+	}
+	return false
+}
+
+// CheckPublicLink verifies that a public MEGA file or folder link exists, its root
+// attributes decrypt with the URL key, and any target folder contains at least one file,
+// without constructing or decrypting full folder trees.
 func (c *Client) CheckPublicLink(ctx context.Context, rawLink string) error {
 	parsed, rootKey, err := parsePublicLink(rawLink)
 	if err != nil {
@@ -483,16 +516,24 @@ func (c *Client) CheckPublicLink(ctx context.Context, rawLink string) error {
 	}
 
 	if parsed.LoadedFile != "" {
-		found := false
+		var target *apiNode
 		for i := range fr.F {
 			if fr.F[i].H == parsed.LoadedFile {
-				found = true
+				target = &fr.F[i]
 				break
 			}
 		}
-		if !found {
+		if target == nil {
 			return ErrNodeNotFound
 		}
+		if target.T != 0 && !folderHasFile(fr.F, target.H) {
+			return ErrEmptyFolder
+		}
+		return nil
+	}
+
+	if !folderHasFile(fr.F, rootFolder.H) {
+		return ErrEmptyFolder
 	}
 
 	return nil
