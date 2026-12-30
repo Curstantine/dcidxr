@@ -108,13 +108,13 @@ func TestDiffReleasesAndTracksCovers(t *testing.T) {
 		{Name: "Album", Link: "https://mega.nz/folder/R#K/folder/1"},
 	}
 
-	// When covers.json is absent, existing images are preserved with no update.
+	// When images.json is absent, existing images are preserved with no update.
 	diffNoIndex := diffReleasesAndTracks(1, incoming, existing, nil, false, nil)
 	if diffNoIndex.hasChanges() {
 		t.Fatalf("expected no changes when hasCoversIndex=false, got %+v", diffNoIndex)
 	}
 
-	// When covers.json is present and differs, updateImages is true.
+	// When images.json is present and differs, updateImages is true.
 	next := map[string][]string{
 		"https://mega.nz/folder/R#K/folder/1": {"covers/bb/new.webp"},
 	}

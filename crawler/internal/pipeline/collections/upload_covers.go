@@ -62,9 +62,9 @@ func UploadCovers(ctx context.Context, cfg config.Config, inputArg, outputArg, m
 	releasesPath := cfg.ResolvePath(inputArg, "dist/collections/releases.json")
 	manifestPath := manifestPathOverride
 	if manifestPath == "" {
-		manifestPath = filepath.Join(filepath.Dir(releasesPath), "covers-manifest.json")
+		manifestPath = filepath.Join(filepath.Dir(releasesPath), "images-manifest.json")
 	}
-	outputPath := cfg.ResolvePath(outputArg, "dist/collections/covers.json")
+	outputPath := cfg.ResolvePath(outputArg, "dist/collections/images.json")
 	manifestBaseDir := filepath.Dir(manifestPath)
 
 	releasesPayload, err := jsonfile.Read[model.CrawlOutputPayload](releasesPath)

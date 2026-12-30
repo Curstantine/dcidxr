@@ -1037,7 +1037,7 @@ func buildWeightedChunks(groups []model.CrawledGroup, maxCircles, maxWeight int)
 
 func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool *pgxpool.Pool) error {
 	inputPath := cfg.ResolvePath(inputArg, "dist/collections/releases.json")
-	coversIndexPath := filepath.Join(filepath.Dir(inputPath), "covers.json")
+	coversIndexPath := filepath.Join(filepath.Dir(inputPath), "images.json")
 
 	input, err := jsonfile.Read[model.CrawlOutputPayload](inputPath)
 	if err != nil {
@@ -1058,7 +1058,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 			coversByReleaseLink = make(map[string][]string)
 		}
 	} else {
-		slog.Info("no covers.json found; preserving existing DB images for collection releases", "path", coversIndexPath)
+		slog.Info("no images.json found; preserving existing DB images for collection releases", "path", coversIndexPath)
 	}
 
 	circles := make([]model.CrawledGroup, 0, len(input.Groups))

@@ -75,7 +75,7 @@ type coverDownloadTask struct {
 
 func DownloadCovers(ctx context.Context, cfg config.Config, inputArg, outputArg string) (string, error) {
 	inputPath := cfg.ResolvePath(inputArg, "dist/collections/releases.json")
-	manifestPath := cfg.ResolvePath(outputArg, "dist/collections/covers-manifest.json")
+	manifestPath := cfg.ResolvePath(outputArg, "dist/collections/images-manifest.json")
 	manifestBaseDir := filepath.Dir(manifestPath)
 	cacheDir := sharedCoversCacheDir(manifestBaseDir)
 
@@ -143,7 +143,7 @@ func DownloadCovers(ctx context.Context, cfg config.Config, inputArg, outputArg 
 
 		if err := jsonfile.Write(manifestPath, snap); err != nil {
 			manifestDirty.Store(true)
-			slog.Warn("collections covers manifest flush failed", "err", err)
+			slog.Warn("collections images manifest flush failed", "err", err)
 			return
 		}
 		manifestExisted = true
