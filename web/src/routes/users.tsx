@@ -7,7 +7,7 @@ import { requireAdmin } from "@/auth/func";
 import { m } from "@/paraglide/messages";
 
 import { Button } from "@/components/button";
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/empty";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell } from "@/components/page-shell";
 import { ResultsFallback } from "@/components/results-list";
@@ -281,6 +281,7 @@ function UsersList({
 							<span className="iconify lucide--users" aria-hidden="true" />
 						</EmptyMedia>
 						<EmptyTitle>{m.users_empty()}</EmptyTitle>
+						<EmptyDescription>{m.common_empty_filter_hint()}</EmptyDescription>
 					</EmptyHeader>
 				</Empty>
 			)}

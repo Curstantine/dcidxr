@@ -613,5 +613,6 @@
 	],
 	"sharing_layout_aria": "Layout",
 	"sharing_layout_list": "List",
-	"sharing_layout_grid": "Grid"
+	"sharing_layout_grid": "Grid",
+	"common_empty_filter_hint": "Try adjusting your search or filters."
 }

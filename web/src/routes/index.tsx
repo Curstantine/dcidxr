@@ -327,6 +327,7 @@ function Results({
 	return (
 		<InfiniteResultsSection
 			isEmpty={circles.length === 0}
+			emptyMessage={m.collections_empty()}
 			hasNextPage={hasNextPage}
 			isFetchingNextPage={isFetchingNextPage}
 			onFetchNextPage={() => fetchNextPage()}

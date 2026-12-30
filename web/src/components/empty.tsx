@@ -20,14 +20,14 @@ function EmptyHeader({ className, ...props }: ComponentProps<"div">) {
 	return (
 		<div
 			data-slot="empty-header"
-			className={cn("flex max-w-sm flex-col items-center gap-1.5 text-center", className)}
+			className={cn("flex max-w-sm flex-col items-center gap-0.5 text-center", className)}
 			{...props}
 		/>
 	);
 }
 
 const emptyMediaVariants = cva(
-	"mb-1 flex shrink-0 items-center justify-center [&_:is(svg,.iconify)]:pointer-events-none [&_:is(svg,.iconify)]:shrink-0",
+	"mb-1.5 flex shrink-0 items-center justify-center [&_:is(svg,.iconify)]:pointer-events-none [&_:is(svg,.iconify)]:shrink-0",
 	{
 		variants: {
 			variant: {

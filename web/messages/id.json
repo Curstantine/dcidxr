@@ -609,5 +609,6 @@
 	],
 	"sharing_layout_aria": "Tata letak",
 	"sharing_layout_list": "Daftar",
-	"sharing_layout_grid": "Kisi"
+	"sharing_layout_grid": "Kisi",
+	"common_empty_filter_hint": "Coba sesuaikan pencarian atau filter Anda."
 }

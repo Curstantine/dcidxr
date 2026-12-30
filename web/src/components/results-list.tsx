@@ -3,7 +3,7 @@ import { cn } from "cn";
 import { m } from "@/paraglide/messages";
 
 import { Button } from "@/components/button";
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/empty";
 
 import type { ReactNode } from "react";
 
@@ -11,6 +11,7 @@ type InfiniteResultsSectionProps = {
 	id?: string;
 	isEmpty: boolean;
 	emptyMessage?: string;
+	emptyDescription?: string | null;
 	hasNextPage: boolean;
 	isFetchingNextPage: boolean;
 	onFetchNextPage: () => void;
@@ -22,12 +23,16 @@ export function InfiniteResultsSection({
 	id = "results",
 	isEmpty,
 	emptyMessage,
+	emptyDescription,
 	hasNextPage,
 	isFetchingNextPage,
 	onFetchNextPage,
 	listClassName,
 	children,
 }: InfiniteResultsSectionProps) {
+	const resolvedDescription =
+		emptyDescription === undefined ? m.common_empty_filter_hint() : emptyDescription;
+
 	return (
 		<section id={id} tabIndex={-1} className="mt-1 flex flex-col gap-2">
 			{isEmpty && !hasNextPage ? (
@@ -37,6 +42,9 @@ export function InfiniteResultsSection({
 							<span className="iconify lucide--search-x" aria-hidden="true" />
 						</EmptyMedia>
 						<EmptyTitle>{emptyMessage ?? m.common_no_more_results()}</EmptyTitle>
+						{resolvedDescription && (
+							<EmptyDescription>{resolvedDescription}</EmptyDescription>
+						)}
 					</EmptyHeader>
 				</Empty>
 			) : (

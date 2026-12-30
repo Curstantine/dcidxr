@@ -360,6 +360,7 @@ function SubmissionsContent({
 				id="submissions"
 				isEmpty={submissions.length === 0}
 				emptyMessage={isAdmin ? m.submissions_empty_admin() : m.submissions_empty_user()}
+				emptyDescription={isAdmin ? undefined : null}
 				hasNextPage={hasNextPage}
 				isFetchingNextPage={isFetchingNextPage}
 				onFetchNextPage={() => fetchNextPage()}
