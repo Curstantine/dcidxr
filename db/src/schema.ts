@@ -171,11 +171,18 @@ export const collectionRelease = pgTable(
 		id: serial("id").primaryKey(),
 		name: text("name").notNull(),
 		megaLink: text("mega_link").notNull(),
+		images: text("images")
+			.array()
+			.notNull()
+			.default(sql`ARRAY[]::text[]`),
 		circleId: integer("circle_id")
 			.notNull()
 			.references(() => collectionCircle.id, { onDelete: "cascade" }),
 	},
-	(table) => [index("collection_releases_circle_id_id_idx").on(table.circleId, table.id)],
+	(table) => [
+		index("collection_releases_circle_id_id_idx").on(table.circleId, table.id),
+		index("collection_releases_images_gin_idx").using("gin", table.images),
+	],
 );
 
 export const collectionTrack = pgTable(
