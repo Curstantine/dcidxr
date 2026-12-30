@@ -1,6 +1,6 @@
 export const THEMES = [
-	{ value: "default", label: "Default" },
 	{ value: "graphite", label: "Graphite" },
+	{ value: "pitch-black", label: "Pitch Black" },
 	{ value: "claude", label: "Claude Pro Max" },
 	{ value: "sonokai", label: "Sonokai" },
 ] as const;
@@ -8,7 +8,7 @@ export const THEMES = [
 export type Theme = (typeof THEMES)[number]["value"];
 
 export const THEME_STORAGE_KEY = "dcidxr:theme";
-export const THEME_DEFAULT = "default";
+export const THEME_DEFAULT: Theme = "graphite";
 
 export function isTheme(value: unknown): value is Theme {
 	return THEMES.some((t) => t.value === value);

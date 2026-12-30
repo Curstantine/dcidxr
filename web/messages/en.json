@@ -3,7 +3,6 @@
 	"site_name": "Doujin Cafe Indexer",
 	"locale_selector_label": "Language",
 	"theme_selector_label": "Theme",
-	"theme_default": "Default",
 	"font_selector_label": "Font",
 	"font_default": "Default",
 	"font_system": "System",

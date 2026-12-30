@@ -4,7 +4,14 @@ import { m } from "@/paraglide/messages";
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/select";
 
-import { applyTheme, isTheme, readStoredTheme, THEMES, type Theme } from "@/utils/theme";
+import {
+	applyTheme,
+	isTheme,
+	readStoredTheme,
+	THEME_DEFAULT,
+	THEMES,
+	type Theme,
+} from "@/utils/theme";
 
 const listeners = new Set<() => void>();
 
@@ -14,10 +21,10 @@ function subscribe(listener: () => void) {
 }
 
 export function ThemeSelector() {
-	const theme = useSyncExternalStore<Theme>(subscribe, readStoredTheme, () => "default");
+	const theme = useSyncExternalStore<Theme>(subscribe, readStoredTheme, () => THEME_DEFAULT);
 	const items = THEMES.map((t) => ({
 		value: t.value,
-		label: t.value === "default" ? m.theme_default() : t.label,
+		label: t.label,
 	}));
 
 	return (
