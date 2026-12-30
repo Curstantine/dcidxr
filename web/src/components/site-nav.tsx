@@ -1,25 +1,17 @@
-import {
-	closestCenter,
-	DndContext,
-	type DragEndEvent,
-	KeyboardSensor,
-	PointerSensor,
-	useSensor,
-	useSensors,
-} from "@dnd-kit/core";
-import {
-	arrayMove,
-	horizontalListSortingStrategy,
-	SortableContext,
-	sortableKeyboardCoordinates,
-	useSortable,
-	verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import {
+	lazy,
+	type MouseEvent,
+	type ReactNode,
+	Suspense,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 
 import { authClient } from "@/auth/client";
 
@@ -37,11 +29,16 @@ import {
 	getNavOrderSnapshot,
 	getServerNavOrderSnapshot,
 	parseNavOrder,
-	saveNavOrder,
 	subscribeNavOrder,
 } from "@/utils/nav-order";
 
 import { unregisterCurrentDevicePushOnLogout } from "@/hooks/use-push-notifications";
+
+const SortableNavItems = lazy(() =>
+	import("@/components/site-nav-sortable").then((mod) => ({
+		default: mod.SortableNavItems,
+	})),
+);
 
 export type SiteNavCurrent =
 	| "index"
@@ -61,7 +58,7 @@ type SiteNavProps = {
 	canAccessCollections?: boolean;
 };
 
-type NavItem = {
+export type NavItem = {
 	key: SiteNavCurrent;
 	to:
 		| "/"
@@ -112,59 +109,64 @@ function getBaseNavItems(canAccessCollections: boolean): readonly NavItem[] {
 	return items;
 }
 
-function SortableNavItem({
+export function NavItemLink({
 	item,
 	current,
 	isAdmin,
 	pendingCount,
-	onNavigate,
-	shouldSuppressClick,
+	onClick,
 }: {
 	item: NavItem;
 	current?: SiteNavCurrent;
 	isAdmin?: boolean;
 	pendingCount?: number;
-	onNavigate: () => void;
-	shouldSuppressClick: () => boolean;
+	onClick: (e: MouseEvent<HTMLAnchorElement>) => void;
 }) {
-	const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-		id: item.key,
-	});
-	const { role: _role, tabIndex: _tabIndex, ...sortableAttributes } = attributes;
-
 	return (
-		<li
-			ref={setNodeRef}
-			style={{ transform: CSS.Translate.toString(transform), transition }}
-			className={cn("shrink-0 whitespace-nowrap", isDragging && "relative z-10 opacity-80")}
-			{...sortableAttributes}
-			{...listeners}
+		<Link
+			to={item.to}
+			draggable={false}
+			aria-current={current === item.key ? "page" : undefined}
+			onClick={onClick}
+			className={cn(
+				"flex items-center gap-1 rounded-sm px-1.5 py-1 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring sm:py-0.5 aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground forced-colors:aria-[current=page]:outline-2 forced-colors:aria-[current=page]:-outline-offset-2 forced-colors:aria-[current=page]:outline-[Highlight]",
+				current !== item.key && "text-muted-foreground hover:text-foreground",
+			)}
 		>
-			<Link
-				to={item.to}
-				draggable={false}
-				aria-current={current === item.key ? "page" : undefined}
-				onClick={(e) => {
-					if (shouldSuppressClick()) {
-						e.preventDefault();
-						return;
-					}
-					onNavigate();
-				}}
-				className={cn(
-					"flex items-center gap-1 rounded-sm px-1.5 py-1 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring sm:py-0.5 aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground forced-colors:aria-[current=page]:outline-2 forced-colors:aria-[current=page]:-outline-offset-2 forced-colors:aria-[current=page]:outline-[Highlight]",
-					current !== item.key && "text-muted-foreground hover:text-foreground",
-				)}
-			>
-				<span>{item.label}</span>
-				{item.key === "submissions" && isAdmin && (pendingCount ?? 0) > 0 && (
-					<span className="text-muted-foreground">
-						[{(pendingCount ?? 0) > 99 ? "99+" : pendingCount}]
-					</span>
-				)}
-			</Link>
-		</li>
+			<span>{item.label}</span>
+			{item.key === "submissions" && isAdmin && (pendingCount ?? 0) > 0 && (
+				<span className="text-muted-foreground">
+					[{(pendingCount ?? 0) > 99 ? "99+" : pendingCount}]
+				</span>
+			)}
+		</Link>
 	);
+}
+
+function StaticNavItems({
+	items,
+	current,
+	isAdmin,
+	pendingCount,
+	onNavigate,
+}: {
+	items: readonly NavItem[];
+	current?: SiteNavCurrent;
+	isAdmin?: boolean;
+	pendingCount?: number;
+	onNavigate: () => void;
+}) {
+	return items.map((item) => (
+		<li key={item.key} className="shrink-0 whitespace-nowrap">
+			<NavItemLink
+				item={item}
+				current={current}
+				isAdmin={isAdmin}
+				pendingCount={pendingCount}
+				onClick={onNavigate}
+			/>
+		</li>
+	));
 }
 
 export function SiteNav({ current, title, isAdmin, canAccessCollections = false }: SiteNavProps) {
@@ -175,7 +177,6 @@ export function SiteNav({ current, title, isAdmin, canAccessCollections = false 
 		enabled: Boolean(isAdmin),
 	});
 	const menuId = useId();
-	const dndId = useId();
 	const headerRef = useRef<HTMLElement>(null);
 	const navRef = useRef<HTMLElement>(null);
 	const menuRef = useRef<HTMLUListElement>(null);
@@ -187,20 +188,6 @@ export function SiteNav({ current, title, isAdmin, canAccessCollections = false 
 		getServerNavOrderSnapshot,
 	);
 	const order = parseNavOrder(orderRaw);
-	const justDraggedRef = useRef(false);
-	const dragResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-	const sensors = useSensors(
-		useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-		useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-	);
-
-	useEffect(() => {
-		return () => {
-			if (dragResetTimerRef.current !== null) {
-				clearTimeout(dragResetTimerRef.current);
-			}
-		};
-	}, []);
 
 	useEffect(() => {
 		const header = headerRef.current;
@@ -270,25 +257,6 @@ export function SiteNav({ current, title, isAdmin, canAccessCollections = false 
 		? [...baseItems, { key: "users", to: "/users", label: m.nav_users() }]
 		: baseItems;
 	const items = applyNavOrder(defaultItems, order);
-
-	const handleDragEnd = ({ active, over }: DragEndEvent) => {
-		justDraggedRef.current = true;
-		if (dragResetTimerRef.current !== null) {
-			clearTimeout(dragResetTimerRef.current);
-		}
-		dragResetTimerRef.current = setTimeout(() => {
-			dragResetTimerRef.current = null;
-			justDraggedRef.current = false;
-		}, 0);
-		if (!over || active.id === over.id) return;
-		const keys = items.map((i) => i.key as string);
-		const next = arrayMove(
-			keys,
-			keys.indexOf(String(active.id)),
-			keys.indexOf(String(over.id)),
-		);
-		saveNavOrder(next);
-	};
 
 	const closeMenu = () => {
 		setFallbackOpen(false);
@@ -389,31 +357,35 @@ export function SiteNav({ current, title, isAdmin, canAccessCollections = false 
 					data-fallback-open={!isWide && fallbackOpen ? "true" : undefined}
 					className="fixed inset-auto start-2 [inset-block-start:4.5rem] mt-1 overflow-auto rounded-md border border-border bg-popover p-1.5 text-popover-foreground shadow-[0_8px_24px_oklch(0_0_0/20%)] [block-size:fit-content] [inline-size:min(80dvw,14rem)] [max-block-size:calc(100dvh-4rem)] [max-inline-size:calc(100dvw-1rem)] group-[.is-wide]/header:static group-[.is-wide]/header:m-0 group-[.is-wide]/header:flex group-[.is-wide]/header:items-center group-[.is-wide]/header:gap-1 group-[.is-wide]/header:overflow-visible group-[.is-wide]/header:rounded-none group-[.is-wide]/header:border-0 group-[.is-wide]/header:bg-transparent group-[.is-wide]/header:p-0 group-[.is-wide]/header:text-inherit group-[.is-wide]/header:shadow-none group-[.is-wide]/header:[block-size:auto] group-[.is-wide]/header:[inline-size:auto] group-[.is-wide]/header:[max-block-size:none] group-[.is-wide]/header:[max-inline-size:none] group-[.is-wide]/header:backdrop:hidden group-[:not(.is-wide)]/header:data-[fallback-open=true]:block supports-[anchor-name:--a]:[inset-block-start:anchor(--menu-button_bottom)] group-[:not(.is-wide)]/header:[&:not([popover])]:hidden"
 				>
-					<DndContext
-						id={dndId}
-						sensors={sensors}
-						collisionDetection={closestCenter}
-						onDragEnd={handleDragEnd}
-					>
-						<SortableContext
-							items={items.map((i) => i.key)}
-							strategy={
-								isWide ? horizontalListSortingStrategy : verticalListSortingStrategy
-							}
-						>
-							{items.map((item) => (
-								<SortableNavItem
-									key={item.key}
-									item={item}
+					{isWide ? (
+						<Suspense
+							fallback={
+								<StaticNavItems
+									items={items}
 									current={current}
 									isAdmin={isAdmin}
 									pendingCount={pendingCount}
 									onNavigate={closeMenu}
-									shouldSuppressClick={() => justDraggedRef.current}
 								/>
-							))}
-						</SortableContext>
-					</DndContext>
+							}
+						>
+							<SortableNavItems
+								items={items}
+								current={current}
+								isAdmin={isAdmin}
+								pendingCount={pendingCount}
+								onNavigate={closeMenu}
+							/>
+						</Suspense>
+					) : (
+						<StaticNavItems
+							items={items}
+							current={current}
+							isAdmin={isAdmin}
+							pendingCount={pendingCount}
+							onNavigate={closeMenu}
+						/>
+					)}
 				</ul>
 			</nav>
 		</header>
