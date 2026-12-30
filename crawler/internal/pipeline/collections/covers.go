@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	DefaultMaxCoversPerRelease = 4
+	DefaultMaxCoversPerRelease = 1
 	maxCoverDownloadBytes      = 20 << 20 // 20 MiB
 )
 
