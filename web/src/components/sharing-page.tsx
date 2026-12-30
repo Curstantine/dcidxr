@@ -627,8 +627,6 @@ function SharedReleaseGridCard({
 }) {
 	const created = formatDateDisplay(item.createdAt);
 	const displayTitle = formatReleaseDisplayTitle(item);
-	const liveUrls = item.downloadLinks.filter((l) => l.status !== "dead").map((l) => l.url);
-	const copyUrls = liveUrls.length > 0 ? liveUrls : item.downloadLinks.map((l) => l.url);
 
 	return (
 		<li
@@ -723,17 +721,16 @@ function SharedReleaseGridCard({
 							)}
 						</div>
 
-						<div className="flex shrink-0 items-center gap-1">
-							<CopyLinksButton urls={copyUrls} compact />
-							{isAdmin && (
+						{isAdmin && (
+							<div className="flex shrink-0 items-center gap-1">
 								<AdminCardActions
 									onEdit={() => onEdit(item)}
 									editLabel={m.common_edit_item({ name: displayTitle })}
 									onDelete={() => onDelete(item)}
 									deleteLabel={m.common_delete_item({ name: displayTitle })}
 								/>
-							)}
-						</div>
+							</div>
+						)}
 					</footer>
 				</div>
 			</article>

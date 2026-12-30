@@ -147,11 +147,9 @@ export function ReleaseFormatBadge({
 export function CopyLinksButton({
 	urls,
 	successMessage,
-	compact = false,
 }: {
 	urls: readonly string[];
 	successMessage?: string;
-	compact?: boolean;
 }) {
 	const message = successMessage ?? m.common_copied_links();
 	return (
@@ -159,14 +157,11 @@ export function CopyLinksButton({
 			type="button"
 			size="sm"
 			variant="outline"
-			className={compact ? "w-7 px-0" : "w-7 px-0 sm:w-auto sm:px-2.5"}
-			title={compact ? m.common_copy_links() : undefined}
+			className="w-7 px-0 sm:w-auto sm:px-2.5"
 			onClick={() => void copyToClipboard(urls.join("\n"), message)}
 		>
 			<span className="iconify size-3 lucide--copy" aria-hidden="true" />
-			<span className={compact ? "sr-only" : "sr-only sm:not-sr-only"}>
-				{m.common_copy_links()}
-			</span>
+			<span className="sr-only sm:not-sr-only">{m.common_copy_links()}</span>
 		</Button>
 	);
 }
