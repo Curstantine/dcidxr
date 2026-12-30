@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/Curstantine/dcidxr/crawler/internal/model"
 )
 
 func TestParseCLIArgs(t *testing.T) {
@@ -23,8 +25,18 @@ func TestParseCLIArgs(t *testing.T) {
 	}
 
 	opts, err = parseCLIArgs([]string{"--force-full=false", "all"})
-	if err != nil || opts.forceFull || !slices.Equal(opts.positional, []string{"all"}) {
+	if err != nil || opts.forceFull || opts.includeCollections || !slices.Equal(opts.positional, []string{"all"}) {
 		t.Fatalf("parseCLIArgs(--force-full=false) = (%+v, %v)", opts, err)
+	}
+
+	opts, err = parseCLIArgs([]string{"all", "--include-collections"})
+	if err != nil || !opts.includeCollections || !slices.Equal(opts.positional, []string{"all"}) {
+		t.Fatalf("parseCLIArgs(all --include-collections) = (%+v, %v)", opts, err)
+	}
+
+	opts, err = parseCLIArgs([]string{"--include-collections=false", "all"})
+	if err != nil || opts.includeCollections || !slices.Equal(opts.positional, []string{"all"}) {
+		t.Fatalf("parseCLIArgs(--include-collections=false) = (%+v, %v)", opts, err)
 	}
 
 	opts, err = parseCLIArgs([]string{"--help"})
@@ -92,5 +104,19 @@ func TestRunHelpAndErrors(t *testing.T) {
 	}
 	if err := run(t.Context(), []string{"--dir", dir, "misc", "check-pending-links"}); err == nil {
 		t.Error("expected removed 'misc check-pending-links' to fail")
+	}
+}
+
+func TestAllGroupsForRun(t *testing.T) {
+	defaultGroups := allGroupsForRun(false)
+	wantDefault := []model.ChannelGroup{model.GroupMisc, model.GroupOST, model.GroupUpload}
+	if !slices.Equal(defaultGroups, wantDefault) {
+		t.Fatalf("allGroupsForRun(false) = %v, want %v", defaultGroups, wantDefault)
+	}
+
+	fullGroups := allGroupsForRun(true)
+	wantFull := model.AllGroups()
+	if !slices.Equal(fullGroups, wantFull) {
+		t.Fatalf("allGroupsForRun(true) = %v, want %v", fullGroups, wantFull)
 	}
 }

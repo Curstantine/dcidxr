@@ -32,7 +32,7 @@ func isHelpToken(s string) bool {
 
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, `Usage:
-  crawler [--dir <path>] [--force-full] [--skip-link-check] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] all
+  crawler [--dir <path>] [--include-collections] [--force-full] [--skip-link-check] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] all
   crawler [--dir <path>] [--entity <all|collections|missing|change-log|sharing|misc|ost|upload|requests>] [--id <id>] [--force-full] [--skip-link-check] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] sync-pending
   crawler [--dir <path>] [--force-full] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] check-links
   crawler [--dir <path>] [--force-full] collections all
@@ -59,8 +59,9 @@ func printUsage(w io.Writer) {
 }
 
 type cliOptions struct {
-	baseDir           string
-	forceFull         bool
+	baseDir            string
+	includeCollections bool
+	forceFull          bool
 	skipLinkCheck     bool
 	skipNotifications bool
 	recheckDead       bool
@@ -85,6 +86,7 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 	fs := flag.NewFlagSet("crawler", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	dirFlag := fs.String("dir", ".", "working directory for .env.local and dist/")
+	includeCollectionsFlag := fs.Bool("include-collections", false, "include collections, missing, and change-log channels in 'all' runs")
 	forceFullFlag := fs.Bool("force-full", false, "ignore modified_at timestamps and perform a full sync")
 	skipLinkCheckFlag := fs.Bool("skip-link-check", false, "skip incremental link checking in 'all' or 'sync-pending' runs")
 	skipNotificationsFlag := fs.Bool("skip-notifications", false, "skip inserting and dispatching release notifications")
@@ -101,8 +103,9 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 		if err := fs.Parse(rem); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				return cliOptions{
-					baseDir:           *dirFlag,
-					forceFull:         *forceFullFlag,
+					baseDir:            *dirFlag,
+					includeCollections: *includeCollectionsFlag,
+					forceFull:          *forceFullFlag,
 					skipLinkCheck:     *skipLinkCheckFlag,
 					skipNotifications: *skipNotificationsFlag,
 					recheckDead:       *recheckDeadFlag,
@@ -125,8 +128,9 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 	}
 
 	return cliOptions{
-		baseDir:           *dirFlag,
-		forceFull:         *forceFullFlag,
+		baseDir:            *dirFlag,
+		includeCollections: *includeCollectionsFlag,
+		forceFull:          *forceFullFlag,
 		skipLinkCheck:     *skipLinkCheckFlag,
 		skipNotifications: *skipNotificationsFlag,
 		recheckDead:       *recheckDeadFlag,
@@ -222,14 +226,27 @@ func runGroupAll(ctx context.Context, cfg config.Config, group model.ChannelGrou
 	})
 }
 
-func runAllDAG(ctx context.Context, cfg config.Config) error {
+func allGroupsForRun(includeCollections bool) []model.ChannelGroup {
+	if includeCollections {
+		return model.AllGroups()
+	}
+	shareChannels := model.ShareChannels()
+	groups := make([]model.ChannelGroup, 0, len(shareChannels))
+	for _, ch := range shareChannels {
+		groups = append(groups, model.ChannelGroup(ch))
+	}
+	return groups
+}
+
+func runAllDAG(ctx context.Context, cfg config.Config, includeCollections bool) error {
 	dc := discord.NewClient(cfg.DiscordBotToken)
 
 	return db.WithPool(ctx, nil, cfg.DatabaseURL, func(pool *pgxpool.Pool) error {
-		// Phase 1: Concurrent Fetch + Transform across all 6 channels.
-		slog.Info("phase 1: fetch and transform (6 channels concurrently)")
+		groups := allGroupsForRun(includeCollections)
+		// Phase 1: Concurrent Fetch + Transform across selected channels.
+		slog.Info("phase 1: fetch and transform", "channels", len(groups), "includeCollections", includeCollections)
 		g1, ctx1 := errgroup.WithContext(ctx)
-		for _, group := range model.AllGroups() {
+		for _, group := range groups {
 			g1.Go(func() error {
 				if err := fetchIfConfigured(ctx1, cfg, dc, group); err != nil {
 					return fmt.Errorf("%s fetch: %w", group, err)
@@ -252,12 +269,18 @@ func runAllDAG(ctx context.Context, cfg config.Config) error {
 			return err
 		}
 
-		// Phase 2: Concurrent MEGA crawl + sharing image download/upload pipelines.
-		slog.Info("phase 2: MEGA crawl and sharing image pipelines")
+		// Phase 2: Concurrent MEGA crawl (optional) + sharing image download/upload pipelines.
+		if includeCollections {
+			slog.Info("phase 2: MEGA crawl and sharing image pipelines")
+		} else {
+			slog.Info("phase 2: sharing image pipelines")
+		}
 		g2, ctx2 := errgroup.WithContext(ctx)
-		g2.Go(func() error {
-			return collections.Crawl(ctx2, cfg, "", "", pool)
-		})
+		if includeCollections {
+			g2.Go(func() error {
+				return collections.Crawl(ctx2, cfg, "", "", pool)
+			})
+		}
 		for _, channel := range model.ShareChannels() {
 			g2.Go(func() error {
 				if !cfg.R2.Configured() {
@@ -271,18 +294,24 @@ func runAllDAG(ctx context.Context, cfg config.Config) error {
 			return err
 		}
 
-		// Phase 3: Push collections first (so circle_id lookup is fresh), then all downstream tables concurrently.
-		slog.Info("phase 3: database sync")
-		if err := collections.Push(ctx, cfg, "", pool); err != nil {
-			return err
+		// Phase 3: Push collections first (when included, so circle_id lookup is fresh), then all downstream tables concurrently.
+		slog.Info("phase 3: database sync", "includeCollections", includeCollections)
+		if includeCollections {
+			if err := collections.Push(ctx, cfg, "", pool); err != nil {
+				return err
+			}
 		}
 
 		g3, ctx3 := errgroup.WithContext(ctx)
-		g3.Go(func() error { return missing.Push(ctx3, cfg, "", "", pool) })
+		if includeCollections {
+			g3.Go(func() error { return missing.Push(ctx3, cfg, "", "", pool) })
+		}
 		for _, ch := range model.ShareChannels() {
 			g3.Go(func() error { return sharing.Push(ctx3, cfg, ch, "", pool) })
 		}
-		g3.Go(func() error { return changelog.Push(ctx3, cfg, "", pool) })
+		if includeCollections {
+			g3.Go(func() error { return changelog.Push(ctx3, cfg, "", pool) })
+		}
 		if err := g3.Wait(); err != nil {
 			return err
 		}
@@ -346,7 +375,7 @@ func run(ctx context.Context, args []string) error {
 			printUsage(os.Stderr)
 			return nil
 		}
-		return runAllDAG(ctx, cfg)
+		return runAllDAG(ctx, cfg, opts.includeCollections)
 	}
 
 	if subcommand == "sync-pending" {

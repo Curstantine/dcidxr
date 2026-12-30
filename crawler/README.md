@@ -26,8 +26,11 @@ go test ./...
 ## Usage
 
 ```bash
-# Run the full 3-phase concurrent DAG across all channels
+# Run the concurrent DAG across sharing channels (misc, ost, upload)
 ./bin/crawler all
+
+# Include collections and its related channels (collections, missing, change-log)
+./bin/crawler all --include-collections
 
 # Process all pending_sync entries (collections MEGA crawl, IPADIC search vectors, circle linking, sharing link checks)
 ./bin/crawler sync-pending [--entity <all|collections|missing|change-log|sharing|misc|ost|upload>] [--id <id>] [--limit <n>]
@@ -49,6 +52,7 @@ go test ./...
 ```
 
 Pass `--dir <path>` to override the working directory for `.env.local` and `dist/`.
+Pass `--include-collections` to include `collections`, `missing`, and `change-log` in `crawler all` runs (excluded by default).
 Pass `--force-full` to ignore `modified_at` timestamps and perform a full crawl/push sync (and force re-check on explicit `check-links`).
 Pass `--skip-notifications` to skip creating and dispatching collection release notifications during a run.
 Link checking supports `--skip-link-check`, `--recheck-dead`, `--alive-ttl <dur>`, `--unknown-ttl <dur>`, and `--limit <n>`.
