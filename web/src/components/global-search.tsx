@@ -304,7 +304,7 @@ function GlobalSearchDialog({
 			>
 				<DialogHeader>
 					<DialogTitle>{m.global_search_title()}</DialogTitle>
-					<DialogDescription>
+					<DialogDescription className="sr-only">
 						{canAccessCollections
 							? m.global_search_description_all()
 							: m.global_search_description_sharing()}
@@ -596,19 +596,17 @@ function GlobalSearchCircleRow({
 				to="/"
 				search={{ circleId: item.id }}
 				onClick={onNavigateClick}
-				className="flex items-start px-3 py-2 text-left transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
+				className="flex items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
 			>
-				<div className="min-w-0 flex-1 space-y-0.5">
-					<div className="flex flex-wrap items-center gap-1.5">
-						<span className="truncate text-xs font-medium text-foreground">
-							{item.name}
-						</span>
-						<StatusIndicator status={item.status} statusText={item.statusText} />
-					</div>
-					<div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground">
-						<span>{m.global_search_release_count({ count: item.releaseCount })}</span>
-					</div>
+				<div className="flex min-w-0 flex-1 items-center gap-1.5">
+					<span className="truncate text-xs font-medium text-foreground">
+						{item.name}
+					</span>
+					<StatusIndicator status={item.status} statusText={item.statusText} />
 				</div>
+				<span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+					{m.global_search_release_count({ count: item.releaseCount })}
+				</span>
 			</Link>
 		</li>
 	);
