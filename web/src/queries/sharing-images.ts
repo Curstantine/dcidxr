@@ -29,12 +29,33 @@ function isValidChannelImageKey(channel: string, key: string): boolean {
 	);
 }
 
-export function isOwnedSubmissionImageKey(userId: string, key: string): boolean {
-	return key.startsWith(`submissions/${userId}/`) && !key.includes("..") && !key.startsWith("/");
+export function isOwnedScopedImageKey(
+	scope: "submissions" | "requests",
+	userId: string,
+	key: string,
+): boolean {
+	return key.startsWith(`${scope}/${userId}/`) && !key.includes("..") && !key.startsWith("/");
 }
 
-export function isOwnedRequestImageKey(userId: string, key: string): boolean {
-	return key.startsWith(`requests/${userId}/`) && !key.includes("..") && !key.startsWith("/");
+export function validateUserScopedImageKeys(
+	scope: "submissions" | "requests",
+	userId: string,
+	imageKeys: string[],
+	existingKeys: string[] = [],
+): string[] {
+	const cleaned = imageKeys.filter((k) => k.length > 0);
+	if (cleaned.length > MAX_IMAGES_PER_RELEASE) {
+		setResponseStatus(400);
+		throw new Error(`At most ${MAX_IMAGES_PER_RELEASE} cover images are allowed.`);
+	}
+	const existingSet = new Set(existingKeys);
+	for (const key of cleaned) {
+		if (!existingSet.has(key) && !isOwnedScopedImageKey(scope, userId, key)) {
+			setResponseStatus(403);
+			throw new Error("Invalid cover image reference.");
+		}
+	}
+	return cleaned;
 }
 
 export function resolveR2ImageUrls(keys: string[]): string[] {
@@ -175,7 +196,7 @@ export const deleteUnreferencedR2Keys = createServerOnlyFn(async (keys: string[]
 				UNION ALL
 				SELECT unnest(${sharedReleaseSubmission.images}) AS key
 				FROM ${sharedReleaseSubmission}
-				WHERE ${sharedReleaseSubmission.status} = 'pending'
+				WHERE ${sharedReleaseSubmission.status} IN ('pending', 'approved')
 				  AND ${sharedReleaseSubmission.images} && ${keysArray}
 				UNION ALL
 				SELECT unnest(${uploadRequest.images}) AS key

@@ -4,15 +4,22 @@ import { setResponseStatus } from "@tanstack/react-start/server";
 import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
-import { shareChannelEnum, sharedRelease, shareFormatKindEnum, uploadRequest } from "db/schema";
+import { sharedRelease, uploadRequest } from "db/schema";
 
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 import { deriveReleaseLinkStatus } from "@/utils/links";
 
-import type { ShareChannel, ShareFormatKind, ShareLinkStatus } from "@/types/sharing";
+import {
+	SHARE_CHANNELS,
+	SHARE_FORMAT_KINDS,
+	type ShareChannel,
+	type ShareFormatKind,
+	type ShareLinkStatus,
+} from "@/types/sharing";
 
 import {
+	hasSharedReleaseSearchChanged,
 	normalizeNullableText,
 	normalizeSharedReleaseMetadata,
 	rethrowDbConstraintError,
@@ -55,17 +62,14 @@ import {
 } from "./validation-helpers";
 
 import { db } from "@/db";
-import {
-	createPersonalAccountNotification,
-	triggerPendingPushDispatch,
-} from "@/notifications/dispatch";
+import { notifyUploadRequestFulfilled, triggerPendingPushDispatch } from "@/notifications/dispatch";
 
 const PAGE_SIZE = 50;
 
 const sharingRouteSearchFields = {
 	search: trimmedSearchSchema,
 	searchType: z._default(z.optional(z.enum(["all", "artist", "title", "event"])), "all"),
-	format: z._default(z.optional(z.enum(["all", ...shareFormatKindEnum.enumValues])), "all"),
+	format: z._default(z.optional(z.enum(["all", ...SHARE_FORMAT_KINDS])), "all"),
 	linkStatus: z._default(z.optional(z.enum(["all", "available", "alive", "dead"])), "all"),
 	releaseId: positiveCoercedIdSchema,
 	sort: sortOptionSchema,
@@ -74,7 +78,7 @@ const sharingRouteSearchFields = {
 export const sharingRouteSearchInput = z.object(sharingRouteSearchFields);
 
 const fetchSharingInput = z.object({
-	channel: z.enum(shareChannelEnum.enumValues),
+	channel: z.enum(SHARE_CHANNELS),
 	...sharingRouteSearchFields,
 	...cursorInputFields,
 });
@@ -243,7 +247,7 @@ export type SharedReleaseOption = {
 
 const searchSharedReleaseOptionsInput = z.object({
 	search: z.optional(z.string().check(z.trim())),
-	channel: z._default(z.optional(z.enum(["all", ...shareChannelEnum.enumValues])), "all"),
+	channel: z._default(z.optional(z.enum(["all", ...SHARE_CHANNELS])), "all"),
 });
 
 export const searchSharedReleaseOptions = createServerFn({ method: "GET" })
@@ -319,7 +323,7 @@ export const uploadSharingImages = createServerFn({ method: "POST" })
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data: formData }) => {
 		const rawChannel = formData.get("channel");
-		const parsedChannel = z.enum(shareChannelEnum.enumValues).safeParse(rawChannel);
+		const parsedChannel = z.enum(SHARE_CHANNELS).safeParse(rawChannel);
 		if (!parsedChannel.success) {
 			setResponseStatus(400);
 			throw new Error("Invalid sharing channel.");
@@ -336,7 +340,7 @@ export const uploadSharingImages = createServerFn({ method: "POST" })
 	});
 
 const cleanupSharingImagesInput = z.object({
-	channel: z.enum(shareChannelEnum.enumValues),
+	channel: z.enum(SHARE_CHANNELS),
 	keys: z.array(z.string().check(z.trim())),
 });
 
@@ -357,13 +361,13 @@ export const downloadLinkMutationInput = z.object({
 });
 
 export const sharedReleaseContentFields = {
-	channel: z.enum(shareChannelEnum.enumValues),
+	channel: z.enum(SHARE_CHANNELS),
 	title: z.string().check(z.trim(), z.minLength(1, "Title is required")),
 	artist: nullableTrimmedStringSchema,
 	event: nullableTrimmedStringSchema,
 	catalog: nullableTrimmedStringSchema,
 	format: nullableTrimmedStringSchema,
-	formatKind: z.enum(shareFormatKindEnum.enumValues),
+	formatKind: z.enum(SHARE_FORMAT_KINDS),
 	genre: nullableTrimmedStringSchema,
 	downloadLinks: z.array(downloadLinkMutationInput),
 	infoLinks: z.array(infoLinkMutationInput),
@@ -389,7 +393,7 @@ export const updateSharedReleaseInput = z.object({
 
 const deleteSharedReleaseInput = z.object({
 	id: positiveIdSchema,
-	channel: z.enum(shareChannelEnum.enumValues),
+	channel: z.enum(SHARE_CHANNELS),
 });
 
 function prepareSharingPayload(data: z.infer<typeof createSharedReleaseInput>) {
@@ -489,14 +493,12 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 						targetRequest.requestedByUserId &&
 						targetRequest.requestedByUserId !== adminId
 					) {
-						notified = await createPersonalAccountNotification(tx, {
-							userId: targetRequest.requestedByUserId,
-							kind: "upload_request_fulfilled",
-							title: "Upload request fulfilled",
-							body: `Your request "${targetRequest.title}" has been fulfilled.`,
-							url: `/${data.channel}?releaseId=${row.id}`,
-							payload: { channel: data.channel },
-							dedupeKey: `upload_request_fulfilled:${targetRequest.id}:${row.id}`,
+						notified = await notifyUploadRequestFulfilled(tx, {
+							requestId: targetRequest.id,
+							requestTitle: targetRequest.title,
+							requestedByUserId: targetRequest.requestedByUserId,
+							releaseId: row.id,
+							channel: data.channel,
 						});
 					}
 				}
@@ -540,61 +542,63 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 	.validator(updateSharedReleaseInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
-		const [existing] = await db
-			.select({
-				id: sharedRelease.id,
-				messageId: sharedRelease.messageId,
-				downloadLinks: sharedRelease.downloadLinks,
-				images: sharedRelease.images,
-				title: sharedRelease.title,
-				artist: sharedRelease.artist,
-				event: sharedRelease.event,
-				catalog: sharedRelease.catalog,
-				genre: sharedRelease.genre,
-				notes: sharedRelease.notes,
-			})
-			.from(sharedRelease)
-			.where(and(eq(sharedRelease.id, data.id), eq(sharedRelease.channel, data.channel)))
-			.limit(1);
-
-		if (!existing) {
-			setResponseStatus(404);
-			throw new Error("Release not found.");
-		}
-
 		const prepared = prepareSharingPayload(data);
-		const existingLinksByUrl = new Map(existing.downloadLinks.map((link) => [link.url, link]));
-		const mergedDownloadLinks = prepared.downloadLinks.map((link) => {
-			const prev = existingLinksByUrl.get(link.url);
-			if (!prev?.status) return link;
-			return {
-				...link,
-				status: prev.status,
-				...(prev.checkedAt ? { checkedAt: prev.checkedAt } : {}),
-				...(prev.reason ? { reason: prev.reason } : {}),
-			};
-		});
-		const nextLinkStatus = deriveReleaseLinkStatus(mergedDownloadLinks);
-
-		const hasNewDownloadLink = mergedDownloadLinks.some(
-			(link) => !existingLinksByUrl.has(link.url),
-		);
-		const hasUncheckedLink = mergedDownloadLinks.some(
-			(link) => !("status" in link && link.status),
-		);
-		const hasPendingLinks = hasNewDownloadLink || hasUncheckedLink;
-
-		const searchChanged =
-			existing.title !== data.title ||
-			(existing.artist ?? null) !== prepared.artist ||
-			(existing.event ?? null) !== prepared.event ||
-			(existing.catalog ?? null) !== prepared.catalog ||
-			(existing.genre ?? null) !== prepared.genre ||
-			(existing.notes ?? null) !== prepared.notes;
-
 		const now = new Date();
 		try {
-			const updated = await db.transaction(async (tx) => {
+			const result = await db.transaction(async (tx) => {
+				const [existing] = await tx
+					.select({
+						id: sharedRelease.id,
+						messageId: sharedRelease.messageId,
+						downloadLinks: sharedRelease.downloadLinks,
+						images: sharedRelease.images,
+						title: sharedRelease.title,
+						artist: sharedRelease.artist,
+						event: sharedRelease.event,
+						catalog: sharedRelease.catalog,
+						genre: sharedRelease.genre,
+						notes: sharedRelease.notes,
+					})
+					.from(sharedRelease)
+					.where(
+						and(eq(sharedRelease.id, data.id), eq(sharedRelease.channel, data.channel)),
+					)
+					.for("update")
+					.limit(1);
+
+				if (!existing) {
+					setResponseStatus(404);
+					throw new Error("Release not found.");
+				}
+
+				const existingLinksByUrl = new Map(
+					existing.downloadLinks.map((link) => [link.url, link]),
+				);
+				const mergedDownloadLinks = prepared.downloadLinks.map((link) => {
+					const prev = existingLinksByUrl.get(link.url);
+					if (!prev?.status) return link;
+					return {
+						...link,
+						status: prev.status,
+						...(prev.checkedAt ? { checkedAt: prev.checkedAt } : {}),
+						...(prev.reason ? { reason: prev.reason } : {}),
+					};
+				});
+				const nextLinkStatus = deriveReleaseLinkStatus(mergedDownloadLinks);
+
+				const hasNewDownloadLink = mergedDownloadLinks.some(
+					(link) => !existingLinksByUrl.has(link.url),
+				);
+				const hasUncheckedLink = mergedDownloadLinks.some(
+					(link) => !("status" in link && link.status),
+				);
+				const hasPendingLinks = hasNewDownloadLink || hasUncheckedLink;
+
+				const searchChanged = hasSharedReleaseSearchChanged(existing, {
+					title: data.title,
+					...prepared,
+				});
+
 				const [row] = await tx
 					.update(sharedRelease)
 					.set({
@@ -632,22 +636,25 @@ export const updateSharedRelease = createServerFn({ method: "POST" })
 					now,
 				);
 
-				return row;
+				return {
+					row,
+					removedKeys: existing.images.filter((key) => !prepared.images.includes(key)),
+					hasPendingLinks,
+				};
 			});
 
-			const removedKeys = existing.images.filter((key) => !prepared.images.includes(key));
-			if (removedKeys.length > 0) {
-				await deleteUnreferencedR2Keys(removedKeys);
+			if (result.removedKeys.length > 0) {
+				await deleteUnreferencedR2Keys(result.removedKeys);
 			}
 
 			dispatchPendingSyncWorkflow({
 				source: "sharing:update",
 				entityType: "shared_release",
-				entityId: updated.id,
-				label: updated.title,
+				entityId: result.row.id,
+				label: result.row.title,
 			});
 
-			return { ...updated, syncQueued: true, hasPendingLinks };
+			return { ...result.row, syncQueued: true, hasPendingLinks: result.hasPendingLinks };
 		} catch (error) {
 			rethrowDbConstraintError(
 				error,

@@ -4,10 +4,12 @@ import { setResponseStatus } from "@tanstack/react-start/server";
 import { eq, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
-import { changeLog, changeLogActionEnum, collectionCircle } from "db/schema";
+import { changeLog, collectionCircle } from "db/schema";
 
 import { adminAuthMiddleware, collectionsAuthMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
+
+import { CHANGE_LOG_ACTIONS } from "@/types/change-log";
 
 import { normalizeNullableText, rethrowDbConstraintError } from "./mutation-helpers";
 import {
@@ -37,7 +39,7 @@ const PAGE_SIZE = 50;
 
 const changeLogRouteSearchFields = {
 	...circleReleaseSearchFields,
-	action: z._default(z.optional(z.enum(["all", ...changeLogActionEnum.enumValues])), "all"),
+	action: z._default(z.optional(z.enum(["all", ...CHANGE_LOG_ACTIONS])), "all"),
 	sort: sortOptionSchema,
 };
 
@@ -158,7 +160,7 @@ export const changeLogInfiniteQueryOptions = ({
 };
 
 const changeLogMutationFields = {
-	action: z.enum(changeLogActionEnum.enumValues),
+	action: z.enum(CHANGE_LOG_ACTIONS),
 	circleId: z.optional(z.nullable(positiveIdSchema)),
 	releases: z.array(z.string().check(z.trim())),
 	previousFormat: nullableTrimmedStringSchema,
@@ -262,84 +264,87 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 	.validator(updateChangeLogInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
 	.handler(async ({ data }) => {
-		const [[existing], circleRows] = await Promise.all([
-			db
-				.select({
-					id: changeLog.id,
-					messageId: changeLog.messageId,
-					messageIndex: changeLog.messageIndex,
-					action: changeLog.action,
-					circleId: changeLog.circleId,
-					circleName: changeLog.circleName,
-					releases: changeLog.releases,
-					previousFormat: changeLog.previousFormat,
-					notes: changeLog.notes,
-				})
-				.from(changeLog)
-				.where(eq(changeLog.id, data.id))
-				.limit(1),
-			data.circleId != null
-				? db
-						.select({
-							id: collectionCircle.id,
-							name: collectionCircle.name,
-							megaLinks: collectionCircle.megaLinks,
-						})
-						.from(collectionCircle)
-						.where(eq(collectionCircle.id, data.circleId))
-						.limit(1)
-				: Promise.resolve([]),
-		]);
-
-		if (!existing) {
-			setResponseStatus(404);
-			throw new Error("Changelog entry not found.");
-		}
-
-		const circle = data.circleId != null ? (circleRows[0] ?? null) : null;
-		if (data.circleId != null && !circle) {
-			setResponseStatus(400);
-			throw new Error("Selected circle does not exist.");
-		}
-
-		const circleId = circle?.id ?? null;
-		const circleName = circle?.name ?? null;
-		const previousFormat = normalizeNullableText(data.previousFormat);
-		const notes = normalizeNullableText(data.notes);
-		const collectionMessageId = normalizeNullableText(data.collectionMessageId);
-		const hasExistingMessageId = Boolean(existing.messageId);
-		const messageId = hasExistingMessageId
-			? existing.messageId
-			: normalizeNullableText(data.messageId);
-		const messageIndex = hasExistingMessageId ? existing.messageIndex : data.messageIndex;
-		const releases = data.releases.filter((r) => r.length > 0);
-
-		const releasesChanged =
-			existing.releases.length !== releases.length ||
-			existing.releases.some((r, idx) => r !== releases[idx]);
-
-		const crawlRelevantChange =
-			existing.action !== data.action ||
-			(existing.circleId ?? null) !== circleId ||
-			releasesChanged ||
-			(existing.previousFormat ?? null) !== previousFormat;
-
-		const shouldQueueCrawl =
-			circle !== null &&
-			circle.megaLinks.length > 0 &&
-			shouldTriggerCircleCrawl(data.action) &&
-			crawlRelevantChange;
-
-		const searchChanged =
-			(existing.circleName ?? null) !== circleName ||
-			(existing.previousFormat ?? null) !== previousFormat ||
-			(existing.notes ?? null) !== notes ||
-			releasesChanged;
-
 		const now = new Date();
-		let updated: { id: number };
+		let result: { id: number; circleName: string | undefined; circleSyncQueued: boolean };
 		try {
-			updated = await db.transaction(async (tx) => {
+			result = await db.transaction(async (tx) => {
+				const [existing] = await tx
+					.select({
+						id: changeLog.id,
+						messageId: changeLog.messageId,
+						messageIndex: changeLog.messageIndex,
+						action: changeLog.action,
+						circleId: changeLog.circleId,
+						circleName: changeLog.circleName,
+						releases: changeLog.releases,
+						previousFormat: changeLog.previousFormat,
+						notes: changeLog.notes,
+					})
+					.from(changeLog)
+					.where(eq(changeLog.id, data.id))
+					.limit(1);
+
+				if (!existing) {
+					setResponseStatus(404);
+					throw new Error("Changelog entry not found.");
+				}
+
+				const circle =
+					data.circleId != null
+						? ((
+								await tx
+									.select({
+										id: collectionCircle.id,
+										name: collectionCircle.name,
+										megaLinks: collectionCircle.megaLinks,
+									})
+									.from(collectionCircle)
+									.where(eq(collectionCircle.id, data.circleId))
+									.limit(1)
+							)[0] ?? null)
+						: null;
+
+				if (data.circleId != null && !circle) {
+					setResponseStatus(400);
+					throw new Error("Selected circle does not exist.");
+				}
+
+				const circleId = circle?.id ?? null;
+				const circleName = circle?.name ?? null;
+				const previousFormat = normalizeNullableText(data.previousFormat);
+				const notes = normalizeNullableText(data.notes);
+				const collectionMessageId = normalizeNullableText(data.collectionMessageId);
+				const hasExistingMessageId = Boolean(existing.messageId);
+				const messageId = hasExistingMessageId
+					? existing.messageId
+					: normalizeNullableText(data.messageId);
+				const messageIndex = hasExistingMessageId
+					? existing.messageIndex
+					: data.messageIndex;
+				const releases = data.releases.filter((r) => r.length > 0);
+
+				const releasesChanged =
+					existing.releases.length !== releases.length ||
+					existing.releases.some((r, idx) => r !== releases[idx]);
+
+				const crawlRelevantChange =
+					existing.action !== data.action ||
+					(existing.circleId ?? null) !== circleId ||
+					releasesChanged ||
+					(existing.previousFormat ?? null) !== previousFormat;
+
+				const shouldQueueCrawl =
+					circle !== null &&
+					circle.megaLinks.length > 0 &&
+					shouldTriggerCircleCrawl(data.action) &&
+					crawlRelevantChange;
+
+				const searchChanged =
+					(existing.circleName ?? null) !== circleName ||
+					(existing.previousFormat ?? null) !== previousFormat ||
+					(existing.notes ?? null) !== notes ||
+					releasesChanged;
+
 				const [row] = await tx
 					.update(changeLog)
 					.set({
@@ -367,7 +372,7 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 				}
 				await enqueuePendingSync(tx, targets, now);
 
-				return row;
+				return { id: row.id, circleName: circle?.name, circleSyncQueued: shouldQueueCrawl };
 			});
 		} catch (error) {
 			rethrowDbConstraintError(
@@ -379,11 +384,11 @@ export const updateChangeLogEntry = createServerFn({ method: "POST" })
 		dispatchPendingSyncWorkflow({
 			source: "changelog:update",
 			entityType: "change_log",
-			entityId: updated.id,
-			label: circle?.name,
+			entityId: result.id,
+			label: result.circleName,
 		});
 
-		return { id: updated.id, syncQueued: true, circleSyncQueued: shouldQueueCrawl };
+		return { id: result.id, syncQueued: true, circleSyncQueued: result.circleSyncQueued };
 	});
 
 export const deleteChangeLogEntry = createServerFn({ method: "POST" })

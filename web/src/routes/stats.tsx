@@ -29,8 +29,6 @@ import { formatNumber } from "@/utils/format";
 
 import type { StatsOverview } from "@/types/stats";
 
-const NUMBER_FORMAT = { format: formatNumber };
-
 export const Route = createFileRoute("/stats")({
 	head: () => ({
 		meta: [{ title: m.meta_title_stats() }],
@@ -245,9 +243,9 @@ function StatsContent({ canAccessCollections }: { canAccessCollections: boolean 
 	const kpis: KpiItem[] = [
 		{
 			label: m.stats_kpi_shared_releases(),
-			value: NUMBER_FORMAT.format(summary.totalSharedReleases),
+			value: formatNumber(summary.totalSharedReleases),
 			sub: m.stats_kpi_named_uploaders({
-				count: NUMBER_FORMAT.format(summary.uniqueUploaders),
+				count: formatNumber(summary.uniqueUploaders),
 			}),
 			icon: "lucide--share-2",
 		},
@@ -255,23 +253,23 @@ function StatsContent({ canAccessCollections }: { canAccessCollections: boolean 
 			? [
 					{
 						label: m.stats_kpi_circles(),
-						value: NUMBER_FORMAT.format(summary.totalCircles),
+						value: formatNumber(summary.totalCircles),
 						sub: m.stats_kpi_releases_sub({
-							count: NUMBER_FORMAT.format(summary.totalCollectionReleases),
+							count: formatNumber(summary.totalCollectionReleases),
 						}),
 						icon: "lucide--disc-3",
 					},
 					{
 						label: m.stats_kpi_indexed_tracks(),
-						value: NUMBER_FORMAT.format(summary.totalCollectionTracks),
+						value: formatNumber(summary.totalCollectionTracks),
 						sub: m.stats_kpi_avg_tracks({ avg: collections.avgTracksPerRelease }),
 						icon: "lucide--music-2",
 					},
 					{
 						label: m.stats_kpi_missing_releases(),
-						value: NUMBER_FORMAT.format(summary.totalMissingReleases),
+						value: formatNumber(summary.totalMissingReleases),
 						sub: m.stats_kpi_circles_sub({
-							count: NUMBER_FORMAT.format(summary.totalMissingDiscographies),
+							count: formatNumber(summary.totalMissingDiscographies),
 						}),
 						icon: "lucide--search-x",
 					},
@@ -281,8 +279,8 @@ function StatsContent({ canAccessCollections }: { canAccessCollections: boolean 
 			label: m.stats_kpi_requests_fulfilled(),
 			value: totalRequests > 0 ? `${fulfillmentPct}%` : "—",
 			sub: m.stats_kpi_requests_sub({
-				fulfilled: NUMBER_FORMAT.format(summary.fulfilledUploadRequests),
-				total: NUMBER_FORMAT.format(totalRequests),
+				fulfilled: formatNumber(summary.fulfilledUploadRequests),
+				total: formatNumber(totalRequests),
 			}),
 			icon: "lucide--check-circle-2",
 		},
@@ -389,8 +387,8 @@ function StatsContent({ canAccessCollections }: { canAccessCollections: boolean 
 					title={m.stats_channel_format_title()}
 					description={m.stats_channel_format_desc({
 						coverPct,
-						discord: NUMBER_FORMAT.format(totalDiscord),
-						web: NUMBER_FORMAT.format(totalWeb),
+						discord: formatNumber(totalDiscord),
+						web: formatNumber(totalWeb),
 					})}
 				>
 					<div className="space-y-4">
@@ -460,7 +458,7 @@ function StatsContent({ canAccessCollections }: { canAccessCollections: boolean 
 							id="changelog-activity"
 							title={m.stats_changelog_activity_title()}
 							description={m.stats_changelog_entries_indexed({
-								count: NUMBER_FORMAT.format(summary.totalChangeLogs),
+								count: formatNumber(summary.totalChangeLogs),
 							})}
 						>
 							<MiniSparkline points={changelog.monthlyTrend} />
@@ -485,7 +483,7 @@ function StatsContent({ canAccessCollections }: { canAccessCollections: boolean 
 											{m.stats_approved_subs()}
 										</dt>
 										<dd className="font-medium text-foreground tabular-nums">
-											{NUMBER_FORMAT.format(summary.submissionsApproved)}
+											{formatNumber(summary.submissionsApproved)}
 										</dd>
 									</div>
 									<div>
@@ -493,7 +491,7 @@ function StatsContent({ canAccessCollections }: { canAccessCollections: boolean 
 											{m.stats_pending_subs()}
 										</dt>
 										<dd className="font-medium text-foreground tabular-nums">
-											{NUMBER_FORMAT.format(summary.submissionsPending)}
+											{formatNumber(summary.submissionsPending)}
 										</dd>
 									</div>
 									<div>
@@ -501,7 +499,7 @@ function StatsContent({ canAccessCollections }: { canAccessCollections: boolean 
 											{m.stats_open_requests()}
 										</dt>
 										<dd className="font-medium text-foreground tabular-nums">
-											{NUMBER_FORMAT.format(summary.openUploadRequests)}
+											{formatNumber(summary.openUploadRequests)}
 										</dd>
 									</div>
 								</dl>

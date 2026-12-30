@@ -1,5 +1,5 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { type ShouldBlockFn, useBlocker } from "@tanstack/react-router";
+import { useBlocker } from "@tanstack/react-router";
 import { cn } from "cn";
 import * as React from "react";
 
@@ -7,6 +7,28 @@ import { m } from "@/paraglide/messages";
 
 import { Button } from "@/components/button";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
+
+function DialogExitBlocker() {
+	const blocker = useBlocker({
+		shouldBlockFn: ({ current, next }) => current.pathname !== next.pathname,
+		enableBeforeUnload: true,
+		withResolver: true,
+	});
+
+	return (
+		<ConfirmActionDialog
+			open={blocker.status === "blocked"}
+			onClose={() => blocker.reset?.()}
+			title={m.dialog_leave_page_title()}
+			description={m.dialog_leave_page_description()}
+			confirmLabel={m.dialog_leave_page_confirm()}
+			pendingLabel={m.dialog_leave_page_pending()}
+			isPending={false}
+			variant="destructive"
+			onConfirm={() => blocker.proceed?.()}
+		/>
+	);
+}
 
 function Dialog({
 	preventDismiss = false,
@@ -18,18 +40,6 @@ function Dialog({
 	preventDismiss?: boolean;
 }) {
 	const shouldBlockExit = Boolean(open && preventDismiss);
-
-	const shouldBlockFn = React.useCallback<ShouldBlockFn>(
-		({ current, next }) => current.pathname !== next.pathname,
-		[],
-	);
-
-	const blocker = useBlocker({
-		shouldBlockFn,
-		enableBeforeUnload: shouldBlockExit,
-		disabled: !shouldBlockExit,
-		withResolver: true,
-	});
 
 	return (
 		<>
@@ -51,17 +61,7 @@ function Dialog({
 				}}
 				{...props}
 			/>
-			<ConfirmActionDialog
-				open={blocker.status === "blocked"}
-				onClose={() => blocker.reset?.()}
-				title={m.dialog_leave_page_title()}
-				description={m.dialog_leave_page_description()}
-				confirmLabel={m.dialog_leave_page_confirm()}
-				pendingLabel={m.dialog_leave_page_pending()}
-				isPending={false}
-				variant="destructive"
-				onConfirm={() => blocker.proceed?.()}
-			/>
+			{shouldBlockExit && <DialogExitBlocker />}
 		</>
 	);
 }
@@ -123,7 +123,7 @@ function DialogContent({
 						}
 					>
 						<span aria-hidden className="iconify lucide--x" />
-						<span className="sr-only">Close</span>
+						<span className="sr-only">{m.common_close()}</span>
 					</DialogPrimitive.Close>
 				)}
 			</DialogPrimitive.Popup>
@@ -158,7 +158,7 @@ function DialogFooter({
 			{children}
 			{showCloseButton && (
 				<DialogPrimitive.Close render={<Button variant="outline" />}>
-					Close
+					{m.common_close()}
 				</DialogPrimitive.Close>
 			)}
 		</div>

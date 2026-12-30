@@ -5,7 +5,7 @@ import { pendingSync, type syncEntityTypeEnum } from "db/schema";
 
 import type { ChangeLogAction } from "@/types/change-log";
 
-import { db } from "@/db";
+import { type DbExecutor } from "@/db";
 import { env } from "@/env";
 
 const CRAWL_TRIGGERING_ACTIONS: ReadonlySet<ChangeLogAction> = new Set([
@@ -20,10 +20,7 @@ export function shouldTriggerCircleCrawl(action: ChangeLogAction): boolean {
 	return CRAWL_TRIGGERING_ACTIONS.has(action);
 }
 
-type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type DbExecutor = typeof db | DbTx;
-
-export type SyncEntityType = (typeof syncEntityTypeEnum.enumValues)[number];
+type SyncEntityType = (typeof syncEntityTypeEnum.enumValues)[number];
 
 export type PendingSyncTarget = {
 	entityType: SyncEntityType;

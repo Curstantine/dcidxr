@@ -1,6 +1,12 @@
 import type { circleStatusEnum } from "db/schema";
 
-export type CircleStatus = (typeof circleStatusEnum.enumValues)[number];
+export const CIRCLE_STATUSES = [
+	"missing",
+	"incomplete",
+	"complete",
+] as const satisfies readonly (typeof circleStatusEnum.enumValues)[number][];
+
+export type CircleStatus = (typeof CIRCLE_STATUSES)[number];
 
 export type SearchType = "release" | "circle" | "all";
 

@@ -127,13 +127,15 @@ export function UploadRequestCard({
 
 			<div className="flex flex-wrap items-center gap-1 pb-2 text-xs text-muted-foreground">
 				{created.label && (
-					<span>
-						{renderRichMessage(m.requests_requested_on({ date: created.label }), {
-							date: (children) => <time dateTime={created.iso}>{children}</time>,
-						})}
-					</span>
+					<>
+						<span>
+							{renderRichMessage(m.requests_requested_on({ date: created.label }), {
+								date: (children) => <time dateTime={created.iso}>{children}</time>,
+							})}
+						</span>
+						<span>•</span>
+					</>
 				)}
-				<span>•</span>
 				<span>{m.common_by_author({ name: requesterLabel })}</span>
 				{item.isAnonymous && (isAdmin || item.isOwner) && (
 					<Badge variant="outline" className="ml-0.5 cursor-default">

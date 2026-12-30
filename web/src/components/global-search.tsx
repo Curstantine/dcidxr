@@ -305,7 +305,7 @@ function GlobalSearchDialog({
 				<DialogHeader>
 					<DialogTitle>{m.global_search_title()}</DialogTitle>
 					<DialogDescription className="sr-only">
-						{canAccessCollections
+						{effectiveCanAccessCollections
 							? m.global_search_description_all()
 							: m.global_search_description_sharing()}
 					</DialogDescription>
@@ -327,7 +327,7 @@ function GlobalSearchDialog({
 								onSearchQueryChange(e.target.value);
 							}}
 							placeholder={
-								canAccessCollections
+								effectiveCanAccessCollections
 									? m.global_search_placeholder_all()
 									: m.global_search_placeholder_sharing()
 							}
@@ -373,9 +373,11 @@ function GlobalSearchDialog({
 						return (
 							<button
 								key={tab.key}
+								id={`${inputId}-tab-${tab.key}`}
 								type="button"
 								role="tab"
 								aria-selected={active}
+								aria-controls={`${inputId}-panel`}
 								tabIndex={active ? 0 : -1}
 								onClick={() => onScopeChange(tab.key)}
 								onKeyDown={(e) => handleTabKeyDown(e, idx)}
@@ -406,7 +408,12 @@ function GlobalSearchDialog({
 					{hasQuery ? announcedSummary : ""}
 				</div>
 
-				<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
+				<div
+					id={`${inputId}-panel`}
+					role="tabpanel"
+					aria-labelledby={`${inputId}-tab-${scope}`}
+					className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5"
+				>
 					{!hasQuery && (
 						<Empty className="py-8 md:py-8">
 							<EmptyHeader>

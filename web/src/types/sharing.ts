@@ -5,13 +5,33 @@ import type {
 	shareLinkStatusEnum,
 } from "db/schema";
 
-export type ShareChannel = (typeof shareChannelEnum.enumValues)[number];
+export const SHARE_CHANNELS = [
+	"misc",
+	"ost",
+	"upload",
+] as const satisfies readonly (typeof shareChannelEnum.enumValues)[number][];
 
-export type ShareFormatKind = (typeof shareFormatKindEnum.enumValues)[number];
+export type ShareChannel = (typeof SHARE_CHANNELS)[number];
+
+export const SHARE_FORMAT_KINDS = [
+	"lossless",
+	"lossy",
+	"other",
+] as const satisfies readonly (typeof shareFormatKindEnum.enumValues)[number][];
+
+export type ShareFormatKind = (typeof SHARE_FORMAT_KINDS)[number];
 
 export type ShareFormatFilter = "all" | ShareFormatKind;
 
-export type ShareLinkStatus = (typeof shareLinkStatusEnum.enumValues)[number];
+export const SHARE_LINK_STATUSES = [
+	"unchecked",
+	"alive",
+	"partial",
+	"dead",
+	"unknown",
+] as const satisfies readonly (typeof shareLinkStatusEnum.enumValues)[number][];
+
+export type ShareLinkStatus = (typeof SHARE_LINK_STATUSES)[number];
 
 export type ShareLinkStatusFilter = "all" | "available" | "alive" | "dead";
 

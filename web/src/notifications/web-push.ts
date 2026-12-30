@@ -7,7 +7,7 @@ import type { QueuedPushDelivery } from "./types";
 
 import { env } from "@/env";
 
-export type PushDeliveryOutcome =
+type PushDeliveryOutcome =
 	| { status: "sent"; httpStatus: number }
 	| { status: "gone"; httpStatus: number }
 	| { status: "retryable"; httpStatus?: number; reason: string }
@@ -17,7 +17,7 @@ export function isWebPushConfigured(): boolean {
 	return Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY && env.VAPID_SUBJECT);
 }
 
-export function classifyPushResponseStatus(status: number): PushDeliveryOutcome["status"] {
+function classifyPushResponseStatus(status: number): PushDeliveryOutcome["status"] {
 	if (status >= 200 && status < 300) return "sent";
 	if (status === 404 || status === 410) return "gone";
 	if (status === 429 || status >= 500) return "retryable";

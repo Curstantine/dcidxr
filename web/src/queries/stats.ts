@@ -32,7 +32,6 @@ type MemoryCacheEntry = {
 };
 
 let memoryCache: MemoryCacheEntry | null = null;
-let inflightLoad: Promise<StatsOverview> | null = null;
 
 function setPrivateCacheHeaders() {
 	setResponseHeader("Cache-Control", "private, max-age=300, stale-while-revalidate=3600");
@@ -260,18 +259,10 @@ export const fetchStatsOverview = createServerFn({ method: "GET" })
 	.handler(async ({ context }): Promise<StatsOverview> => {
 		setPrivateCacheHeaders();
 
-		let overview: StatsOverview;
-		if (memoryCache && memoryCache.expiresAt > Date.now()) {
-			overview = memoryCache.data;
-		} else {
-			if (!inflightLoad) {
-				inflightLoad = loadStatsOverview().finally(() => {
-					inflightLoad = null;
-				});
-			}
-
-			overview = await inflightLoad;
-		}
+		const overview =
+			memoryCache && memoryCache.expiresAt > Date.now()
+				? memoryCache.data
+				: await loadStatsOverview();
 
 		return canAccessCollections(context.auth.session.user.role)
 			? overview

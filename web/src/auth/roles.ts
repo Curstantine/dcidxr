@@ -1,24 +1,24 @@
 import { createAccessControl } from "better-auth/plugins/access";
 import { adminAc, defaultStatements, userAc } from "better-auth/plugins/admin/access";
 
-export const statement = {
+const statement = {
 	...defaultStatements,
 	collections: ["view"],
 } as const;
 
 export const ac = createAccessControl(statement);
 
-export const userRole = ac.newRole({
+const userRole = ac.newRole({
 	...userAc.statements,
 	collections: [],
 });
 
-export const blessedRole = ac.newRole({
+const blessedRole = ac.newRole({
 	...userAc.statements,
 	collections: ["view"],
 });
 
-export const adminRole = ac.newRole({
+const adminRole = ac.newRole({
 	...adminAc.statements,
 	collections: ["view"],
 });
@@ -37,7 +37,7 @@ type PermissionRequest = {
 	[K in keyof typeof statement]?: (typeof statement)[K][number][];
 };
 
-export function parseRoles(role?: string | null): string[] {
+function parseRoles(role?: string | null): string[] {
 	if (!role) return ["user"];
 	const parsed = role
 		.split(",")
@@ -46,7 +46,7 @@ export function parseRoles(role?: string | null): string[] {
 	return parsed.length > 0 ? parsed : ["user"];
 }
 
-export function hasRolePermission(
+function hasRolePermission(
 	role: string | null | undefined,
 	permissions: PermissionRequest,
 ): boolean {

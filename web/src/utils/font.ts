@@ -6,7 +6,7 @@ export const FONTS = [
 
 export type FontPreference = (typeof FONTS)[number]["value"];
 
-export const FONT_STORAGE_KEY = "dcidxr:font";
+const FONT_STORAGE_KEY = "dcidxr:font";
 export const FONT_DEFAULT = "default";
 
 export function isFontPreference(value: unknown): value is FontPreference {

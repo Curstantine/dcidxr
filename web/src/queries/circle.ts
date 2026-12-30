@@ -5,7 +5,6 @@ import { asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
 import {
-	circleStatusEnum,
 	collectionCircle,
 	collectionRelease,
 	collectionTrack,
@@ -15,6 +14,8 @@ import {
 
 import { adminAuthMiddleware, collectionsAuthMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
+
+import { CIRCLE_STATUSES, type CircleStatus } from "@/types/circle";
 
 import { linkUnlinkedCircleReferences, normalizeNullableText } from "./mutation-helpers";
 import {
@@ -45,7 +46,7 @@ import {
 	positiveIdSchema,
 } from "./validation-helpers";
 
-import { db } from "@/db";
+import { db, type DbTx } from "@/db";
 import {
 	createCircleReleaseNotifications,
 	filterTrulyNewReleaseNames,
@@ -519,7 +520,7 @@ const circleReleaseMutationInput = z.object({
 
 const circleMutationFields = {
 	name: z.string().check(z.trim(), z.minLength(1, "Circle name is required")),
-	status: z.enum(circleStatusEnum.enumValues),
+	status: z.enum(CIRCLE_STATUSES),
 	statusText: z.optional(z.string().check(z.trim())),
 	megaLinks: z.array(httpUrlSchema("Enter a valid MEGA URL")),
 	infoLinks: z.array(infoLinkMutationInput),
@@ -557,7 +558,7 @@ function sameSortedStrings(a: string[], b: string[]): boolean {
 }
 
 async function insertTracksInChunks(
-	tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+	tx: DbTx,
 	rows: { circleId: number; releaseId: number; name: string }[],
 ) {
 	for (let i = 0; i < rows.length; i += TRACK_INSERT_CHUNK_SIZE) {
@@ -565,10 +566,7 @@ async function insertTracksInChunks(
 	}
 }
 
-function resolveStatusText(
-	status: (typeof circleStatusEnum.enumValues)[number],
-	statusText?: string,
-): string {
+function resolveStatusText(status: CircleStatus, statusText?: string): string {
 	const trimmed = statusText?.trim();
 	if (trimmed) return trimmed;
 	switch (status) {

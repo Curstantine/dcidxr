@@ -7,7 +7,7 @@ export const THEMES = [
 
 export type Theme = (typeof THEMES)[number]["value"];
 
-export const THEME_STORAGE_KEY = "dcidxr:theme";
+const THEME_STORAGE_KEY = "dcidxr:theme";
 export const THEME_DEFAULT: Theme = "graphite";
 
 export function isTheme(value: unknown): value is Theme {

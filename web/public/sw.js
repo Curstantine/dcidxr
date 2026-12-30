@@ -107,7 +107,13 @@ self.addEventListener("notificationclick", (event) => {
 			});
 
 			for (const client of windowClients) {
-				if (client.url.startsWith(self.location.origin) && "focus" in client) {
+				let sameOrigin = false;
+				try {
+					sameOrigin = new URL(client.url).origin === self.location.origin;
+				} catch {
+					sameOrigin = false;
+				}
+				if (sameOrigin && "focus" in client) {
 					try {
 						if ("navigate" in client && client.url !== targetUrl) {
 							await client.navigate(targetUrl);
@@ -132,13 +138,27 @@ self.addEventListener("pushsubscriptionchange", (event) => {
 	if (!key) return;
 
 	event.waitUntil(
-		self.registration.pushManager
-			.subscribe({
-				userVisibleOnly: true,
-				applicationServerKey: key,
-			})
-			.catch(() => {
+		(async () => {
+			try {
+				const subscription = await self.registration.pushManager.subscribe({
+					userVisibleOnly: true,
+					applicationServerKey: key,
+				});
+				const windowClients = await self.clients.matchAll({
+					type: "window",
+					includeUncontrolled: true,
+				});
+				const oldEndpoint = event.oldSubscription?.endpoint ?? null;
+				for (const client of windowClients) {
+					client.postMessage({
+						type: "PUSH_SUBSCRIPTION_CHANGED",
+						oldEndpoint,
+						subscription: subscription.toJSON(),
+					});
+				}
+			} catch {
 				// Client reconciles subscription on next app load
-			}),
+			}
+		})(),
 	);
 });

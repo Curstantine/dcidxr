@@ -5,12 +5,17 @@ import * as z from "zod/mini";
 
 import { canAccessCollections } from "@/auth/roles";
 
-import { serverMeta, serverMetaKeyEnum } from "db/schema";
+import { serverMeta } from "db/schema";
 
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
-import type { ServerMetaKey, StatusAnnouncement, StatusAnnouncementSeverity } from "@/types/meta";
+import {
+	SERVER_META_KEYS,
+	type ServerMetaKey,
+	type StatusAnnouncement,
+	type StatusAnnouncementSeverity,
+} from "@/types/meta";
 import type { ShareChannel } from "@/types/sharing";
 
 import { db } from "@/db";
@@ -32,7 +37,7 @@ export const META_KEY_BY_CHANNEL: Record<ShareChannel, readonly ServerMetaKey[]>
 };
 
 const fetchServerMetaInput = z.object({
-	keys: z.array(z.enum(serverMetaKeyEnum.enumValues)),
+	keys: z.array(z.enum(SERVER_META_KEYS)),
 });
 
 export const fetchServerMeta = createServerFn({ method: "GET" })

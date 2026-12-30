@@ -9,7 +9,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@/components/e
 import { StatsCard } from "@/components/stats/stat-cards";
 
 import { formatDateDisplay } from "@/utils/date";
-import { formatNumber } from "@/utils/format";
+import { formatNumber, formatPercent } from "@/utils/format";
 
 import type { StatsChannelFilter, StatsOverview, StatsTimeframe } from "@/types/stats";
 
@@ -29,8 +29,6 @@ function getTimeframeOptions(): readonly { value: StatsTimeframe; label: string 
 		{ value: "30d", label: m.stats_range_30d() },
 	];
 }
-
-const NUMBER_FORMAT = { format: formatNumber };
 
 function rankBadgeClass(rank: number): string {
 	if (rank === 1) return "border-(--chart-4)/50 bg-(--chart-4)/15 text-foreground";
@@ -117,9 +115,11 @@ export function UploaderLeaderboard({
 					return (
 						<button
 							key={tab.value}
+							id={`${captionId}-tab-${tab.value}`}
 							type="button"
 							role="tab"
 							aria-selected={selected}
+							aria-controls={`${captionId}-panel`}
 							tabIndex={selected ? 0 : -1}
 							onClick={() => setChannel(tab.value)}
 							onKeyDown={(e) => handleTabKeyDown(e, idx)}
@@ -136,229 +136,242 @@ export function UploaderLeaderboard({
 				})}
 			</div>
 
-			{visibleEntries.length === 0 ? (
-				<Empty className="py-6 md:py-6">
-					<EmptyHeader>
-						<EmptyMedia variant="icon">
-							<span className="iconify lucide--trophy" aria-hidden="true" />
-						</EmptyMedia>
-						<EmptyDescription>{m.stats_leaderboard_empty()}</EmptyDescription>
-					</EmptyHeader>
-				</Empty>
-			) : (
-				<div
-					tabIndex={0}
-					role="region"
-					aria-labelledby={captionId}
-					className="stats-table-wrapper rounded-sm border border-border/60"
-				>
-					<table className="stats-leaderboard-table w-full text-xs">
-						<caption id={captionId} className="sr-only">
-							{m.stats_leaderboard_caption({
-								channel:
-									channel === "all"
-										? m.stats_leaderboard_all_channels()
-										: channel,
-								timeframe,
-							})}
-						</caption>
-						<thead className="bg-muted/80 text-left text-[0.7rem] text-muted-foreground backdrop-blur-xs">
-							<tr>
-								<th
-									scope="col"
-									className="w-10 border-b border-border px-2.5 py-1.5 font-normal"
-								>
-									#
-								</th>
-								<th
-									scope="col"
-									className="border-b border-border px-2.5 py-1.5 font-normal"
-								>
-									{m.stats_col_uploader()}
-								</th>
-								<th
-									scope="col"
-									className="w-40 border-b border-border px-2.5 py-1.5 font-normal"
-								>
-									{m.stats_col_distribution()}
-								</th>
-								<th
-									scope="col"
-									className="w-20 border-b border-border px-2.5 py-1.5 text-right font-normal"
-								>
-									{m.stats_col_uploads()}
-								</th>
-								<th
-									scope="col"
-									className="w-16 border-b border-border px-2.5 py-1.5 text-right font-normal"
-								>
-									{m.stats_col_share()}
-								</th>
-								<th
-									scope="col"
-									className="w-20 border-b border-border px-2.5 py-1.5 text-right font-normal"
-								>
-									{m.stats_col_lossless()}
-								</th>
-								<th
-									scope="col"
-									className="w-28 border-b border-border px-2.5 py-1.5 text-right font-normal"
-								>
-									{m.stats_col_last_upload()}
-								</th>
-							</tr>
-						</thead>
-						<tbody>
-							{visibleEntries.map((entry, idx) => {
-								const rank = idx + 1;
-								const widthPct = Math.max((entry.total / maxTotal) * 100, 2);
-								const losslessPct =
-									entry.total > 0
-										? Math.round((entry.losslessCount / entry.total) * 100)
-										: 0;
-								const lastDate = formatDateDisplay(entry.lastUploadAt);
-
-								const uploadSeg =
-									entry.total > 0 ? (entry.upload / entry.total) * 100 : 0;
-								const ostSeg =
-									entry.total > 0 ? (entry.ost / entry.total) * 100 : 0;
-								const miscSeg =
-									entry.total > 0 ? (entry.misc / entry.total) * 100 : 0;
-
-								return (
-									<tr
-										key={entry.name}
-										className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-muted/30"
+			<div
+				id={`${captionId}-panel`}
+				role="tabpanel"
+				aria-labelledby={`${captionId}-tab-${channel}`}
+			>
+				{visibleEntries.length === 0 ? (
+					<Empty className="py-6 md:py-6">
+						<EmptyHeader>
+							<EmptyMedia variant="icon">
+								<span className="iconify lucide--trophy" aria-hidden="true" />
+							</EmptyMedia>
+							<EmptyDescription>{m.stats_leaderboard_empty()}</EmptyDescription>
+						</EmptyHeader>
+					</Empty>
+				) : (
+					<div
+						tabIndex={0}
+						role="region"
+						aria-labelledby={captionId}
+						className="stats-table-wrapper rounded-sm border border-border/60"
+					>
+						<table className="stats-leaderboard-table w-full text-xs">
+							<caption id={captionId} className="sr-only">
+								{m.stats_leaderboard_caption({
+									channel:
+										channel === "all"
+											? m.stats_leaderboard_all_channels()
+											: channel,
+									timeframe,
+								})}
+							</caption>
+							<thead className="bg-muted/80 text-left text-[0.7rem] text-muted-foreground backdrop-blur-xs">
+								<tr>
+									<th
+										scope="col"
+										className="w-10 border-b border-border px-2.5 py-1.5 font-normal"
 									>
-										<td
-											data-label={m.stats_col_rank()}
-											className="px-2.5 py-2 tabular-nums"
+										#
+									</th>
+									<th
+										scope="col"
+										className="border-b border-border px-2.5 py-1.5 font-normal"
+									>
+										{m.stats_col_uploader()}
+									</th>
+									<th
+										scope="col"
+										className="w-40 border-b border-border px-2.5 py-1.5 font-normal"
+									>
+										{m.stats_col_distribution()}
+									</th>
+									<th
+										scope="col"
+										className="w-20 border-b border-border px-2.5 py-1.5 text-right font-normal"
+									>
+										{m.stats_col_uploads()}
+									</th>
+									<th
+										scope="col"
+										className="w-16 border-b border-border px-2.5 py-1.5 text-right font-normal"
+									>
+										{m.stats_col_share()}
+									</th>
+									<th
+										scope="col"
+										className="w-20 border-b border-border px-2.5 py-1.5 text-right font-normal"
+									>
+										{m.stats_col_lossless()}
+									</th>
+									<th
+										scope="col"
+										className="w-28 border-b border-border px-2.5 py-1.5 text-right font-normal"
+									>
+										{m.stats_col_last_upload()}
+									</th>
+								</tr>
+							</thead>
+							<tbody>
+								{visibleEntries.map((entry, idx) => {
+									const rank = idx + 1;
+									const widthPct = Math.max((entry.total / maxTotal) * 100, 2);
+									const losslessPct =
+										entry.total > 0
+											? Math.round((entry.losslessCount / entry.total) * 100)
+											: 0;
+									const lastDate = formatDateDisplay(entry.lastUploadAt);
+
+									const uploadSeg =
+										entry.total > 0 ? (entry.upload / entry.total) * 100 : 0;
+									const ostSeg =
+										entry.total > 0 ? (entry.ost / entry.total) * 100 : 0;
+									const miscSeg =
+										entry.total > 0 ? (entry.misc / entry.total) * 100 : 0;
+
+									return (
+										<tr
+											key={entry.name}
+											className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-muted/30"
 										>
-											<span
-												className={cn(
-													"inline-flex size-5 items-center justify-center rounded-sm border text-[0.65rem] font-medium",
-													rank <= 3
-														? rankBadgeClass(rank)
-														: "border-transparent text-muted-foreground",
-												)}
+											<td
+												data-label={m.stats_col_rank()}
+												className="px-2.5 py-2 tabular-nums"
 											>
-												{rank}
-											</span>
-										</td>
-										<th
-											scope="row"
-											className="max-w-[14rem] truncate px-2.5 py-2 text-left font-medium text-foreground"
-											title={entry.name}
-										>
-											{entry.name}
-										</th>
-										<td data-label={m.stats_col_mix()} className="px-2.5 py-2">
-											<div
-												className="h-2 w-full min-w-24 overflow-hidden rounded-full bg-muted"
-												title={
-													channel === "all"
-														? m.stats_mix_tooltip_all({
-																upload: entry.upload,
-																ost: entry.ost,
-																misc: entry.misc,
-															})
-														: m.stats_mix_tooltip_channel({
-																count: NUMBER_FORMAT.format(
-																	entry.total,
-																),
-															})
-												}
+												<span
+													className={cn(
+														"inline-flex size-5 items-center justify-center rounded-sm border text-[0.65rem] font-medium",
+														rank <= 3
+															? rankBadgeClass(rank)
+															: "border-transparent text-muted-foreground",
+													)}
+												>
+													{rank}
+												</span>
+											</td>
+											<th
+												scope="row"
+												className="max-w-[14rem] truncate px-2.5 py-2 text-left font-medium text-foreground"
+												title={entry.name}
 											>
-												{channel === "all" ? (
-													<div
-														className="flex h-full overflow-hidden rounded-full"
-														style={{ width: `${widthPct}%` }}
-													>
-														{entry.upload > 0 ? (
-															<div
-																className="h-full bg-(--chart-1)"
-																style={{ width: `${uploadSeg}%` }}
-															/>
-														) : null}
-														{entry.ost > 0 ? (
-															<div
-																className="h-full bg-(--chart-2)"
-																style={{ width: `${ostSeg}%` }}
-															/>
-														) : null}
-														{entry.misc > 0 ? (
-															<div
-																className="h-full bg-(--chart-3)"
-																style={{ width: `${miscSeg}%` }}
-															/>
-														) : null}
-													</div>
+												{entry.name}
+											</th>
+											<td
+												data-label={m.stats_col_mix()}
+												className="px-2.5 py-2"
+											>
+												<div
+													className="h-2 w-full min-w-24 overflow-hidden rounded-full bg-muted"
+													title={
+														channel === "all"
+															? m.stats_mix_tooltip_all({
+																	upload: entry.upload,
+																	ost: entry.ost,
+																	misc: entry.misc,
+																})
+															: m.stats_mix_tooltip_channel({
+																	count: formatNumber(
+																		entry.total,
+																	),
+																})
+													}
+												>
+													{channel === "all" ? (
+														<div
+															className="flex h-full overflow-hidden rounded-full"
+															style={{ width: `${widthPct}%` }}
+														>
+															{entry.upload > 0 ? (
+																<div
+																	className="h-full bg-(--chart-1)"
+																	style={{
+																		width: `${uploadSeg}%`,
+																	}}
+																/>
+															) : null}
+															{entry.ost > 0 ? (
+																<div
+																	className="h-full bg-(--chart-2)"
+																	style={{ width: `${ostSeg}%` }}
+																/>
+															) : null}
+															{entry.misc > 0 ? (
+																<div
+																	className="h-full bg-(--chart-3)"
+																	style={{ width: `${miscSeg}%` }}
+																/>
+															) : null}
+														</div>
+													) : (
+														<div
+															className={cn(
+																"h-full rounded-full",
+																channel === "upload" &&
+																	"bg-(--chart-1)",
+																channel === "ost" &&
+																	"bg-(--chart-2)",
+																channel === "misc" &&
+																	"bg-(--chart-3)",
+															)}
+															style={{ width: `${widthPct}%` }}
+														/>
+													)}
+												</div>
+											</td>
+											<td
+												data-label={m.stats_col_uploads()}
+												className="px-2.5 py-2 text-right font-medium text-foreground tabular-nums"
+											>
+												{formatNumber(entry.total)}
+											</td>
+											<td
+												data-label={m.stats_col_share()}
+												className="px-2.5 py-2 text-right text-muted-foreground tabular-nums"
+											>
+												{formatPercent(entry.sharePct / 100)}
+											</td>
+											<td
+												data-label={m.stats_col_lossless()}
+												className="px-2.5 py-2 text-right tabular-nums"
+											>
+												<Badge variant="outline" className="font-normal">
+													{losslessPct}%
+												</Badge>
+											</td>
+											<td
+												data-label={m.stats_col_last_upload()}
+												className="px-2.5 py-2 text-right whitespace-nowrap text-muted-foreground tabular-nums"
+											>
+												{lastDate.iso ? (
+													<time dateTime={lastDate.iso}>
+														{lastDate.label}
+													</time>
 												) : (
-													<div
-														className={cn(
-															"h-full rounded-full",
-															channel === "upload" &&
-																"bg-(--chart-1)",
-															channel === "ost" && "bg-(--chart-2)",
-															channel === "misc" && "bg-(--chart-3)",
-														)}
-														style={{ width: `${widthPct}%` }}
-													/>
+													"—"
 												)}
-											</div>
-										</td>
-										<td
-											data-label={m.stats_col_uploads()}
-											className="px-2.5 py-2 text-right font-medium text-foreground tabular-nums"
-										>
-											{NUMBER_FORMAT.format(entry.total)}
-										</td>
-										<td
-											data-label={m.stats_col_share()}
-											className="px-2.5 py-2 text-right text-muted-foreground tabular-nums"
-										>
-											{entry.sharePct.toFixed(1)}%
-										</td>
-										<td
-											data-label={m.stats_col_lossless()}
-											className="px-2.5 py-2 text-right tabular-nums"
-										>
-											<Badge variant="outline" className="font-normal">
-												{losslessPct}%
-											</Badge>
-										</td>
-										<td
-											data-label={m.stats_col_last_upload()}
-											className="px-2.5 py-2 text-right whitespace-nowrap text-muted-foreground tabular-nums"
-										>
-											{lastDate.iso ? (
-												<time dateTime={lastDate.iso}>
-													{lastDate.label}
-												</time>
-											) : (
-												"—"
-											)}
-										</td>
-									</tr>
-								);
-							})}
-						</tbody>
-					</table>
-				</div>
-			)}
+											</td>
+										</tr>
+									);
+								})}
+							</tbody>
+						</table>
+					</div>
+				)}
+			</div>
 
 			<div className="flex flex-wrap items-center justify-between gap-2 text-[0.7rem] text-muted-foreground">
 				<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
 					<span className="tabular-nums">
 						{m.stats_named_uploaders_summary({
-							uploaders: NUMBER_FORMAT.format(slice.uniqueUploaders),
-							releases: NUMBER_FORMAT.format(slice.attributedTotal),
+							uploaders: formatNumber(slice.uniqueUploaders),
+							releases: formatNumber(slice.attributedTotal),
 						})}
 					</span>
 					{slice.anonymousTotal > 0 ? (
 						<span className="tabular-nums">
 							{m.stats_anonymous_excluded({
-								count: NUMBER_FORMAT.format(slice.anonymousTotal),
+								count: formatNumber(slice.anonymousTotal),
 							})}
 						</span>
 					) : null}

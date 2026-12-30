@@ -178,6 +178,7 @@ function RouteComponent() {
 				type="button"
 				size="lg"
 				variant="discord"
+				disabled={isLoading}
 				onClick={handleDiscordLogin}
 				className="w-full"
 			>

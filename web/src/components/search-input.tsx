@@ -11,7 +11,7 @@ type SearchInputProps = {
 	inputRef: RefObject<HTMLInputElement | null>;
 	placeholder: string;
 	defaultValue?: string;
-	onChange: (value: string) => void;
+	onChange?: (value: string) => void;
 	className?: string;
 };
 
@@ -51,7 +51,11 @@ export function SearchInput({
 					autoCapitalize="none"
 					spellCheck={false}
 					enterKeyHint="search"
-					onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
+					onChange={
+						onChange
+							? (e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)
+							: undefined
+					}
 					className="appearance-none"
 				/>
 				<InputGroupAddon align="inline-start">

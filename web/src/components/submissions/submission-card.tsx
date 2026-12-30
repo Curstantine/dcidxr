@@ -149,15 +149,22 @@ export function SubmissionCard({
 
 			<div className="flex flex-wrap items-center gap-1 pb-2 text-xs text-muted-foreground">
 				{created.label && (
-					<span>
-						{renderRichMessage(m.submissions_submitted_on({ date: created.label }), {
-							date: (children) => <time dateTime={created.iso}>{children}</time>,
-						})}
-					</span>
+					<>
+						<span>
+							{renderRichMessage(
+								m.submissions_submitted_on({ date: created.label }),
+								{
+									date: (children) => (
+										<time dateTime={created.iso}>{children}</time>
+									),
+								},
+							)}
+						</span>
+						<span>•</span>
+					</>
 				)}
 				{isAdmin ? (
 					<>
-						<span>•</span>
 						<span>
 							{renderRichMessage(
 								m.common_by_author_rich({
@@ -179,23 +186,20 @@ export function SubmissionCard({
 						)}
 					</>
 				) : (
-					<>
-						<span>•</span>
-						<span>
-							{renderRichMessage(
-								m.submissions_posting_as({
-									name: item.isAnonymous
-										? m.common_anonymous()
-										: (item.submittedBy?.name ?? m.common_you()),
-								}),
-								{
-									author: (children) => (
-										<span className="text-foreground">{children}</span>
-									),
-								},
-							)}
-						</span>
-					</>
+					<span>
+						{renderRichMessage(
+							m.submissions_posting_as({
+								name: item.isAnonymous
+									? m.common_anonymous()
+									: (item.submittedBy?.name ?? m.common_you()),
+							}),
+							{
+								author: (children) => (
+									<span className="text-foreground">{children}</span>
+								),
+							},
+						)}
+					</span>
 				)}
 				{item.genre && (
 					<>

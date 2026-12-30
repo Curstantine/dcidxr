@@ -21,7 +21,6 @@ import { db } from "@/db";
 const LEADERBOARD_LIMIT = 25;
 const TIMEFRAMES: readonly StatsTimeframe[] = ["all", "12m", "30d"];
 const CHANNEL_FILTERS: readonly StatsChannelFilter[] = ["all", "upload", "ost", "misc"];
-const CHANNELS: readonly ShareChannel[] = ["upload", "ost", "misc"];
 
 type SharingBreakdownRow = {
 	channel: ShareChannel;
@@ -585,11 +584,6 @@ export const computeStatsOverview = createServerOnlyFn(async (): Promise<StatsOv
 		if (row.status === "approved") submissionsApproved = toInt(row.total);
 		if (row.status === "pending") submissionsPending = toInt(row.total);
 		if (row.status === "rejected") submissionsRejected = toInt(row.total);
-	}
-
-	// Ensure every channel key exists and keep unused constant lint clean
-	for (const ch of CHANNELS) {
-		sharingByChannel[ch] ??= emptyChannelStats(ch);
 	}
 
 	return {

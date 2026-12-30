@@ -6,7 +6,7 @@ import { m } from "@/paraglide/messages";
 import { DownloadHostIcon } from "@/components/download-host-icon";
 import { StatusIndicator } from "@/components/status-indicator";
 
-import { formatNumber } from "@/utils/format";
+import { formatNumber, formatPercent } from "@/utils/format";
 import { getCircleStatusLabel } from "@/utils/grammar";
 
 import type {
@@ -15,8 +15,6 @@ import type {
 	HostStatsEntry,
 	TopCircleEntry,
 } from "@/types/stats";
-
-const NUMBER_FORMAT = { format: formatNumber };
 
 export type SegmentItem = {
 	key: string;
@@ -58,14 +56,14 @@ export function SegmentedBar({
 								width: `${(item.value / total) * 100}%`,
 								backgroundColor: item.colorVar,
 							}}
-							title={`${item.label}: ${NUMBER_FORMAT.format(item.value)} (${((item.value / total) * 100).toFixed(1)}%)`}
+							title={`${item.label}: ${formatNumber(item.value)} (${formatPercent(item.value / total)})`}
 						/>
 					))}
 			</div>
 
 			<ul className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
 				{items.map((item) => {
-					const pct = total > 0 ? ((item.value / total) * 100).toFixed(1) : "0.0";
+					const pct = total > 0 ? formatPercent(item.value / total) : formatPercent(0);
 					return (
 						<li key={item.key} className="flex items-center justify-between gap-2">
 							<span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
@@ -77,9 +75,9 @@ export function SegmentedBar({
 								<span className="truncate">{item.label}</span>
 							</span>
 							<span className="shrink-0 text-foreground tabular-nums">
-								{NUMBER_FORMAT.format(item.value)}{" "}
+								{formatNumber(item.value)}{" "}
 								<span className="text-[0.65rem] text-muted-foreground">
-									({pct}%)
+									({pct})
 								</span>
 							</span>
 						</li>
@@ -113,7 +111,7 @@ export function TopHostsList({ hosts }: { hosts: readonly HostStatsEntry[] }) {
 								<span className="truncate">{host.host}</span>
 							</span>
 							<span className="shrink-0 text-muted-foreground tabular-nums">
-								{NUMBER_FORMAT.format(host.totalLinks)}
+								{formatNumber(host.totalLinks)}
 								{alivePct !== null ? (
 									<span className="ml-1.5 text-[0.65rem]">
 										{m.stats_alive_pct({ pct: alivePct })}
@@ -154,7 +152,7 @@ export function TopEventsList({ events }: { events: readonly EventStatsEntry[] }
 								{entry.event}
 							</span>
 							<span className="shrink-0 text-muted-foreground tabular-nums">
-								{NUMBER_FORMAT.format(entry.count)}
+								{formatNumber(entry.count)}
 							</span>
 						</div>
 						<div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -199,14 +197,14 @@ export function TopCirclesList({ circles }: { circles: readonly TopCircleEntry[]
 							</div>
 							<span className="shrink-0 text-muted-foreground tabular-nums">
 								{m.stats_circle_rel_short({
-									count: NUMBER_FORMAT.format(circle.releaseCount),
+									count: formatNumber(circle.releaseCount),
 								})}
 								{circle.trackCount > 0 ? (
 									<span className="hidden text-[0.65rem] sm:inline">
 										{" "}
 										&middot;{" "}
 										{m.stats_circle_trk_short({
-											count: NUMBER_FORMAT.format(circle.trackCount),
+											count: formatNumber(circle.trackCount),
 										})}
 									</span>
 								) : null}
@@ -263,7 +261,7 @@ export function MiniSparkline({
 							fill={pt.count > 0 ? "var(--chart-3)" : "var(--muted)"}
 						>
 							<title>
-								{pt.month}: {NUMBER_FORMAT.format(pt.count)}
+								{pt.month}: {formatNumber(pt.count)}
 							</title>
 						</rect>
 					);

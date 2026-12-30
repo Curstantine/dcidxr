@@ -2,6 +2,8 @@ import { createFormHook, createFormHookContexts, useStore } from "@tanstack/reac
 import { cn } from "cn";
 import { useId, type ComponentProps, type ReactNode } from "react";
 
+import { m } from "@/paraglide/messages";
+
 import { Button } from "@/components/button";
 import { CircleCombobox } from "@/components/circle-combobox";
 import { DialogFooter } from "@/components/dialog";
@@ -405,7 +407,7 @@ function FormDialogFooter({
 						disabled={isSubmitting || isPending}
 						onClick={onClose}
 					>
-						Cancel
+						{m.common_cancel()}
 					</Button>
 				)}
 			</form.Subscribe>

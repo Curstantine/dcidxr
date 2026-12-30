@@ -6,20 +6,14 @@ import * as z from "zod/mini";
 
 import { isAdminRole } from "@/auth/roles";
 
-import {
-	shareChannelEnum,
-	sharedRelease,
-	sharedReleaseSubmission,
-	submissionStatusEnum,
-	uploadRequest,
-	user,
-} from "db/schema";
+import { sharedRelease, sharedReleaseSubmission, uploadRequest, user } from "db/schema";
 
 import { adminAuthMiddleware, authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
-import { MAX_IMAGES_PER_RELEASE } from "@/types/sharing";
+import { SHARE_CHANNELS } from "@/types/sharing";
 import { DEFAULT_SORT, type SortOption } from "@/types/sort";
+import { SUBMISSION_STATUSES } from "@/types/submissions";
 
 import {
 	normalizeNullableText,
@@ -39,12 +33,13 @@ import { downloadLinkMutationInput, sharedReleaseContentFields } from "./sharing
 import {
 	deleteUnreferencedR2Keys,
 	extractFormDataFiles,
-	isOwnedSubmissionImageKey,
+	isOwnedScopedImageKey,
 	normalizeSharingLinks,
 	resolveR2ImageUrls,
 	uploadOptimizedImagesToR2,
 	validateImageFiles,
 	validateImageKeys,
+	validateUserScopedImageKeys,
 } from "./sharing-images";
 import { dispatchPendingSyncWorkflow, enqueuePendingSync } from "./sync-dispatch";
 import {
@@ -57,6 +52,7 @@ import {
 import { db } from "@/db";
 import {
 	createPersonalAccountNotification,
+	notifyUploadRequestFulfilled,
 	triggerPendingPushDispatch,
 } from "@/notifications/dispatch";
 
@@ -64,17 +60,17 @@ export const MAX_PENDING_SUBMISSIONS_PER_USER = 10;
 const PAGE_SIZE = 30;
 
 const submissionSearchFields = {
-	channel: z._default(z.optional(z.enum(["all", ...shareChannelEnum.enumValues])), "all"),
+	channel: z._default(z.optional(z.enum(["all", ...SHARE_CHANNELS])), "all"),
 	sort: sortOptionSchema,
 };
 
 export const submissionSearchInput = z.object({
-	status: z.optional(z.enum(["all", ...submissionStatusEnum.enumValues])),
+	status: z.optional(z.enum(["all", ...SUBMISSION_STATUSES])),
 	...submissionSearchFields,
 });
 
 const fetchSubmissionsInput = z.object({
-	status: z._default(z.optional(z.enum(["all", ...submissionStatusEnum.enumValues])), "all"),
+	status: z._default(z.optional(z.enum(["all", ...SUBMISSION_STATUSES])), "all"),
 	...submissionSearchFields,
 	...cursorInputFields,
 });
@@ -315,6 +311,7 @@ export const uploadSubmissionImages = createServerFn({ method: "POST" })
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(async ({ context, data: formData }) => {
 		const userId = context.auth.session.user.id;
+		const isAdmin = isAdminRole(context.auth.session.user.role);
 		const rawSubmissionId = formData.get("submissionId");
 
 		if (typeof rawSubmissionId === "string" && rawSubmissionId.trim().length > 0) {
@@ -338,10 +335,7 @@ export const uploadSubmissionImages = createServerFn({ method: "POST" })
 				setResponseStatus(404);
 				throw new Error("Submission not found.");
 			}
-			if (
-				existing.submittedByUserId !== userId &&
-				!isAdminRole(context.auth.session.user.role)
-			) {
+			if (existing.submittedByUserId !== userId && !isAdmin) {
 				setResponseStatus(403);
 				throw new Error("Forbidden");
 			}
@@ -349,7 +343,7 @@ export const uploadSubmissionImages = createServerFn({ method: "POST" })
 				setResponseStatus(409);
 				throw new Error("Reviewed submissions cannot be modified.");
 			}
-		} else {
+		} else if (!isAdmin) {
 			const pendingCount = await getUserPendingSubmissionCount(userId);
 			if (pendingCount >= MAX_PENDING_SUBMISSIONS_PER_USER) {
 				setResponseStatus(429);
@@ -377,7 +371,7 @@ export const cleanupSubmissionImages = createServerFn({ method: "POST" })
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(async ({ context, data: { keys } }) => {
 		const userId = context.auth.session.user.id;
-		const safeKeys = keys.filter((k) => isOwnedSubmissionImageKey(userId, k));
+		const safeKeys = keys.filter((k) => isOwnedScopedImageKey("submissions", userId, k));
 		await deleteUnreferencedR2Keys(safeKeys);
 		return { ok: true };
 	});
@@ -404,97 +398,95 @@ export const updateSharedReleaseSubmissionInput = z.object({
 	...submissionMutationFields,
 });
 
-function validateUserSubmissionImageKeys(
-	userId: string,
-	imageKeys: string[],
-	existingKeys: string[] = [],
-): string[] {
-	const cleaned = imageKeys.filter((k) => k.length > 0);
-	if (cleaned.length > MAX_IMAGES_PER_RELEASE) {
-		setResponseStatus(400);
-		throw new Error(`At most ${MAX_IMAGES_PER_RELEASE} cover images are allowed.`);
-	}
-	const existingSet = new Set(existingKeys);
-	for (const key of cleaned) {
-		if (!existingSet.has(key) && !isOwnedSubmissionImageKey(userId, key)) {
-			setResponseStatus(403);
-			throw new Error("Invalid cover image reference.");
-		}
-	}
-	return cleaned;
-}
-
 export const createSharedReleaseSubmission = createServerFn({ method: "POST" })
 	.validator(createSharedReleaseSubmissionInput)
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(async ({ context, data }) => {
 		const userId = context.auth.session.user.id;
-		const pendingCount = await getUserPendingSubmissionCount(userId);
-		if (pendingCount >= MAX_PENDING_SUBMISSIONS_PER_USER) {
-			setResponseStatus(429);
-			throw new Error(
-				`You can have at most ${MAX_PENDING_SUBMISSIONS_PER_USER} pending submissions at a time.`,
-			);
-		}
-
-		let allowedRequestImages: string[] = [];
-		if (data.requestId) {
-			const [linkedRequest] = await db
-				.select({
-					id: uploadRequest.id,
-					status: uploadRequest.status,
-					images: uploadRequest.images,
-				})
-				.from(uploadRequest)
-				.where(eq(uploadRequest.id, data.requestId))
-				.limit(1);
-
-			if (!linkedRequest) {
-				setResponseStatus(404);
-				throw new Error("Linked upload request not found.");
-			}
-			if (linkedRequest.status !== "open") {
-				setResponseStatus(409);
-				throw new Error("This upload request has already been fulfilled.");
-			}
-			allowedRequestImages = linkedRequest.images;
-		}
-
-		const images = validateUserSubmissionImageKeys(
-			userId,
-			data.imageKeys,
-			allowedRequestImages,
-		);
+		const isAdmin = isAdminRole(context.auth.session.user.role);
 		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
 		const meta = normalizeSharedReleaseMetadata(data);
 
-		const [inserted] = await db
-			.insert(sharedReleaseSubmission)
-			.values({
-				channel: data.channel,
-				status: "pending",
-				submittedByUserId: userId,
-				isAnonymous: data.isAnonymous,
-				requestId: data.requestId ?? null,
-				title: data.title,
-				event: meta.event,
-				artist: meta.artist,
-				catalog: meta.catalog,
-				format: meta.format,
-				formatKind: data.formatKind,
-				genre: meta.genre,
-				downloadLinks,
-				infoLinks,
-				images,
-				notes: meta.notes,
-			})
-			.returning({
-				id: sharedReleaseSubmission.id,
-				title: sharedReleaseSubmission.title,
-				channel: sharedReleaseSubmission.channel,
-			});
+		return await db.transaction(async (tx) => {
+			if (!isAdmin) {
+				await tx.execute(
+					sql`SELECT pg_advisory_xact_lock(hashtext(${`submission:${userId}`}))`,
+				);
+				const [countRow] = await tx
+					.select({ total: count() })
+					.from(sharedReleaseSubmission)
+					.where(
+						and(
+							eq(sharedReleaseSubmission.submittedByUserId, userId),
+							eq(sharedReleaseSubmission.status, "pending"),
+						),
+					);
+				if ((countRow?.total ?? 0) >= MAX_PENDING_SUBMISSIONS_PER_USER) {
+					setResponseStatus(429);
+					throw new Error(
+						`You can have at most ${MAX_PENDING_SUBMISSIONS_PER_USER} pending submissions at a time.`,
+					);
+				}
+			}
 
-		return inserted;
+			let allowedRequestImages: string[] = [];
+			if (data.requestId) {
+				const [linkedRequest] = await tx
+					.select({
+						id: uploadRequest.id,
+						status: uploadRequest.status,
+						images: uploadRequest.images,
+					})
+					.from(uploadRequest)
+					.where(eq(uploadRequest.id, data.requestId))
+					.limit(1);
+
+				if (!linkedRequest) {
+					setResponseStatus(404);
+					throw new Error("Linked upload request not found.");
+				}
+				if (linkedRequest.status !== "open") {
+					setResponseStatus(409);
+					throw new Error("This upload request has already been fulfilled.");
+				}
+				allowedRequestImages = linkedRequest.images;
+			}
+
+			const images = validateUserScopedImageKeys(
+				"submissions",
+				userId,
+				data.imageKeys,
+				allowedRequestImages,
+			);
+
+			const [inserted] = await tx
+				.insert(sharedReleaseSubmission)
+				.values({
+					channel: data.channel,
+					status: "pending",
+					submittedByUserId: userId,
+					isAnonymous: data.isAnonymous,
+					requestId: data.requestId ?? null,
+					title: data.title,
+					event: meta.event,
+					artist: meta.artist,
+					catalog: meta.catalog,
+					format: meta.format,
+					formatKind: data.formatKind,
+					genre: meta.genre,
+					downloadLinks,
+					infoLinks,
+					images,
+					notes: meta.notes,
+				})
+				.returning({
+					id: sharedReleaseSubmission.id,
+					title: sharedReleaseSubmission.title,
+					channel: sharedReleaseSubmission.channel,
+				});
+
+			return inserted;
+		});
 	});
 
 export const updateSharedReleaseSubmission = createServerFn({ method: "POST" })
@@ -529,7 +521,7 @@ export const updateSharedReleaseSubmission = createServerFn({ method: "POST" })
 
 		const images = isAdmin
 			? validateImageKeys(data.channel, data.imageKeys)
-			: validateUserSubmissionImageKeys(userId, data.imageKeys, existing.images);
+			: validateUserScopedImageKeys("submissions", userId, data.imageKeys, existing.images);
 		const { downloadLinks, infoLinks } = normalizeSharingLinks(data);
 		const meta = normalizeSharedReleaseMetadata(data);
 
@@ -804,14 +796,12 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 					fulfilledRequestedByUserId !== existing.submittedByUserId
 				) {
 					notified =
-						(await createPersonalAccountNotification(tx, {
-							userId: fulfilledRequestedByUserId,
-							kind: "upload_request_fulfilled",
-							title: "Upload request fulfilled",
-							body: `Your request "${fulfilledRequestTitle ?? inserted.title}" has been fulfilled.`,
-							url: releaseUrl,
-							payload: { channel: inserted.channel },
-							dedupeKey: `upload_request_fulfilled:${fulfilledRequestId}:${inserted.id}`,
+						(await notifyUploadRequestFulfilled(tx, {
+							requestId: fulfilledRequestId,
+							requestTitle: fulfilledRequestTitle ?? inserted.title,
+							requestedByUserId: fulfilledRequestedByUserId,
+							releaseId: inserted.id,
+							channel: inserted.channel,
 						})) || notified;
 				}
 

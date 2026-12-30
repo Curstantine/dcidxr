@@ -6,7 +6,7 @@ import { deletePushSubscription, upsertPushSubscription } from "@/queries/notifi
 const NOTIFICATION_CHANNEL = "dcidxr-notifications";
 const SW_PATH = "/sw.js";
 
-export type PushSupportState =
+type PushSupportState =
 	| "loading"
 	| "unsupported"
 	| "ios-install-required"
@@ -209,10 +209,48 @@ export function usePushNotifications({
 		}
 
 		void inspect();
+
+		const handleSwMessage = (event: MessageEvent) => {
+			const data = event.data as {
+				type?: string;
+				oldEndpoint?: string | null;
+				subscription?: PushSubscriptionJSON;
+			} | null;
+			if (data?.type !== "PUSH_SUBSCRIPTION_CHANGED") return;
+			const nextSub = data.subscription;
+			if (!nextSub?.endpoint || !nextSub.keys?.p256dh || !nextSub.keys?.auth) return;
+
+			void (async () => {
+				try {
+					await upsertPushSubscription({
+						data: {
+							endpoint: nextSub.endpoint!,
+							p256dh: nextSub.keys!.p256dh!,
+							auth: nextSub.keys!.auth!,
+							userAgent: getDeviceLabel(),
+						},
+					});
+					if (data.oldEndpoint && data.oldEndpoint !== nextSub.endpoint) {
+						await deletePushSubscription({
+							data: { endpoint: data.oldEndpoint },
+						}).catch(() => {});
+					}
+					if (!cancelled) {
+						setCurrentEndpoint(nextSub.endpoint!);
+						await queryClient.invalidateQueries({ queryKey: ["notificationSettings"] });
+					}
+				} catch {
+					// Ignore background reconciliation errors; user can re-subscribe manually
+				}
+			})();
+		};
+
+		navigator.serviceWorker.addEventListener("message", handleSwMessage);
 		return () => {
 			cancelled = true;
+			navigator.serviceWorker.removeEventListener("message", handleSwMessage);
 		};
-	}, [pushConfigured, vapidPublicKey]);
+	}, [pushConfigured, vapidPublicKey, queryClient]);
 
 	const subscribe = useCallback(async () => {
 		if (!vapidPublicKey) {

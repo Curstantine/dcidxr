@@ -152,7 +152,7 @@ function FooterSummary() {
 function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 	const { search, provider, sort } = Route.useSearch();
 
-	const { inputRef, queueSearchPreload, navigateWithSearch, handleSubmit } = useSearchNavigation({
+	const { inputRef, navigateWithSearch, handleSubmit } = useSearchNavigation({
 		to: "/users",
 		debouncerKey: "HandleUsersSearchChange",
 		currentSearch: { search, provider, sort },
@@ -179,7 +179,6 @@ function Toolbar({ onOpenCreate }: { onOpenCreate: () => void }) {
 				placeholder={m.users_search_placeholder()}
 				defaultValue={search}
 				className="col-span-2 md:col-span-1"
-				onChange={(value) => queueSearchPreload.maybeExecute(value)}
 			/>
 
 			<SortSelect

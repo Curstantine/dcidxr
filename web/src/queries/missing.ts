@@ -4,12 +4,12 @@ import { setResponseStatus } from "@tanstack/react-start/server";
 import { asc, eq, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
-import { missingDiscography, missingFormatEnum, missingRelease } from "db/schema";
+import { missingDiscography, missingRelease } from "db/schema";
 
 import { adminAuthMiddleware, collectionsAuthMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
-import type { MissingFormat } from "@/types/missing";
+import { MISSING_FORMATS, type MissingFormat } from "@/types/missing";
 
 import {
 	normalizeNullableText,
@@ -47,7 +47,7 @@ const PAGE_SIZE = 100;
 
 const missingRouteSearchFields = {
 	...circleReleaseSearchFields,
-	format: z._default(z.optional(z.enum(["all", ...missingFormatEnum.enumValues])), "all"),
+	format: z._default(z.optional(z.enum(["all", ...MISSING_FORMATS])), "all"),
 	messageId: z.optional(z.string().check(z.trim())),
 	circleId: positiveCoercedIdSchema,
 	sort: sortOptionSchema,
@@ -251,7 +251,7 @@ export const missingForEditQueryOptions = (id: number) =>
 	});
 
 const missingReleaseMutationInput = z.object({
-	format: z.enum(missingFormatEnum.enumValues),
+	format: z.enum(MISSING_FORMATS),
 	formatLabel: z.string().check(z.trim(), z.minLength(1, "Format label is required")),
 	content: z.string().check(z.trim(), z.minLength(1, "Release content is required")),
 });
@@ -362,18 +362,16 @@ export const updateMissingDiscography = createServerFn({ method: "POST" })
 					throw new Error("Missing discography not found.");
 				}
 
-				const [existingReleases, circle] = await Promise.all([
-					tx
-						.select({
-							format: missingRelease.format,
-							formatLabel: missingRelease.formatLabel,
-							content: missingRelease.content,
-						})
-						.from(missingRelease)
-						.where(eq(missingRelease.discographyId, data.id))
-						.orderBy(asc(missingRelease.position)),
-					resolveCircleById(data.circleId, tx),
-				]);
+				const existingReleases = await tx
+					.select({
+						format: missingRelease.format,
+						formatLabel: missingRelease.formatLabel,
+						content: missingRelease.content,
+					})
+					.from(missingRelease)
+					.where(eq(missingRelease.discographyId, data.id))
+					.orderBy(asc(missingRelease.position));
+				const circle = await resolveCircleById(data.circleId, tx);
 
 				const hasExistingMessageId = Boolean(existing.messageId);
 				const messageId = hasExistingMessageId

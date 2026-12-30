@@ -293,7 +293,7 @@ function useFavoriteCircleMutation(favoritesOnly: boolean) {
 	const queryClient = useQueryClient();
 
 	return useMutation({
-		mutationFn: (vars: { circleId: number; favorited: boolean; circleName: string }) =>
+		mutationFn: (vars: { circleId: number; favorited: boolean }) =>
 			toggleFavoriteCircle({
 				data: { circleId: vars.circleId, favorited: vars.favorited },
 			}),
@@ -362,7 +362,6 @@ function useFavoriteCircleMutation(favoritesOnly: boolean) {
 			});
 		},
 		onSuccess: (_res, vars) => {
-			void queryClient.invalidateQueries({ queryKey: ["favoriteCount"] });
 			void queryClient.invalidateQueries({ queryKey: ["notificationSettings"] });
 			if (favoritesOnly && !vars.favorited) {
 				void queryClient.invalidateQueries({ queryKey: ["circles"] });
@@ -435,7 +434,6 @@ function TreeResults({
 						favoriteMutation.mutate({
 							circleId: circle.id,
 							favorited: !circle.isFavorited,
-							circleName: circle.name,
 						})
 					}
 					expanded={expandable.isExpanded(circle.id)}
@@ -478,7 +476,7 @@ function GridResults({
 	return (
 		<InfiniteResultsSection
 			isEmpty={releases.length === 0}
-			emptyMessage={m.sharing_empty()}
+			emptyMessage={m.collections_empty()}
 			hasNextPage={hasNextPage}
 			isFetchingNextPage={isFetchingNextPage}
 			onFetchNextPage={() => fetchNextPage()}
@@ -496,7 +494,6 @@ function GridResults({
 						favoriteMutation.mutate({
 							circleId: item.circleId,
 							favorited: !item.isFavorited,
-							circleName: item.circleName,
 						})
 					}
 					onEdit={() => onEdit(item.circleId)}

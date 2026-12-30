@@ -3,16 +3,13 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { changeLog, collectionCircle, missingDiscography } from "db/schema";
 
-import { db } from "@/db";
+import { db, type DbExecutor, type DbTx } from "@/db";
 
 export function normalizeNullableText(value?: string | null): string | null {
 	if (value === undefined || value === null) return null;
 	const trimmed = value.trim();
 	return trimmed.length > 0 ? trimmed : null;
 }
-
-type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type DbExecutor = typeof db | DbTx;
 
 export async function resolveCircleById(
 	circleId: number,
@@ -112,6 +109,28 @@ export function normalizeSharedReleaseMetadata(data: {
 	const format = normalizeNullableText(data.format);
 	const genre = normalizeNullableText(data.genre);
 	const notes = normalizeNullableText(data.notes);
-	const extraText = [catalog, genre, notes].filter(Boolean).join(" ");
-	return { artist, event, catalog, format, genre, notes, extraText };
+	return { artist, event, catalog, format, genre, notes };
+}
+
+type SearchableReleaseFields = {
+	title: string;
+	artist?: string | null;
+	event?: string | null;
+	catalog?: string | null;
+	genre?: string | null;
+	notes?: string | null;
+};
+
+export function hasSharedReleaseSearchChanged(
+	existing: SearchableReleaseFields,
+	next: SearchableReleaseFields,
+): boolean {
+	return (
+		existing.title !== next.title ||
+		(existing.artist ?? null) !== (next.artist ?? null) ||
+		(existing.event ?? null) !== (next.event ?? null) ||
+		(existing.catalog ?? null) !== (next.catalog ?? null) ||
+		(existing.genre ?? null) !== (next.genre ?? null) ||
+		(existing.notes ?? null) !== (next.notes ?? null)
+	);
 }

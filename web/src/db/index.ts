@@ -10,6 +10,8 @@ function createDrizzle(pool: Pool) {
 }
 
 type Db = ReturnType<typeof createDrizzle>;
+export type DbTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type DbExecutor = Db | DbTx;
 
 type RequestStore = {
 	pool?: Pool;
@@ -64,14 +66,12 @@ export function getOrLoadRequestSession<T>(loader: () => Promise<T>): Promise<T>
 export const db: Db = new Proxy({} as Db, {
 	get(_target, prop, receiver) {
 		const store = requestStore.getStore();
-		const instance = store
-			? getStoreDb(store)
-			: createDrizzle(
-					new Pool({
-						connectionString: cfEnv.HYPERDRIVE_CACHE_DISABLED.connectionString,
-						max: 1,
-					}),
-				);
+		if (!store) {
+			throw new Error(
+				"Database accessed outside runWithRequestContext(). Wrap the entrypoint or background task in runWithRequestContext.",
+			);
+		}
+		const instance = getStoreDb(store);
 		const value = Reflect.get(instance, prop, receiver);
 		return typeof value === "function" ? value.bind(instance) : value;
 	},

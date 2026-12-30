@@ -4,10 +4,15 @@ const listeners = new Set<() => void>();
 
 export function subscribeNavOrder(listener: () => void) {
 	listeners.add(listener);
-	window.addEventListener("storage", listener);
+	const handleStorage = (event: StorageEvent) => {
+		if (event.key === null || event.key === NAV_ORDER_STORAGE_KEY) {
+			listener();
+		}
+	};
+	window.addEventListener("storage", handleStorage);
 	return () => {
 		listeners.delete(listener);
-		window.removeEventListener("storage", listener);
+		window.removeEventListener("storage", handleStorage);
 	};
 }
 

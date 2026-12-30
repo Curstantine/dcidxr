@@ -1,7 +1,5 @@
 import { m } from "@/paraglide/messages";
 
-import { isHttpUrl } from "@/utils/links";
-
 export function splitLines(value: string): string[] {
 	return value
 		.split(/\r?\n/)
@@ -12,12 +10,13 @@ export function splitLines(value: string): string[] {
 export function validateHttpUrl(value: string, requiredMessage?: string): string | undefined {
 	const trimmed = value.trim();
 	if (trimmed.length === 0) return requiredMessage;
+	let parsed: URL;
 	try {
-		new URL(trimmed);
+		parsed = new URL(trimmed);
 	} catch {
 		return m.validation_valid_url();
 	}
-	if (!isHttpUrl(trimmed)) {
+	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
 		return m.validation_http_url();
 	}
 	return undefined;

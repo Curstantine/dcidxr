@@ -17,7 +17,7 @@ export type SortPageParam =
 	  }
 	| undefined;
 
-export const trimmedSearchSchema = z.optional(z.string().check(z.trim()));
+export const trimmedSearchSchema = z.optional(z.string().check(z.trim(), z.maxLength(200)));
 
 export const circleReleaseSearchFields = {
 	search: trimmedSearchSchema,
@@ -27,7 +27,7 @@ export const circleReleaseSearchFields = {
 export const sortOptionSchema = z.optional(z.enum(SORT_OPTIONS));
 
 export const cursorInputFields = {
-	cursor: z.optional(z.number()),
+	cursor: z.optional(z.int()),
 	cursorValue: z.optional(z.string()),
 	cursorIsNull: z.optional(z.boolean()),
 	cursorRank: z.optional(z.number()),
@@ -39,11 +39,9 @@ export function escapeLikePattern(value: string): string {
 
 export function normalizeSearch(search?: string): {
 	sv: string | undefined;
-	svs: string | undefined;
 } {
 	const sv = search || undefined;
-	const svs = sv ? `%${escapeLikePattern(sv)}%` : undefined;
-	return { sv, svs };
+	return { sv };
 }
 
 export function resolveEffectiveSort(
@@ -69,10 +67,7 @@ export function buildPrefixTsQuerySql(sv: string): SQL {
 	return sql`regexp_replace(websearch_to_tsquery('simple', ${sv})::text, '''((?:[^'']|'''')+)''', '''\\1'':*', 'g')::tsquery`;
 }
 
-export function buildFtsMatchSql<T extends FtsTable>(
-	sv: string,
-	weight?: SearchWeight,
-): (t: T) => SQL {
+function buildFtsMatchSql<T extends FtsTable>(sv: string, weight?: SearchWeight): (t: T) => SQL {
 	const matchQuery = buildPrefixTsQuerySql(sv);
 	if (!weight) {
 		return (t: T): SQL => sql`${t.searchVector} @@ ${matchQuery}`;
@@ -82,7 +77,7 @@ export function buildFtsMatchSql<T extends FtsTable>(
 		sql`(${t.searchVector} @@ ${matchQuery} AND ts_filter(${t.searchVector}, ${weightFilter}) @@ ${matchQuery})`;
 }
 
-export function buildFtsRankSql<T extends FtsTable>(
+function buildFtsRankSql<T extends FtsTable>(
 	sv: string,
 	weight?: SearchWeight,
 ): (t: T) => SQL<number> {
@@ -98,11 +93,15 @@ export function buildFtsRankSql<T extends FtsTable>(
 const ISO_UTC_CURSOR_RE =
 	/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:?\d{2})$/;
 
-function assertValidCursorTimestamp(raw: string): string {
+export function assertValidCursorTimestamp(raw: string): string {
 	if (!ISO_UTC_CURSOR_RE.test(raw) || Number.isNaN(Date.parse(raw))) {
 		throw new Error("Invalid pagination cursor timestamp.");
 	}
 	return raw;
+}
+
+export function formatUtcCursorSql(expr: SQL | AnyColumn): SQL<string> {
+	return sql<string>`to_char((${expr}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 }
 
 type SortColumnMap = {
@@ -123,7 +122,6 @@ export type QueryTable<TFindMany extends (...args: never[]) => unknown> = Parame
 export function applySearchAndSort<T extends FtsTable>({
 	effectiveSort,
 	searchWeight,
-	searchFilter,
 	sv,
 	cursor,
 	cursorValue,
@@ -134,7 +132,6 @@ export function applySearchAndSort<T extends FtsTable>({
 }: {
 	effectiveSort: EffectiveSortOption;
 	searchWeight?: SearchWeight;
-	searchFilter?: (t: T) => SQL;
 	sv: string | undefined;
 	cursor?: number;
 	cursorValue?: string;
@@ -147,8 +144,7 @@ export function applySearchAndSort<T extends FtsTable>({
 	extras?: { rank: (t: T) => SQL<number> } | { sortCursor: (t: T) => SQL<string> };
 	orderBy: (t: T) => SQL;
 } {
-	const matchFn =
-		sv !== undefined ? (searchFilter ?? buildFtsMatchSql<T>(sv, searchWeight)) : undefined;
+	const matchFn = sv !== undefined ? buildFtsMatchSql<T>(sv, searchWeight) : undefined;
 
 	if (effectiveSort === "relevance") {
 		const rankFn = buildFtsRankSql<T>(sv!, searchWeight);
@@ -258,10 +254,7 @@ export function buildSortConfig<T>(
 			};
 
 			const extras = {
-				sortCursor: (t: T) => {
-					const expr = pickExpr(getColumns(t));
-					return sql<string>`to_char((${expr}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
-				},
+				sortCursor: (t: T) => formatUtcCursorSql(pickExpr(getColumns(t))),
 			};
 
 			let cursorWhere: ((t: T) => SQL) | undefined;

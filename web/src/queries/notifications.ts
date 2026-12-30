@@ -16,6 +16,7 @@ import {
 import { authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
+import { assertValidCursorTimestamp, formatUtcCursorSql } from "./search-helpers";
 import { positiveIdSchema } from "./validation-helpers";
 
 import { db } from "@/db";
@@ -78,8 +79,6 @@ export const fetchNotificationSettings = createServerFn({ method: "GET" })
 		};
 	});
 
-export type NotificationSettingsShape = Awaited<ReturnType<typeof fetchNotificationSettings>>;
-
 export const notificationSettingsQueryOptions = () =>
 	queryOptions({
 		queryKey: ["notificationSettings"],
@@ -87,7 +86,7 @@ export const notificationSettingsQueryOptions = () =>
 		staleTime: 30_000,
 	});
 
-export const updateNotificationPreferencesInput = z.object({
+const updateNotificationPreferencesInput = z.object({
 	pushEnabled: z.boolean(),
 	collectionReleases: z.boolean(),
 	uploadRequestFulfilled: z.boolean(),
@@ -140,7 +139,7 @@ const base64UrlKeySchema = z
 	.string()
 	.check(z.trim(), z.minLength(16), z.maxLength(512), z.regex(/^[A-Za-z0-9_-]+={0,2}$/));
 
-export const upsertPushSubscriptionInput = z.object({
+const upsertPushSubscriptionInput = z.object({
 	endpoint: httpsPushEndpointSchema,
 	p256dh: base64UrlKeySchema,
 	auth: base64UrlKeySchema,
@@ -287,9 +286,6 @@ export const unreadNotificationCountQueryOptions = () =>
 		staleTime: 30_000,
 	});
 
-const ISO_UTC_CURSOR_RE =
-	/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:?\d{2})$/;
-
 const fetchNotificationsInput = z.object({
 	cursor: z.optional(positiveIdSchema),
 	cursorCreatedAt: z.optional(z.string()),
@@ -302,13 +298,15 @@ export const fetchNotifications = createServerFn({ method: "GET" })
 		const userId = context.auth.session.user.id;
 
 		let cursorCondition = undefined;
-		if (
-			cursor !== undefined &&
-			cursorCreatedAt &&
-			ISO_UTC_CURSOR_RE.test(cursorCreatedAt) &&
-			!Number.isNaN(Date.parse(cursorCreatedAt))
-		) {
-			cursorCondition = sql`(${userNotification.createdAt}, ${userNotification.id}) < (${cursorCreatedAt}::timestamptz, ${cursor})`;
+		if (cursor !== undefined && cursorCreatedAt !== undefined) {
+			let validTs: string;
+			try {
+				validTs = assertValidCursorTimestamp(cursorCreatedAt);
+			} catch {
+				setResponseStatus(400);
+				throw new Error("Invalid pagination cursor timestamp.");
+			}
+			cursorCondition = sql`(${userNotification.createdAt}, ${userNotification.id}) < (${validTs}::timestamptz, ${cursor})`;
 		}
 
 		const rows = await db
@@ -322,7 +320,7 @@ export const fetchNotifications = createServerFn({ method: "GET" })
 				payload: userNotification.payload,
 				readAt: userNotification.readAt,
 				createdAt: userNotification.createdAt,
-				sortCursor: sql<string>`to_char(${userNotification.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+				sortCursor: formatUtcCursorSql(userNotification.createdAt),
 			})
 			.from(userNotification)
 			.where(
@@ -335,8 +333,6 @@ export const fetchNotifications = createServerFn({ method: "GET" })
 
 		return { notifications: rows };
 	});
-
-export type FetchNotificationsShape = Awaited<ReturnType<typeof fetchNotifications>>;
 
 type NotificationsPageParam = { cursor: number; cursorCreatedAt: string } | undefined;
 

@@ -5,7 +5,7 @@ import * as z from "zod/mini";
 
 import { canAccessCollections } from "@/auth/roles";
 
-import { collectionCircle, collectionRelease, shareChannelEnum, sharedRelease } from "db/schema";
+import { collectionCircle, collectionRelease, sharedRelease } from "db/schema";
 
 import { authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
@@ -16,6 +16,7 @@ import type {
 	GlobalSearchScope,
 	GlobalSearchSharingItem,
 } from "@/types/global-search";
+import { SHARE_CHANNELS } from "@/types/sharing";
 
 import { buildPrefixTsQuerySql, normalizeSearch } from "./search-helpers";
 import { resolveR2ImageUrls } from "./sharing-images";
@@ -28,10 +29,7 @@ const SCOPED_LIMIT = 25;
 
 const globalSearchInput = z.object({
 	search: z.string().check(z.trim(), z.maxLength(200)),
-	scope: z._default(
-		z.optional(z.enum(["all", "collections", ...shareChannelEnum.enumValues])),
-		"all",
-	),
+	scope: z._default(z.optional(z.enum(["all", "collections", ...SHARE_CHANNELS])), "all"),
 });
 
 export const fetchGlobalSearch = createServerFn({ method: "GET" })

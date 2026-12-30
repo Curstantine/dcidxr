@@ -130,13 +130,14 @@ function SortableNavItem({
 	const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
 		id: item.key,
 	});
+	const { role: _role, tabIndex: _tabIndex, ...sortableAttributes } = attributes;
 
 	return (
 		<li
 			ref={setNodeRef}
 			style={{ transform: CSS.Translate.toString(transform), transition }}
 			className={cn("shrink-0 whitespace-nowrap", isDragging && "relative z-10 opacity-80")}
-			{...attributes}
+			{...sortableAttributes}
 			{...listeners}
 		>
 			<Link
@@ -187,10 +188,19 @@ export function SiteNav({ current, title, isAdmin, canAccessCollections = false 
 	);
 	const order = parseNavOrder(orderRaw);
 	const justDraggedRef = useRef(false);
+	const dragResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const sensors = useSensors(
 		useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
 		useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
 	);
+
+	useEffect(() => {
+		return () => {
+			if (dragResetTimerRef.current !== null) {
+				clearTimeout(dragResetTimerRef.current);
+			}
+		};
+	}, []);
 
 	useEffect(() => {
 		const header = headerRef.current;
@@ -263,7 +273,11 @@ export function SiteNav({ current, title, isAdmin, canAccessCollections = false 
 
 	const handleDragEnd = ({ active, over }: DragEndEvent) => {
 		justDraggedRef.current = true;
-		setTimeout(() => {
+		if (dragResetTimerRef.current !== null) {
+			clearTimeout(dragResetTimerRef.current);
+		}
+		dragResetTimerRef.current = setTimeout(() => {
+			dragResetTimerRef.current = null;
 			justDraggedRef.current = false;
 		}, 0);
 		if (!over || active.id === over.id) return;

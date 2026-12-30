@@ -6,20 +6,14 @@ import * as z from "zod/mini";
 
 import { isAdminRole } from "@/auth/roles";
 
-import {
-	requestFormatKindEnum,
-	sharedRelease,
-	sharedReleaseSubmission,
-	uploadRequest,
-	uploadRequestStatusEnum,
-} from "db/schema";
+import { sharedRelease, sharedReleaseSubmission, uploadRequest } from "db/schema";
 
 import { authMiddleware } from "@/integrations/auth";
 import { loggingMiddleware } from "@/integrations/logging";
 
-import { MAX_IMAGES_PER_RELEASE } from "@/types/sharing";
+import { REQUEST_FORMAT_KINDS, UPLOAD_REQUEST_STATUSES } from "@/types/requests";
 
-import { normalizeSharedReleaseMetadata } from "./mutation-helpers";
+import { hasSharedReleaseSearchChanged, normalizeSharedReleaseMetadata } from "./mutation-helpers";
 import {
 	applySearchAndSort,
 	cursorInputFields,
@@ -35,10 +29,11 @@ import {
 import {
 	deleteUnreferencedR2Keys,
 	extractFormDataFiles,
-	isOwnedRequestImageKey,
+	isOwnedScopedImageKey,
 	resolveR2ImageUrls,
 	uploadOptimizedImagesToR2,
 	validateImageFiles,
+	validateUserScopedImageKeys,
 } from "./sharing-images";
 import {
 	deletePendingSync,
@@ -56,10 +51,7 @@ import {
 } from "./validation-helpers";
 
 import { db } from "@/db";
-import {
-	createPersonalAccountNotification,
-	triggerPendingPushDispatch,
-} from "@/notifications/dispatch";
+import { notifyUploadRequestFulfilled, triggerPendingPushDispatch } from "@/notifications/dispatch";
 
 export const MAX_OPEN_REQUESTS_PER_USER = 10;
 const PAGE_SIZE = 50;
@@ -67,8 +59,8 @@ const PAGE_SIZE = 50;
 const requestsRouteSearchFields = {
 	search: trimmedSearchSchema,
 	searchType: z._default(z.optional(z.enum(["all", "artist", "title", "event"])), "all"),
-	status: z._default(z.optional(z.enum(["all", ...uploadRequestStatusEnum.enumValues])), "open"),
-	format: z._default(z.optional(z.enum(["all", ...requestFormatKindEnum.enumValues])), "all"),
+	status: z._default(z.optional(z.enum(["all", ...UPLOAD_REQUEST_STATUSES])), "open"),
+	format: z._default(z.optional(z.enum(["all", ...REQUEST_FORMAT_KINDS])), "all"),
 	requestId: positiveCoercedIdSchema,
 	sort: sortOptionSchema,
 };
@@ -284,7 +276,7 @@ export const fetchUploadRequests = createServerFn({ method: "GET" })
 		},
 	);
 
-export type FetchUploadRequestsShape = Awaited<ReturnType<typeof fetchUploadRequests>>;
+type FetchUploadRequestsShape = Awaited<ReturnType<typeof fetchUploadRequests>>;
 export type UploadRequestItem = FetchUploadRequestsShape["requests"][number];
 
 export const uploadRequestsInfiniteQueryOptions = ({
@@ -324,26 +316,6 @@ async function getUserOpenRequestCount(userId: string): Promise<number> {
 		.from(uploadRequest)
 		.where(and(eq(uploadRequest.requestedByUserId, userId), eq(uploadRequest.status, "open")));
 	return row?.total ?? 0;
-}
-
-function validateUserRequestImageKeys(
-	userId: string,
-	imageKeys: string[],
-	existingKeys: string[] = [],
-): string[] {
-	const cleaned = imageKeys.filter((k) => k.length > 0);
-	if (cleaned.length > MAX_IMAGES_PER_RELEASE) {
-		setResponseStatus(400);
-		throw new Error(`At most ${MAX_IMAGES_PER_RELEASE} cover images are allowed.`);
-	}
-	const existingSet = new Set(existingKeys);
-	for (const key of cleaned) {
-		if (!existingSet.has(key) && !isOwnedRequestImageKey(userId, key)) {
-			setResponseStatus(403);
-			throw new Error("Invalid cover image reference.");
-		}
-	}
-	return cleaned;
 }
 
 export const uploadRequestImages = createServerFn({ method: "POST" })
@@ -411,7 +383,7 @@ export const cleanupRequestImages = createServerFn({ method: "POST" })
 	.middleware([authMiddleware, loggingMiddleware])
 	.handler(async ({ context, data: { keys } }) => {
 		const userId = context.auth.session.user.id;
-		const safeKeys = keys.filter((k) => isOwnedRequestImageKey(userId, k));
+		const safeKeys = keys.filter((k) => isOwnedScopedImageKey("requests", userId, k));
 		await deleteUnreferencedR2Keys(safeKeys);
 		return { ok: true };
 	});
@@ -422,7 +394,7 @@ const requestContentFields = {
 	event: nullableTrimmedStringSchema,
 	catalog: nullableTrimmedStringSchema,
 	format: nullableTrimmedStringSchema,
-	formatKind: z.enum(requestFormatKindEnum.enumValues),
+	formatKind: z.enum(REQUEST_FORMAT_KINDS),
 	genre: nullableTrimmedStringSchema,
 	infoLinks: z.array(infoLinkMutationInput),
 	imageKeys: z.array(z.string().check(z.trim())),
@@ -445,22 +417,33 @@ export const createUploadRequest = createServerFn({ method: "POST" })
 		const userId = context.auth.session.user.id;
 		const isAdmin = isAdminRole(context.auth.session.user.role);
 
-		if (!isAdmin) {
-			const openCount = await getUserOpenRequestCount(userId);
-			if (openCount >= MAX_OPEN_REQUESTS_PER_USER) {
-				setResponseStatus(429);
-				throw new Error(
-					`You can have at most ${MAX_OPEN_REQUESTS_PER_USER} open requests at a time.`,
-				);
-			}
-		}
-
-		const images = validateUserRequestImageKeys(userId, data.imageKeys);
+		const images = validateUserScopedImageKeys("requests", userId, data.imageKeys);
 		const infoLinks = normalizeInfoLinks(data.infoLinks);
 		const meta = normalizeSharedReleaseMetadata(data);
 		const now = new Date();
 
 		const inserted = await db.transaction(async (tx) => {
+			if (!isAdmin) {
+				await tx.execute(
+					sql`SELECT pg_advisory_xact_lock(hashtext(${`upload_request:${userId}`}))`,
+				);
+				const [countRow] = await tx
+					.select({ total: count() })
+					.from(uploadRequest)
+					.where(
+						and(
+							eq(uploadRequest.requestedByUserId, userId),
+							eq(uploadRequest.status, "open"),
+						),
+					);
+				if ((countRow?.total ?? 0) >= MAX_OPEN_REQUESTS_PER_USER) {
+					setResponseStatus(429);
+					throw new Error(
+						`You can have at most ${MAX_OPEN_REQUESTS_PER_USER} open requests at a time.`,
+					);
+				}
+			}
+
 			const [row] = await tx
 				.insert(uploadRequest)
 				.values({
@@ -503,92 +486,96 @@ export const updateUploadRequest = createServerFn({ method: "POST" })
 		const userId = context.auth.session.user.id;
 		const isAdmin = isAdminRole(context.auth.session.user.role);
 
-		const [existing] = await db
-			.select({
-				id: uploadRequest.id,
-				requestedByUserId: uploadRequest.requestedByUserId,
-				status: uploadRequest.status,
-				title: uploadRequest.title,
-				artist: uploadRequest.artist,
-				event: uploadRequest.event,
-				catalog: uploadRequest.catalog,
-				genre: uploadRequest.genre,
-				notes: uploadRequest.notes,
-				images: uploadRequest.images,
-				fulfilledReleaseId: uploadRequest.fulfilledReleaseId,
-				fulfilledAt: uploadRequest.fulfilledAt,
-			})
-			.from(uploadRequest)
-			.where(eq(uploadRequest.id, data.id))
-			.limit(1);
-
-		if (!existing) {
-			setResponseStatus(404);
-			throw new Error("Upload request not found.");
-		}
-		if (!isAdmin && existing.requestedByUserId !== userId) {
-			setResponseStatus(403);
-			throw new Error("You can only edit your own requests.");
-		}
-		if (!isAdmin && existing.status !== "open") {
-			setResponseStatus(409);
-			throw new Error("Fulfilled requests can no longer be edited.");
-		}
-
-		const images = validateUserRequestImageKeys(userId, data.imageKeys, existing.images);
 		const infoLinks = normalizeInfoLinks(data.infoLinks);
 		const meta = normalizeSharedReleaseMetadata(data);
 		const now = new Date();
 
-		let nextStatus = existing.status;
-		let nextFulfilledReleaseId = existing.fulfilledReleaseId;
-		let nextFulfilledAt = existing.fulfilledAt;
-		let fulfilledReleaseInfo: {
-			id: number;
-			channel: string;
-			title: string;
-		} | null = null;
-
-		if (isAdmin && data.fulfilledReleaseId !== undefined) {
-			if (data.fulfilledReleaseId === null) {
-				nextStatus = "open";
-				nextFulfilledReleaseId = null;
-				nextFulfilledAt = null;
-			} else {
-				const [release] = await db
-					.select({
-						id: sharedRelease.id,
-						channel: sharedRelease.channel,
-						title: sharedRelease.title,
-					})
-					.from(sharedRelease)
-					.where(eq(sharedRelease.id, data.fulfilledReleaseId))
-					.limit(1);
-
-				if (!release) {
-					setResponseStatus(400);
-					throw new Error("Selected release does not exist.");
-				}
-
-				fulfilledReleaseInfo = release;
-				nextStatus = "fulfilled";
-				nextFulfilledReleaseId = release.id;
-				nextFulfilledAt =
-					existing.fulfilledReleaseId === release.id && existing.fulfilledAt
-						? existing.fulfilledAt
-						: now;
-			}
-		}
-
-		const searchChanged =
-			existing.title !== data.title ||
-			(existing.artist ?? null) !== meta.artist ||
-			(existing.event ?? null) !== meta.event ||
-			(existing.catalog ?? null) !== meta.catalog ||
-			(existing.genre ?? null) !== meta.genre ||
-			(existing.notes ?? null) !== meta.notes;
-
 		const updated = await db.transaction(async (tx) => {
+			const [existing] = await tx
+				.select({
+					id: uploadRequest.id,
+					requestedByUserId: uploadRequest.requestedByUserId,
+					status: uploadRequest.status,
+					title: uploadRequest.title,
+					artist: uploadRequest.artist,
+					event: uploadRequest.event,
+					catalog: uploadRequest.catalog,
+					genre: uploadRequest.genre,
+					notes: uploadRequest.notes,
+					images: uploadRequest.images,
+					fulfilledReleaseId: uploadRequest.fulfilledReleaseId,
+					fulfilledAt: uploadRequest.fulfilledAt,
+				})
+				.from(uploadRequest)
+				.where(eq(uploadRequest.id, data.id))
+				.for("update")
+				.limit(1);
+
+			if (!existing) {
+				setResponseStatus(404);
+				throw new Error("Upload request not found.");
+			}
+			if (!isAdmin && existing.requestedByUserId !== userId) {
+				setResponseStatus(403);
+				throw new Error("You can only edit your own requests.");
+			}
+			if (!isAdmin && existing.status !== "open") {
+				setResponseStatus(409);
+				throw new Error("Fulfilled requests can no longer be edited.");
+			}
+
+			const images = validateUserScopedImageKeys(
+				"requests",
+				userId,
+				data.imageKeys,
+				existing.images,
+			);
+
+			let nextStatus = existing.status;
+			let nextFulfilledReleaseId = existing.fulfilledReleaseId;
+			let nextFulfilledAt = existing.fulfilledAt;
+			let fulfilledReleaseInfo: {
+				id: number;
+				channel: string;
+				title: string;
+			} | null = null;
+
+			if (isAdmin && data.fulfilledReleaseId !== undefined) {
+				if (data.fulfilledReleaseId === null) {
+					nextStatus = "open";
+					nextFulfilledReleaseId = null;
+					nextFulfilledAt = null;
+				} else {
+					const [release] = await tx
+						.select({
+							id: sharedRelease.id,
+							channel: sharedRelease.channel,
+							title: sharedRelease.title,
+						})
+						.from(sharedRelease)
+						.where(eq(sharedRelease.id, data.fulfilledReleaseId))
+						.limit(1);
+
+					if (!release) {
+						setResponseStatus(400);
+						throw new Error("Selected release does not exist.");
+					}
+
+					fulfilledReleaseInfo = release;
+					nextStatus = "fulfilled";
+					nextFulfilledReleaseId = release.id;
+					nextFulfilledAt =
+						existing.fulfilledReleaseId === release.id && existing.fulfilledAt
+							? existing.fulfilledAt
+							: now;
+				}
+			}
+
+			const searchChanged = hasSharedReleaseSearchChanged(existing, {
+				title: data.title,
+				...meta,
+			});
+
 			const [row] = await tx
 				.update(uploadRequest)
 				.set({
@@ -609,17 +596,7 @@ export const updateUploadRequest = createServerFn({ method: "POST" })
 					updatedAt: now,
 					...(searchChanged ? { searchVector: sql`''::tsvector` } : {}),
 				})
-				.where(
-					and(
-						eq(uploadRequest.id, data.id),
-						...(isAdmin
-							? []
-							: [
-									eq(uploadRequest.requestedByUserId, userId),
-									eq(uploadRequest.status, "open"),
-								]),
-					),
-				)
+				.where(eq(uploadRequest.id, data.id))
 				.returning({
 					id: uploadRequest.id,
 					title: uploadRequest.title,
@@ -647,26 +624,28 @@ export const updateUploadRequest = createServerFn({ method: "POST" })
 				existing.requestedByUserId &&
 				existing.requestedByUserId !== userId
 			) {
-				notified = await createPersonalAccountNotification(tx, {
-					userId: existing.requestedByUserId,
-					kind: "upload_request_fulfilled",
-					title: "Upload request fulfilled",
-					body: `Your request "${row.title}" has been fulfilled.`,
-					url: `/${fulfilledReleaseInfo.channel}?releaseId=${fulfilledReleaseInfo.id}`,
-					payload: { channel: fulfilledReleaseInfo.channel },
-					dedupeKey: `upload_request_fulfilled:${row.id}:${fulfilledReleaseInfo.id}`,
+				notified = await notifyUploadRequestFulfilled(tx, {
+					requestId: row.id,
+					requestTitle: row.title,
+					requestedByUserId: existing.requestedByUserId,
+					releaseId: fulfilledReleaseInfo.id,
+					channel: fulfilledReleaseInfo.channel,
 				});
 			}
 
-			return { ...row, notified };
+			return {
+				...row,
+				notified,
+				searchChanged,
+				removedKeys: existing.images.filter((k) => !images.includes(k)),
+			};
 		});
 
-		const removedKeys = existing.images.filter((k) => !images.includes(k));
-		if (removedKeys.length > 0) {
-			await deleteUnreferencedR2Keys(removedKeys);
+		if (updated.removedKeys.length > 0) {
+			await deleteUnreferencedR2Keys(updated.removedKeys);
 		}
 
-		if (searchChanged) {
+		if (updated.searchChanged) {
 			dispatchPendingSyncWorkflow({
 				source: "requests:update",
 				entityType: "upload_request",
@@ -683,7 +662,7 @@ export const updateUploadRequest = createServerFn({ method: "POST" })
 			id: updated.id,
 			title: updated.title,
 			status: updated.status,
-			syncQueued: searchChanged,
+			syncQueued: updated.searchChanged,
 		};
 	});
 

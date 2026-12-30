@@ -1,7 +1,6 @@
-import { queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { and, count, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as z from "zod/mini";
 
 import { collectionCircle, userFavoriteCircle } from "db/schema";
@@ -49,23 +48,4 @@ export const toggleFavoriteCircle = createServerFn({ method: "POST" })
 		}
 
 		return { circleId, favorited };
-	});
-
-export const fetchFavoriteCount = createServerFn({ method: "GET" })
-	.middleware([collectionsAuthMiddleware, loggingMiddleware])
-	.handler(async ({ context }) => {
-		const userId = context.auth.session.user.id;
-		const [row] = await db
-			.select({ total: count() })
-			.from(userFavoriteCircle)
-			.where(eq(userFavoriteCircle.userId, userId));
-
-		return row?.total ?? 0;
-	});
-
-export const favoriteCountQueryOptions = () =>
-	queryOptions({
-		queryKey: ["favoriteCount"],
-		queryFn: () => fetchFavoriteCount(),
-		staleTime: 60_000,
 	});

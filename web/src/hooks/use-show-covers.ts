@@ -1,51 +1,7 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { createLocalStoragePreference } from "./use-local-storage-preference";
 
-const STORAGE_KEY = "dcidxr:show-covers";
-const CHANGE_EVENT = "dcidxr:show-covers-change";
-
-function getSnapshot(): boolean {
-	try {
-		return window.localStorage.getItem(STORAGE_KEY) !== "false";
-	} catch {
-		return true;
-	}
-}
-
-function getServerSnapshot(): boolean {
-	return true;
-}
-
-function subscribe(callback: () => void): () => void {
-	const handleStorage = (event: StorageEvent) => {
-		if (event.key === null || event.key === STORAGE_KEY) {
-			callback();
-		}
-	};
-
-	const handleCustomChange = () => {
-		callback();
-	};
-
-	window.addEventListener("storage", handleStorage);
-	window.addEventListener(CHANGE_EVENT, handleCustomChange);
-
-	return () => {
-		window.removeEventListener("storage", handleStorage);
-		window.removeEventListener(CHANGE_EVENT, handleCustomChange);
-	};
-}
-
-export function useShowCovers(): readonly [boolean, (next: boolean) => void] {
-	const showCovers = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-
-	const setShowCovers = useCallback((next: boolean) => {
-		try {
-			window.localStorage.setItem(STORAGE_KEY, String(next));
-		} catch {
-			// Ignore storage quota / privacy mode errors
-		}
-		window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
-	}, []);
-
-	return [showCovers, setShowCovers] as const;
-}
+export const useShowCovers = createLocalStoragePreference<boolean>({
+	storageKey: "dcidxr:show-covers",
+	defaultValue: true,
+	parse: (value) => value !== "false",
+});

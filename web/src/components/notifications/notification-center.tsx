@@ -156,9 +156,11 @@ function NotificationCenterDialog({
 						return (
 							<button
 								key={item.key}
+								id={`notifications-tab-${item.key}`}
 								type="button"
 								role="tab"
 								aria-selected={active}
+								aria-controls="notifications-tabpanel"
 								tabIndex={active ? 0 : -1}
 								onClick={() => setTab(item.key)}
 								onKeyDown={(e) => handleTabKeyDown(e, idx)}
@@ -189,18 +191,24 @@ function NotificationCenterDialog({
 					})}
 				</div>
 
-				{tab === "inbox" ? (
-					<NotificationsInboxTab
-						unreadCount={unreadCount}
-						onClose={onClose}
-						onOpenSettings={() => setTab("settings")}
-					/>
-				) : (
-					<NotificationsSettingsTab
-						canAccessCollections={canAccessCollections}
-						onClose={onClose}
-					/>
-				)}
+				<div
+					id="notifications-tabpanel"
+					role="tabpanel"
+					aria-labelledby={`notifications-tab-${tab}`}
+				>
+					{tab === "inbox" ? (
+						<NotificationsInboxTab
+							unreadCount={unreadCount}
+							onClose={onClose}
+							onOpenSettings={() => setTab("settings")}
+						/>
+					) : (
+						<NotificationsSettingsTab
+							canAccessCollections={canAccessCollections}
+							onClose={onClose}
+						/>
+					)}
+				</div>
 			</DialogContent>
 		</Dialog>
 	);

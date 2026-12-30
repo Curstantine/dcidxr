@@ -10,14 +10,11 @@ import { defineConfig } from "vite";
 const config = defineConfig({
 	resolve: { tsconfigPaths: true },
 	plugins: [
+		devtools(),
 		paraglideVitePlugin({
 			project: "./project.inlang",
 			outdir: "./src/paraglide",
-			emitTsDeclarations: true,
-			cookieName: "dcidxr_locale",
-			strategy: ["cookie", "preferredLanguage", "baseLocale"],
 		}),
-		devtools(),
 		tailwindcss(),
 		cloudflare({ viteEnvironment: { name: "ssr" } }),
 		tanstackStart(),

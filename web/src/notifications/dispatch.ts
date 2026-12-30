@@ -20,12 +20,9 @@ import {
 } from "./types";
 import { isWebPushConfigured, sendWebPushDelivery } from "./web-push";
 
-import { db, runWithRequestContext } from "@/db";
+import { db, type DbExecutor, type DbTx, runWithRequestContext } from "@/db";
 
-type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type DbExecutor = typeof db | DbTx;
-
-export type NotificationKind = (typeof notificationKindEnum.enumValues)[number];
+type NotificationKind = (typeof notificationKindEnum.enumValues)[number];
 
 /**
  * Filters out inserted release names that also appeared in the deleted set of
@@ -51,7 +48,7 @@ export function filterTrulyNewReleaseNames(
 	return result;
 }
 
-export function formatCollectionReleaseBody(releaseNames: readonly string[]): string {
+function formatCollectionReleaseBody(releaseNames: readonly string[]): string {
 	if (releaseNames.length === 0) return "New releases added";
 	if (releaseNames.length === 1) {
 		return `New release: ${releaseNames[0]}`;
@@ -63,7 +60,7 @@ export function formatCollectionReleaseBody(releaseNames: readonly string[]): st
 	return `${releaseNames.length} new releases: ${releaseNames[0]}, ${releaseNames[1]} +${remaining} more`;
 }
 
-export function chunkDeliveries(
+function chunkDeliveries(
 	deliveries: readonly QueuedPushDelivery[],
 	chunkSize: number = MAX_DELIVERIES_PER_QUEUE_MESSAGE,
 ): NotificationQueueMessage[] {
@@ -232,6 +229,7 @@ export async function claimAndEnqueuePendingPushNotifications(limit = 200): Prom
 	const claimedIds = claimed.map((r) => r.id);
 	const userIds = Array.from(new Set(claimed.map((r) => r.user_id)));
 
+	const sentNotificationIds = new Set<number>();
 	try {
 		const [subscriptions, unreadRows] = await Promise.all([
 			db
@@ -331,6 +329,13 @@ export async function claimAndEnqueuePendingPushNotifications(limit = 200): Prom
 		for (let i = 0; i < messages.length; i += QUEUE_SEND_BATCH_LIMIT) {
 			const batch = messages.slice(i, i + QUEUE_SEND_BATCH_LIMIT);
 			await queue.sendBatch(batch.map((body) => ({ body })));
+			for (const msg of batch) {
+				for (const item of msg.deliveries) {
+					if (item.notificationId !== undefined) {
+						sentNotificationIds.add(item.notificationId);
+					}
+				}
+			}
 		}
 
 		return {
@@ -340,18 +345,42 @@ export async function claimAndEnqueuePendingPushNotifications(limit = 200): Prom
 			skipped: false,
 		};
 	} catch (error) {
-		await db
-			.update(userNotification)
-			.set({ pushEnqueuedAt: null })
-			.where(inArray(userNotification.id, claimedIds))
-			.catch((resetError) => {
-				console.error(
-					"[notifications] Failed to reset push_enqueued_at after error:",
-					resetError,
-				);
-			});
+		const unsentIds = claimedIds.filter((id) => !sentNotificationIds.has(id));
+		if (unsentIds.length > 0) {
+			await db
+				.update(userNotification)
+				.set({ pushEnqueuedAt: null })
+				.where(inArray(userNotification.id, unsentIds))
+				.catch((resetError) => {
+					console.error(
+						"[notifications] Failed to reset push_enqueued_at after error:",
+						resetError,
+					);
+				});
+		}
 		throw error;
 	}
+}
+
+export async function notifyUploadRequestFulfilled(
+	tx: DbTx,
+	params: {
+		requestId: number;
+		requestTitle: string;
+		requestedByUserId: string;
+		releaseId: number;
+		channel: string;
+	},
+): Promise<boolean> {
+	return createPersonalAccountNotification(tx, {
+		userId: params.requestedByUserId,
+		kind: "upload_request_fulfilled",
+		title: "Upload request fulfilled",
+		body: `Your request "${params.requestTitle}" has been fulfilled.`,
+		url: `/${params.channel}?releaseId=${params.releaseId}`,
+		payload: { channel: params.channel },
+		dedupeKey: `upload_request_fulfilled:${params.requestId}:${params.releaseId}`,
+	});
 }
 
 export function triggerPendingPushDispatch(): void {
