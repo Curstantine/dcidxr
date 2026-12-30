@@ -8,6 +8,7 @@ import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { Empty, EmptyMedia } from "@/components/empty";
 import { FilterSelect } from "@/components/filter-select";
+import { LayoutToggle } from "@/components/layout-toggle";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultsFallback } from "@/components/results-list";
 import { ActiveFilterBanner, AdminCardActions, SearchBar } from "@/components/search-bar";
@@ -23,8 +24,7 @@ import {
 	ReleaseFormatBadge,
 } from "@/components/sharing/release-card-parts";
 import { SortSelect } from "@/components/sort-select";
-import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/tooltip";
+import { TooltipProvider } from "@/components/tooltip";
 
 import { META_KEY_BY_CHANNEL, serverMetaQueryOptions } from "@/queries/meta";
 import { resolveEffectiveSort } from "@/queries/search-helpers";
@@ -250,41 +250,16 @@ function SharingLayoutToggle({
 	value: ShareLayout;
 	onValueChange: (next: ShareLayout) => void;
 }) {
-	const options: readonly { value: ShareLayout; label: string; icon: string }[] = [
-		{ value: "list", label: m.sharing_layout_list(), icon: "lucide--list" },
-		{ value: "grid", label: m.sharing_layout_grid(), icon: "lucide--layout-grid" },
-	];
-
 	return (
-		<ToggleGroup<ShareLayout>
-			variant="outline"
-			value={[value]}
-			aria-label={m.sharing_layout_aria()}
-			className="shrink-0"
-			onValueChange={(nextValues) => {
-				const next = nextValues[0];
-				if (next === "list" || next === "grid") {
-					onValueChange(next);
-				}
-			}}
-		>
-			{options.map((opt) => (
-				<Tooltip key={opt.value}>
-					<TooltipTrigger
-						render={
-							<ToggleGroupItem
-								value={opt.value}
-								aria-label={opt.label}
-								title={opt.label}
-							/>
-						}
-					>
-						<span className={cn("iconify size-3.5", opt.icon)} aria-hidden="true" />
-					</TooltipTrigger>
-					<TooltipContent>{opt.label}</TooltipContent>
-				</Tooltip>
-			))}
-		</ToggleGroup>
+		<LayoutToggle<ShareLayout>
+			value={value}
+			ariaLabel={m.sharing_layout_aria()}
+			options={[
+				{ value: "list", label: m.sharing_layout_list(), icon: "lucide--list" },
+				{ value: "grid", label: m.sharing_layout_grid(), icon: "lucide--layout-grid" },
+			]}
+			onValueChange={onValueChange}
+		/>
 	);
 }
 

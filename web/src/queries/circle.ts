@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
 import {
@@ -53,6 +53,7 @@ import {
 } from "@/notifications/dispatch";
 
 const PAGE_SIZE = 100;
+const RELEASES_PAGE_SIZE = 50;
 
 const circlesRouteSearchFields = {
 	...circleReleaseSearchFields,
@@ -222,6 +223,180 @@ export const circlesInfiniteQueryOptions = ({
 				PAGE_SIZE,
 				effectiveSort,
 				(circle) => circle.name,
+			),
+	});
+};
+
+export const fetchCollectionReleases = createServerFn({ method: "GET" })
+	.validator(fetchCirclesInput)
+	.middleware([collectionsAuthMiddleware, loggingMiddleware])
+	.handler(
+		async ({
+			context,
+			data: {
+				search,
+				cursor,
+				cursorValue,
+				cursorRank,
+				searchType,
+				includeTracks,
+				favoritesOnly,
+				circleId,
+				sort,
+			},
+		}) => {
+			const userId = context.auth.session.user.id;
+			const { sv } = normalizeSearch(search);
+
+			const hasSearch = sv !== undefined;
+			const effectiveSort = resolveEffectiveSort(sort, hasSearch);
+			const searchWeight: SearchWeight | undefined =
+				searchType === "circle" ? "a" : searchType === "release" ? "b" : undefined;
+
+			type JoinedReleaseTable = {
+				id: typeof collectionRelease.id;
+				searchVector: typeof collectionCircle.searchVector;
+			};
+
+			const extraRawFilters: Array<(t: JoinedReleaseTable) => SQL> = [];
+
+			if (circleId !== undefined) {
+				extraRawFilters.push(() => eq(collectionCircle.id, circleId));
+			}
+
+			if (favoritesOnly) {
+				extraRawFilters.push(
+					() =>
+						sql`EXISTS (SELECT 1 FROM ${userFavoriteCircle} WHERE ${userFavoriteCircle.userId} = ${userId} AND ${userFavoriteCircle.circleId} = ${collectionCircle.id})`,
+				);
+			}
+
+			if (sv !== undefined && searchType === "release") {
+				const matchQuery = buildPrefixTsQuerySql(sv);
+				extraRawFilters.push(
+					() =>
+						sql`(to_tsvector('simple', ${collectionRelease.name}) @@ ${matchQuery} OR NOT EXISTS (SELECT 1 FROM ${collectionRelease} AS r2 WHERE r2.circle_id = ${collectionRelease.circleId} AND to_tsvector('simple', r2.name) @@ ${matchQuery}))`,
+				);
+			}
+
+			const joinedTable: JoinedReleaseTable = {
+				id: collectionRelease.id,
+				searchVector: collectionCircle.searchVector,
+			};
+
+			const sortResult = applySearchAndSort<JoinedReleaseTable>({
+				effectiveSort,
+				searchWeight,
+				sv,
+				cursor,
+				cursorValue,
+				cursorRank,
+				extraRawFilters,
+				getColumns: (t) => ({
+					id: t.id,
+					name: collectionRelease.name,
+					createdAt: collectionCircle.createdAt,
+					updatedAt: sql`COALESCE(${collectionCircle.modifiedAt}, ${collectionCircle.createdAt})`,
+				}),
+			});
+
+			const rows = await db
+				.select({
+					id: collectionRelease.id,
+					name: collectionRelease.name,
+					megaLink: collectionRelease.megaLink,
+					circleId: collectionCircle.id,
+					circleName: collectionCircle.name,
+					circleStatus: collectionCircle.status,
+					circleStatusText: collectionCircle.statusText,
+					circleInfoLinks: collectionCircle.infoLinks,
+					hasMissing: sql<boolean>`EXISTS (SELECT 1 FROM ${missingDiscography} WHERE ${missingDiscography.circleId} = ${collectionCircle.id})`,
+					isFavorited: sql<boolean>`EXISTS (SELECT 1 FROM ${userFavoriteCircle} WHERE ${userFavoriteCircle.userId} = ${userId} AND ${userFavoriteCircle.circleId} = ${collectionCircle.id})`,
+					...(sortResult.extras && "rank" in sortResult.extras
+						? { rank: sortResult.extras.rank(joinedTable) }
+						: {}),
+					...(sortResult.extras && "sortCursor" in sortResult.extras
+						? { sortCursor: sortResult.extras.sortCursor(joinedTable) }
+						: {}),
+				})
+				.from(collectionRelease)
+				.innerJoin(collectionCircle, eq(collectionRelease.circleId, collectionCircle.id))
+				.where(sortResult.rawWhere?.(joinedTable))
+				.orderBy(sortResult.orderBy(joinedTable))
+				.limit(RELEASES_PAGE_SIZE);
+
+			let tracksByRelease: Map<number, { id: number; name: string }[]> | undefined;
+			if (includeTracks && rows.length > 0) {
+				const releaseIds = rows.map((r) => r.id);
+				const tracks = await db
+					.select({
+						id: collectionTrack.id,
+						releaseId: collectionTrack.releaseId,
+						name: collectionTrack.name,
+					})
+					.from(collectionTrack)
+					.where(inArray(collectionTrack.releaseId, releaseIds))
+					.orderBy(asc(collectionTrack.name));
+
+				tracksByRelease = new Map();
+				for (const track of tracks) {
+					const list = tracksByRelease.get(track.releaseId) ?? [];
+					list.push({ id: track.id, name: track.name });
+					tracksByRelease.set(track.releaseId, list);
+				}
+			}
+
+			return {
+				releases: rows.map((row) => ({
+					...row,
+					tracks: includeTracks ? (tracksByRelease?.get(row.id) ?? []) : undefined,
+				})),
+			};
+		},
+	);
+
+export type FetchCollectionReleasesShape = Awaited<ReturnType<typeof fetchCollectionReleases>>;
+
+export const collectionReleasesInfiniteQueryOptions = ({
+	search,
+	searchType,
+	includeTracks,
+	favoritesOnly,
+	circleId,
+	sort,
+}: z.input<typeof circlesRouteSearchInput>) => {
+	const hasSearch = Boolean(search?.trim());
+	const effectiveSort = resolveEffectiveSort(sort, hasSearch);
+
+	return infiniteQueryOptions({
+		queryKey: [
+			"collectionReleases",
+			search,
+			searchType,
+			includeTracks,
+			favoritesOnly,
+			circleId,
+			sort,
+		],
+		initialPageParam: undefined as SortPageParam,
+		queryFn: ({ pageParam }) =>
+			fetchCollectionReleases({
+				data: {
+					search,
+					searchType,
+					includeTracks,
+					favoritesOnly,
+					circleId,
+					sort,
+					...pageParam,
+				},
+			}),
+		getNextPageParam: (lastPage) =>
+			getSortNextPageParam(
+				lastPage.releases,
+				RELEASES_PAGE_SIZE,
+				effectiveSort,
+				(release) => release.name,
 			),
 	});
 };
