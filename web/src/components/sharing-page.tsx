@@ -560,14 +560,18 @@ function SharedReleaseCard({
 				</div>
 
 				<div className="flex shrink-0 items-center gap-1">
-					<CopyLinksButton urls={copyUrls} />
-					{isAdmin && (
+					{isAdmin ? (
 						<AdminCardActions
+							onCopyLinks={() =>
+								void copyToClipboard(copyUrls.join("\n"), m.common_copied_links())
+							}
 							onEdit={() => onEdit(item)}
 							editLabel={m.common_edit_item({ name: displayTitle })}
 							onDelete={() => onDelete(item)}
 							deleteLabel={m.common_delete_item({ name: displayTitle })}
 						/>
+					) : (
+						<CopyLinksButton urls={copyUrls} />
 					)}
 				</div>
 			</div>
@@ -691,7 +695,7 @@ function SharedReleaseGridCard({
 								</EmptyMedia>
 							</Empty>
 						)}
-						<div className="absolute top-1.5 right-1.5 z-10 opacity-0 transition-opacity duration-150 group-hover/card:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:opacity-100">
+						<div className="absolute top-1.5 right-1.5 z-10 transition-opacity duration-150 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100 can-hover:opacity-0 can-hover:group-hover/card:opacity-100">
 							{cardAction(true)}
 						</div>
 					</div>
