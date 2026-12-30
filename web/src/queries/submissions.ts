@@ -783,7 +783,7 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 				}
 
 				let notified = false;
-				const releaseUrl = `/${inserted.channel}?search=${encodeURIComponent(inserted.title)}`;
+				const releaseUrl = `/${inserted.channel}?releaseId=${inserted.id}`;
 				if (existing.submittedByUserId && existing.submittedByUserId !== adminId) {
 					notified =
 						(await createPersonalAccountNotification(tx, {
@@ -811,7 +811,7 @@ export const approveSharedReleaseSubmission = createServerFn({ method: "POST" })
 							body: `Your request "${fulfilledRequestTitle ?? inserted.title}" has been fulfilled.`,
 							url: releaseUrl,
 							payload: { channel: inserted.channel },
-							dedupeKey: `upload_request_fulfilled:${fulfilledRequestId}`,
+							dedupeKey: `upload_request_fulfilled:${fulfilledRequestId}:${inserted.id}`,
 						})) || notified;
 				}
 

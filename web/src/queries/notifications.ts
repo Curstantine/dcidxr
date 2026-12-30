@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { and, count, desc, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import * as z from "zod/mini";
 
 import { canAccessCollections } from "@/auth/roles";
@@ -287,6 +287,9 @@ export const unreadNotificationCountQueryOptions = () =>
 		staleTime: 30_000,
 	});
 
+const ISO_UTC_CURSOR_RE =
+	/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:?\d{2})$/;
+
 const fetchNotificationsInput = z.object({
 	cursor: z.optional(positiveIdSchema),
 	cursorCreatedAt: z.optional(z.string()),
@@ -299,17 +302,13 @@ export const fetchNotifications = createServerFn({ method: "GET" })
 		const userId = context.auth.session.user.id;
 
 		let cursorCondition = undefined;
-		if (cursor !== undefined && cursorCreatedAt) {
-			const cursorDate = new Date(cursorCreatedAt);
-			if (!Number.isNaN(cursorDate.getTime())) {
-				cursorCondition = or(
-					lt(userNotification.createdAt, cursorDate),
-					and(
-						eq(userNotification.createdAt, cursorDate),
-						lt(userNotification.id, cursor),
-					),
-				);
-			}
+		if (
+			cursor !== undefined &&
+			cursorCreatedAt &&
+			ISO_UTC_CURSOR_RE.test(cursorCreatedAt) &&
+			!Number.isNaN(Date.parse(cursorCreatedAt))
+		) {
+			cursorCondition = sql`(${userNotification.createdAt}, ${userNotification.id}) < (${cursorCreatedAt}::timestamptz, ${cursor})`;
 		}
 
 		const rows = await db
@@ -323,6 +322,7 @@ export const fetchNotifications = createServerFn({ method: "GET" })
 				payload: userNotification.payload,
 				readAt: userNotification.readAt,
 				createdAt: userNotification.createdAt,
+				sortCursor: sql<string>`to_char(${userNotification.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
 			})
 			.from(userNotification)
 			.where(
@@ -349,11 +349,7 @@ export const notificationsInfiniteQueryOptions = () =>
 			if (lastPage.notifications.length < NOTIFICATIONS_PAGE_SIZE) return undefined;
 			const last = lastPage.notifications.at(-1);
 			if (!last) return undefined;
-			const createdAt =
-				last.createdAt instanceof Date
-					? last.createdAt.toISOString()
-					: String(last.createdAt);
-			return { cursor: last.id, cursorCreatedAt: createdAt };
+			return { cursor: last.id, cursorCreatedAt: last.sortCursor };
 		},
 		staleTime: 15_000,
 	});

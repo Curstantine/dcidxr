@@ -26,13 +26,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/dialog";
-import {
-	Empty,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyMedia,
-	EmptyTitle,
-} from "@/components/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/empty";
 import {
 	InputGroup,
 	InputGroupAddon,
@@ -41,7 +35,7 @@ import {
 } from "@/components/input-group";
 import {
 	formatReleaseDisplayTitle,
-	ReleaseCoverThumbnail,
+	ReleaseCardLayout,
 	ReleaseFormatBadge,
 } from "@/components/sharing/release-card-parts";
 import { StatusIndicator } from "@/components/status-indicator";
@@ -306,7 +300,7 @@ function GlobalSearchDialog({
 		>
 			<DialogContent
 				initialFocus={inputRef}
-				className="flex max-h-[85dvh] flex-col gap-3 sm:max-w-2xl"
+				className="inset-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-3 rounded-none ring-0 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:h-auto sm:max-h-[85dvh] sm:w-full sm:max-w-2xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg sm:ring-1"
 			>
 				<DialogHeader>
 					<DialogTitle>{m.global_search_title()}</DialogTitle>
@@ -551,7 +545,7 @@ function GlobalSearchDialog({
 									</div>
 									<ul
 										role="list"
-										className="divide-y divide-border overflow-hidden rounded-md border border-border"
+										className="overflow-hidden rounded-md border border-border"
 									>
 										{releases.map((release, index) => (
 											<GlobalSearchSharingRow
@@ -637,36 +631,21 @@ function GlobalSearchSharingRow({
 	const displayTitle = formatReleaseDisplayTitle(item);
 
 	return (
-		<li className="flex items-start transition-colors focus-within:bg-accent/60 hover:bg-accent/60">
-			{showCoverSlot && (
-				<div className="shrink-0 py-2 pl-3">
-					{item.images.length > 0 ? (
-						<ReleaseCoverThumbnail
-							images={item.images}
-							title={displayTitle}
-							index={index}
-							size="xs"
-							priority="modal"
-							onOpenLightbox={onOpenLightbox}
-						/>
-					) : (
-						<div
-							aria-hidden="true"
-							className="flex size-12 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground"
-						>
-							<span className="iconify size-4 lucide--image" aria-hidden="true" />
-						</div>
-					)}
-				</div>
-			)}
+		<ReleaseCardLayout
+			images={item.images}
+			title={displayTitle}
+			index={index}
+			size="sm"
+			priority="modal"
+			showCovers={showCoverSlot}
+			onOpenLightbox={onOpenLightbox}
+			className="transition-colors focus-within:bg-accent/60 hover:bg-accent/60"
+		>
 			<Link
 				to={`/${item.channel}`}
 				search={{ releaseId: item.id }}
 				onClick={onNavigateClick}
-				className={cn(
-					"min-w-0 flex-1 space-y-1 py-2 pr-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-					showCoverSlot ? "pl-2.5" : "pl-3",
-				)}
+				className="block space-y-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 			>
 				<div className="flex flex-wrap items-center gap-1.5">
 					<Badge variant="outline" className="shrink-0 font-mono">
@@ -709,6 +688,6 @@ function GlobalSearchSharingRow({
 					)}
 				</div>
 			</Link>
-		</li>
+		</ReleaseCardLayout>
 	);
 }

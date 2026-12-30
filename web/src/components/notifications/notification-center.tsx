@@ -450,6 +450,9 @@ function NotificationsSettingsTab({
 			void queryClient.invalidateQueries({ queryKey: ["notificationSettings"] });
 		},
 		onError: (err) => {
+			if (err instanceof Error && /expired/i.test(err.message)) {
+				void push.clearLocalSubscription();
+			}
 			toast.add({
 				type: "error",
 				title: err instanceof Error ? err.message : m.notifications_test_send_error(),
@@ -717,10 +720,10 @@ function NotificationsSettingsTab({
 										variant="ghost"
 										aria-label={m.notifications_remove_device()}
 										title={m.notifications_remove_device()}
-										disabled={removeDeviceMutation.isPending}
+										disabled={removeDeviceMutation.isPending || push.busy}
 										onClick={() => {
 											if (isCurrent) {
-												void push.unsubscribe();
+												void handleToggleDevicePush(false);
 											} else {
 												removeDeviceMutation.mutate(sub.id);
 											}

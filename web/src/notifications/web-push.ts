@@ -40,21 +40,33 @@ export async function sendWebPushDelivery(
 		},
 	};
 
-	const request = await buildPushPayload(
-		{
-			data: delivery.payload,
-			options: {
-				ttl: 86_400,
-				urgency: "normal",
+	let request: Awaited<ReturnType<typeof buildPushPayload>>;
+	try {
+		request = await buildPushPayload(
+			{
+				data: delivery.payload,
+				options: {
+					ttl: 86_400,
+					urgency: "normal",
+				},
 			},
-		},
-		subscription,
-		{
-			subject: env.VAPID_SUBJECT,
-			publicKey: env.VAPID_PUBLIC_KEY,
-			privateKey: env.VAPID_PRIVATE_KEY,
-		},
-	);
+			subscription,
+			{
+				subject: env.VAPID_SUBJECT,
+				publicKey: env.VAPID_PUBLIC_KEY,
+				privateKey: env.VAPID_PRIVATE_KEY,
+			},
+		);
+	} catch (error) {
+		return {
+			status: "permanent_error",
+			httpStatus: 0,
+			reason:
+				error instanceof Error
+					? error.message.slice(0, 200)
+					: "Invalid push subscription or payload",
+		};
+	}
 
 	try {
 		const response = await fetch(delivery.endpoint, {
@@ -66,9 +78,11 @@ export async function sendWebPushDelivery(
 
 		const outcome = classifyPushResponseStatus(response.status);
 		if (outcome === "sent") {
+			void response.body?.cancel().catch(() => {});
 			return { status: "sent", httpStatus: response.status };
 		}
 		if (outcome === "gone") {
+			void response.body?.cancel().catch(() => {});
 			return { status: "gone", httpStatus: response.status };
 		}
 		const bodyText = await response.text().catch(() => "");

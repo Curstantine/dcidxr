@@ -652,9 +652,9 @@ export const updateUploadRequest = createServerFn({ method: "POST" })
 					kind: "upload_request_fulfilled",
 					title: "Upload request fulfilled",
 					body: `Your request "${row.title}" has been fulfilled.`,
-					url: `/${fulfilledReleaseInfo.channel}?search=${encodeURIComponent(fulfilledReleaseInfo.title)}`,
+					url: `/${fulfilledReleaseInfo.channel}?releaseId=${fulfilledReleaseInfo.id}`,
 					payload: { channel: fulfilledReleaseInfo.channel },
-					dedupeKey: `upload_request_fulfilled:${row.id}`,
+					dedupeKey: `upload_request_fulfilled:${row.id}:${fulfilledReleaseInfo.id}`,
 				});
 			}
 

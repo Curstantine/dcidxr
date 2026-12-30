@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { deletePushSubscription, upsertPushSubscription } from "@/queries/notifications";
 
@@ -74,12 +74,25 @@ async function getOrRegisterServiceWorker(): Promise<ServiceWorkerRegistration> 
 	return navigator.serviceWorker.register(SW_PATH, { scope: "/" });
 }
 
+function bufferMatches(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
+	if (!a) return false;
+	const viewA = new Uint8Array(a);
+	if (viewA.length !== b.length) return false;
+	for (let i = 0; i < viewA.length; i++) {
+		if (viewA[i] !== b[i]) return false;
+	}
+	return true;
+}
+
 export async function unregisterCurrentDevicePushOnLogout(): Promise<void> {
-	if (
-		typeof window === "undefined" ||
-		!("serviceWorker" in navigator) ||
-		!("PushManager" in window)
-	) {
+	if (typeof window === "undefined") return;
+
+	const nav = navigator as Navigator & { clearAppBadge?: () => Promise<void> };
+	if (typeof nav.clearAppBadge === "function") {
+		void nav.clearAppBadge().catch(() => {});
+	}
+
+	if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
 		return;
 	}
 
@@ -146,7 +159,7 @@ export function usePushNotifications({
 	const [currentEndpoint, setCurrentEndpoint] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 
-	const serverEndpointsKey = serverEndpoints.join("\n");
+	const serverEndpointSet = useMemo(() => new Set(serverEndpoints), [serverEndpoints]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -188,36 +201,7 @@ export function usePushNotifications({
 				const existing = await registration.pushManager.getSubscription();
 				if (cancelled) return;
 
-				if (existing) {
-					setCurrentEndpoint(existing.endpoint);
-					const json = existing.toJSON();
-					const knownEndpoints = new Set(
-						serverEndpointsKey ? serverEndpointsKey.split("\n") : [],
-					);
-					if (
-						json.keys?.p256dh &&
-						json.keys?.auth &&
-						!knownEndpoints.has(existing.endpoint)
-					) {
-						try {
-							await upsertPushSubscription({
-								data: {
-									endpoint: existing.endpoint,
-									p256dh: json.keys.p256dh,
-									auth: json.keys.auth,
-									userAgent: getDeviceLabel(),
-								},
-							});
-							void queryClient.invalidateQueries({
-								queryKey: ["notificationSettings"],
-							});
-						} catch {
-							// User can manually re-subscribe if sync fails
-						}
-					}
-				} else {
-					setCurrentEndpoint(null);
-				}
+				setCurrentEndpoint(existing?.endpoint ?? null);
 				setSupportState("ready");
 			} catch {
 				if (!cancelled) setSupportState("unsupported");
@@ -228,7 +212,7 @@ export function usePushNotifications({
 		return () => {
 			cancelled = true;
 		};
-	}, [pushConfigured, vapidPublicKey, serverEndpointsKey, queryClient]);
+	}, [pushConfigured, vapidPublicKey]);
 
 	const subscribe = useCallback(async () => {
 		if (!vapidPublicKey) {
@@ -249,11 +233,19 @@ export function usePushNotifications({
 			const registration = await getOrRegisterServiceWorker();
 			await navigator.serviceWorker.ready;
 
+			const expectedKey = urlBase64ToUint8Array(vapidPublicKey);
 			let subscription = await registration.pushManager.getSubscription();
+			if (
+				subscription &&
+				!bufferMatches(subscription.options.applicationServerKey, expectedKey)
+			) {
+				await subscription.unsubscribe().catch(() => {});
+				subscription = null;
+			}
 			if (!subscription) {
 				subscription = await registration.pushManager.subscribe({
 					userVisibleOnly: true,
-					applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+					applicationServerKey: expectedKey,
 				});
 			}
 
@@ -278,6 +270,19 @@ export function usePushNotifications({
 		}
 	}, [vapidPublicKey, queryClient]);
 
+	const clearLocalSubscription = useCallback(async () => {
+		try {
+			const registration = await navigator.serviceWorker.getRegistration("/");
+			const subscription = await registration?.pushManager.getSubscription();
+			if (subscription) {
+				await subscription.unsubscribe();
+			}
+		} catch {
+			// Ignore local unsubscribe errors
+		}
+		setCurrentEndpoint(null);
+	}, []);
+
 	const unsubscribe = useCallback(async () => {
 		setBusy(true);
 		try {
@@ -299,13 +304,19 @@ export function usePushNotifications({
 		}
 	}, [currentEndpoint, queryClient]);
 
+	const isSubscribed =
+		currentEndpoint !== null &&
+		permission === "granted" &&
+		serverEndpointSet.has(currentEndpoint);
+
 	return {
 		supportState,
 		permission,
 		currentEndpoint,
-		isSubscribed: currentEndpoint !== null && permission === "granted",
+		isSubscribed,
 		busy,
 		subscribe,
 		unsubscribe,
+		clearLocalSubscription,
 	};
 }

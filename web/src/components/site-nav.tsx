@@ -339,6 +339,9 @@ export function SiteNav({ current, title, isAdmin, canAccessCollections = false 
 							await unregisterCurrentDevicePushOnLogout();
 							await authClient.signOut();
 							queryClient.removeQueries({ queryKey: ["session"] });
+							queryClient.removeQueries({ queryKey: ["notifications"] });
+							queryClient.removeQueries({ queryKey: ["notificationsUnreadCount"] });
+							queryClient.removeQueries({ queryKey: ["notificationSettings"] });
 							router.navigate({ to: "/auth/login" });
 						}}
 					>

@@ -361,7 +361,7 @@ export function ReleaseCoverThumbnail({
 	images: string[];
 	title: string;
 	index: number;
-	size?: "xs" | "sm" | "md";
+	size?: "sm" | "md";
 	variant?: "thumbnail" | "card";
 	priority?: "default" | "modal";
 	onOpenLightbox: (images: string[], title: string) => void;
@@ -370,8 +370,7 @@ export function ReleaseCoverThumbnail({
 	const { imgRef, isLoaded, handleLoadOrError } = useCachedImageLoad(coverSrc ?? null);
 	const isCoverLoading = Boolean(coverSrc && !isLoaded);
 	const isCard = variant === "card";
-	const isCompact = size === "xs";
-	const dimension = isCard ? 320 : isCompact ? 48 : size === "sm" ? 96 : 128;
+	const dimension = isCard ? 320 : size === "sm" ? 96 : 128;
 	const fetchPriority =
 		priority === "modal"
 			? undefined
@@ -400,15 +399,9 @@ export function ReleaseCoverThumbnail({
 				"relative block aspect-square shrink-0 cursor-pointer overflow-hidden bg-muted focus-visible:outline-2 focus-visible:outline-ring",
 				isCard
 					? "w-full border-b border-border focus-visible:-outline-offset-2"
-					: cn(
-							"rounded-md border border-border",
-							isCompact
-								? "size-12"
-								: cn(
-										"mx-auto w-full max-w-64 sm:mx-0",
-										size === "sm" ? "sm:size-24" : "sm:size-32",
-									),
-						),
+					: "mx-auto w-full max-w-64 rounded-md border border-border sm:mx-0",
+				!isCard && size === "sm" && "sm:size-24",
+				!isCard && size === "md" && "sm:size-32",
 			)}
 		>
 			{isCoverLoading && (
@@ -417,10 +410,7 @@ export function ReleaseCoverThumbnail({
 					aria-hidden="true"
 				>
 					<span
-						className={cn(
-							"iconify animate-spin text-muted-foreground lucide--loader-2",
-							isCompact ? "size-3" : "size-4",
-						)}
+						className="iconify size-4 animate-spin text-muted-foreground lucide--loader-2"
 						aria-hidden="true"
 					/>
 				</div>
@@ -441,18 +431,8 @@ export function ReleaseCoverThumbnail({
 				}`}
 			/>
 			{images.length > 1 && (
-				<span
-					className={cn(
-						"pointer-events-none absolute inline-flex items-center gap-0.5 bg-background/85 font-medium text-foreground backdrop-blur-xs",
-						isCompact
-							? "right-0.5 bottom-0.5 rounded-xs px-1 text-[9px] leading-3.5"
-							: "right-1 bottom-1 px-1 py-0.5 text-[10px]",
-					)}
-				>
-					<span
-						className={cn("iconify lucide--images", isCompact ? "size-2" : "size-2.5")}
-						aria-hidden="true"
-					/>
+				<span className="pointer-events-none absolute right-1 bottom-1 inline-flex items-center gap-0.5 bg-background/85 px-1 py-0.5 text-[10px] font-medium text-foreground backdrop-blur-xs">
+					<span className="iconify size-2.5 lucide--images" aria-hidden="true" />
 					{images.length}
 				</span>
 			)}
@@ -466,6 +446,9 @@ export function ReleaseCardLayout({
 	index,
 	deferred,
 	showCovers,
+	size = "md",
+	priority = "default",
+	className,
 	onOpenLightbox,
 	children,
 }: {
@@ -474,20 +457,24 @@ export function ReleaseCardLayout({
 	index: number;
 	deferred?: boolean;
 	showCovers: boolean;
+	size?: "sm" | "md";
+	priority?: "default" | "modal";
+	className?: string;
 	onOpenLightbox: (images: string[], title: string) => void;
 	children: ReactNode;
 }) {
 	const hasCover = showCovers && images.length > 0;
 
 	return (
-		<ResultListItem deferred={deferred}>
+		<ResultListItem deferred={deferred} className={className}>
 			{hasCover ? (
 				<div className="flex flex-col gap-3 sm:flex-row sm:items-start">
 					<ReleaseCoverThumbnail
 						images={images}
 						title={title}
 						index={index}
-						size="md"
+						size={size}
+						priority={priority}
 						onOpenLightbox={onOpenLightbox}
 					/>
 					<div className="min-w-0 flex-1">{children}</div>

@@ -55,6 +55,10 @@ import {
 } from "./validation-helpers";
 
 import { db } from "@/db";
+import {
+	createPersonalAccountNotification,
+	triggerPendingPushDispatch,
+} from "@/notifications/dispatch";
 
 const PAGE_SIZE = 50;
 
@@ -408,16 +412,29 @@ function prepareSharingPayload(data: z.infer<typeof createSharedReleaseInput>) {
 export const createSharedRelease = createServerFn({ method: "POST" })
 	.validator(createSharedReleaseInput)
 	.middleware([adminAuthMiddleware, loggingMiddleware])
-	.handler(async ({ data }) => {
+	.handler(async ({ context, data }) => {
+		const adminId = context.auth.session.user.id;
 		const prepared = prepareSharingPayload(data);
 		const now = new Date();
 		const hasPendingLinks = prepared.downloadLinks.length > 0;
 
 		try {
 			const inserted = await db.transaction(async (tx) => {
+				let targetRequest: {
+					id: number;
+					status: string;
+					requestedByUserId: string | null;
+					title: string;
+				} | null = null;
+
 				if (data.fulfillRequestId) {
 					const [req] = await tx
-						.select({ id: uploadRequest.id, status: uploadRequest.status })
+						.select({
+							id: uploadRequest.id,
+							status: uploadRequest.status,
+							requestedByUserId: uploadRequest.requestedByUserId,
+							title: uploadRequest.title,
+						})
 						.from(uploadRequest)
 						.where(eq(uploadRequest.id, data.fulfillRequestId))
 						.for("update");
@@ -430,6 +447,7 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 						setResponseStatus(409);
 						throw new Error("Upload request has already been fulfilled.");
 					}
+					targetRequest = req;
 				}
 
 				const [row] = await tx
@@ -455,7 +473,8 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 					})
 					.returning({ id: sharedRelease.id, title: sharedRelease.title });
 
-				if (data.fulfillRequestId) {
+				let notified = false;
+				if (targetRequest) {
 					await tx
 						.update(uploadRequest)
 						.set({
@@ -464,7 +483,22 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 							fulfilledAt: now,
 							updatedAt: now,
 						})
-						.where(eq(uploadRequest.id, data.fulfillRequestId));
+						.where(eq(uploadRequest.id, targetRequest.id));
+
+					if (
+						targetRequest.requestedByUserId &&
+						targetRequest.requestedByUserId !== adminId
+					) {
+						notified = await createPersonalAccountNotification(tx, {
+							userId: targetRequest.requestedByUserId,
+							kind: "upload_request_fulfilled",
+							title: "Upload request fulfilled",
+							body: `Your request "${targetRequest.title}" has been fulfilled.`,
+							url: `/${data.channel}?releaseId=${row.id}`,
+							payload: { channel: data.channel },
+							dedupeKey: `upload_request_fulfilled:${targetRequest.id}:${row.id}`,
+						});
+					}
 				}
 
 				await enqueuePendingSync(
@@ -473,7 +507,7 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 					now,
 				);
 
-				return { ...row, fulfilledRequestId: data.fulfillRequestId ?? null };
+				return { ...row, fulfilledRequestId: data.fulfillRequestId ?? null, notified };
 			});
 
 			dispatchPendingSyncWorkflow({
@@ -483,7 +517,17 @@ export const createSharedRelease = createServerFn({ method: "POST" })
 				label: inserted.title,
 			});
 
-			return { ...inserted, syncQueued: true, hasPendingLinks };
+			if (inserted.notified) {
+				triggerPendingPushDispatch();
+			}
+
+			return {
+				id: inserted.id,
+				title: inserted.title,
+				fulfilledRequestId: inserted.fulfilledRequestId,
+				syncQueued: true,
+				hasPendingLinks,
+			};
 		} catch (error) {
 			rethrowDbConstraintError(
 				error,

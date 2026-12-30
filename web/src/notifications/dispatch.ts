@@ -20,7 +20,7 @@ import {
 } from "./types";
 import { isWebPushConfigured, sendWebPushDelivery } from "./web-push";
 
-import { db } from "@/db";
+import { db, runWithRequestContext } from "@/db";
 
 type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type DbExecutor = typeof db | DbTx;
@@ -211,6 +211,7 @@ export async function claimAndEnqueuePendingPushNotifications(limit = 200): Prom
 			SELECT id
 			FROM ${userNotification}
 			WHERE ${userNotification.pushEnqueuedAt} IS NULL
+			  AND ${userNotification.readAt} IS NULL
 			  AND ${userNotification.createdAt} > now() - interval '24 hours'
 			ORDER BY ${userNotification.createdAt} ASC, ${userNotification.id} ASC
 			LIMIT ${limit}
@@ -228,120 +229,139 @@ export async function claimAndEnqueuePendingPushNotifications(limit = 200): Prom
 		return { claimed: 0, enqueuedMessages: 0, enqueuedDeliveries: 0, skipped: false };
 	}
 
+	const claimedIds = claimed.map((r) => r.id);
 	const userIds = Array.from(new Set(claimed.map((r) => r.user_id)));
 
-	const [subscriptions, unreadRows] = await Promise.all([
-		db
-			.select({
-				id: pushSubscription.id,
-				userId: pushSubscription.userId,
-				endpoint: pushSubscription.endpoint,
-				p256dh: pushSubscription.p256dh,
-				auth: pushSubscription.auth,
-			})
-			.from(pushSubscription)
-			.leftJoin(
-				userNotificationPreference,
-				eq(userNotificationPreference.userId, pushSubscription.userId),
-			)
-			.where(
-				and(
-					inArray(pushSubscription.userId, userIds),
-					sql`COALESCE(${userNotificationPreference.pushEnabled}, true) = true`,
+	try {
+		const [subscriptions, unreadRows] = await Promise.all([
+			db
+				.select({
+					id: pushSubscription.id,
+					userId: pushSubscription.userId,
+					endpoint: pushSubscription.endpoint,
+					p256dh: pushSubscription.p256dh,
+					auth: pushSubscription.auth,
+				})
+				.from(pushSubscription)
+				.leftJoin(
+					userNotificationPreference,
+					eq(userNotificationPreference.userId, pushSubscription.userId),
+				)
+				.where(
+					and(
+						inArray(pushSubscription.userId, userIds),
+						sql`COALESCE(${userNotificationPreference.pushEnabled}, true) = true`,
+					),
 				),
-			),
-		db
-			.select({
-				userId: userNotification.userId,
-				unreadCount: sql<number>`count(*)::int`,
-			})
-			.from(userNotification)
-			.where(and(inArray(userNotification.userId, userIds), isNull(userNotification.readAt)))
-			.groupBy(userNotification.userId),
-	]);
+			db
+				.select({
+					userId: userNotification.userId,
+					unreadCount: sql<number>`count(*)::int`,
+				})
+				.from(userNotification)
+				.where(
+					and(inArray(userNotification.userId, userIds), isNull(userNotification.readAt)),
+				)
+				.groupBy(userNotification.userId),
+		]);
 
-	if (subscriptions.length === 0) {
-		return {
-			claimed: claimed.length,
-			enqueuedMessages: 0,
-			enqueuedDeliveries: 0,
-			skipped: false,
-		};
-	}
-
-	const subsByUser = new Map<string, typeof subscriptions>();
-	for (const sub of subscriptions) {
-		const list = subsByUser.get(sub.userId) ?? [];
-		list.push(sub);
-		subsByUser.set(sub.userId, list);
-	}
-
-	const unreadByUser = new Map<string, number>();
-	for (const row of unreadRows) {
-		unreadByUser.set(row.userId, row.unreadCount);
-	}
-
-	const deliveries: QueuedPushDelivery[] = [];
-	for (const row of claimed) {
-		const userSubs = subsByUser.get(row.user_id);
-		if (!userSubs || userSubs.length === 0) continue;
-
-		const unreadCount = unreadByUser.get(row.user_id) ?? 1;
-		const tag =
-			row.circle_id !== null
-				? `${row.kind}:circle:${row.circle_id}`
-				: `${row.kind}:${row.id}`;
-
-		for (const sub of userSubs) {
-			deliveries.push({
-				notificationId: row.id,
-				subscriptionId: sub.id,
-				endpoint: sub.endpoint,
-				p256dh: sub.p256dh,
-				auth: sub.auth,
-				payload: {
-					title: row.title,
-					body: row.body,
-					url: row.url,
-					tag,
-					unreadCount,
-					notificationId: row.id,
-				},
-			});
+		if (subscriptions.length === 0) {
+			return {
+				claimed: claimed.length,
+				enqueuedMessages: 0,
+				enqueuedDeliveries: 0,
+				skipped: false,
+			};
 		}
-	}
 
-	if (deliveries.length === 0) {
+		const subsByUser = new Map<string, typeof subscriptions>();
+		for (const sub of subscriptions) {
+			const list = subsByUser.get(sub.userId) ?? [];
+			list.push(sub);
+			subsByUser.set(sub.userId, list);
+		}
+
+		const unreadByUser = new Map<string, number>();
+		for (const row of unreadRows) {
+			unreadByUser.set(row.userId, row.unreadCount);
+		}
+
+		const deliveries: QueuedPushDelivery[] = [];
+		for (const row of claimed) {
+			const userSubs = subsByUser.get(row.user_id);
+			if (!userSubs || userSubs.length === 0) continue;
+
+			const unreadCount = unreadByUser.get(row.user_id) ?? 0;
+			if (unreadCount === 0) continue;
+
+			const tag =
+				row.circle_id !== null
+					? `${row.kind}:circle:${row.circle_id}`
+					: `${row.kind}:${row.id}`;
+
+			for (const sub of userSubs) {
+				deliveries.push({
+					notificationId: row.id,
+					subscriptionId: sub.id,
+					endpoint: sub.endpoint,
+					p256dh: sub.p256dh,
+					auth: sub.auth,
+					payload: {
+						title: row.title,
+						body: row.body,
+						url: row.url,
+						tag,
+						unreadCount,
+						notificationId: row.id,
+					},
+				});
+			}
+		}
+
+		if (deliveries.length === 0) {
+			return {
+				claimed: claimed.length,
+				enqueuedMessages: 0,
+				enqueuedDeliveries: 0,
+				skipped: false,
+			};
+		}
+
+		const messages = chunkDeliveries(deliveries, MAX_DELIVERIES_PER_QUEUE_MESSAGE);
+		for (let i = 0; i < messages.length; i += QUEUE_SEND_BATCH_LIMIT) {
+			const batch = messages.slice(i, i + QUEUE_SEND_BATCH_LIMIT);
+			await queue.sendBatch(batch.map((body) => ({ body })));
+		}
+
 		return {
 			claimed: claimed.length,
-			enqueuedMessages: 0,
-			enqueuedDeliveries: 0,
+			enqueuedMessages: messages.length,
+			enqueuedDeliveries: deliveries.length,
 			skipped: false,
 		};
+	} catch (error) {
+		await db
+			.update(userNotification)
+			.set({ pushEnqueuedAt: null })
+			.where(inArray(userNotification.id, claimedIds))
+			.catch((resetError) => {
+				console.error(
+					"[notifications] Failed to reset push_enqueued_at after error:",
+					resetError,
+				);
+			});
+		throw error;
 	}
-
-	const messages = chunkDeliveries(deliveries, MAX_DELIVERIES_PER_QUEUE_MESSAGE);
-	for (let i = 0; i < messages.length; i += QUEUE_SEND_BATCH_LIMIT) {
-		const batch = messages.slice(i, i + QUEUE_SEND_BATCH_LIMIT);
-		await queue.sendBatch(batch.map((body) => ({ body })));
-	}
-
-	return {
-		claimed: claimed.length,
-		enqueuedMessages: messages.length,
-		enqueuedDeliveries: deliveries.length,
-		skipped: false,
-	};
 }
 
 export function triggerPendingPushDispatch(): void {
-	const task = (async () => {
+	const task = runWithRequestContext(async () => {
 		try {
 			await claimAndEnqueuePendingPushNotifications();
 		} catch (error) {
 			console.error("[notifications] Failed to enqueue pending push notifications:", error);
 		}
-	})();
+	});
 
 	try {
 		waitUntil(task);

@@ -88,9 +88,12 @@ export async function handleNotificationQueueBatch(
 		}
 	}
 
-	// Avoid updating subscriptions that were already marked gone in the same batch.
+	// Keep ID sets disjoint so concurrent updates cannot conflict or deadlock.
 	for (const id of goneSubIds) {
 		sentSubIds.delete(id);
+		permanentErrorSubIds.delete(id);
+	}
+	for (const id of sentSubIds) {
 		permanentErrorSubIds.delete(id);
 	}
 
