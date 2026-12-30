@@ -116,11 +116,11 @@ func TestDiffSharedEntriesPreservesLinkStatus(t *testing.T) {
 
 	existing := map[string]existingSharedRow{
 		"rel-1": {
-			id:        10,
-			source:    model.SourceDiscord,
-			messageID: new("rel-1"),
-			createdAt: createdAt,
-			title:     "Old Title",
+			id:         10,
+			source:     model.SourceDiscord,
+			messageID:  new("rel-1"),
+			createdAt:  createdAt,
+			title:      "Old Title",
 			formatKind: model.FormatLossless,
 			downloadLinks: []model.SharedDownloadLinkEntry{
 				{

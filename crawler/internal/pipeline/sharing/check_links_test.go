@@ -197,10 +197,10 @@ func TestBuildLinkCheckPlannerEphemeralAgeExpiry(t *testing.T) {
 	}
 
 	wantTasks := map[string]bool{
-		"https://pixeldrain.com/u/old-pd":       false,
-		"https://gofile.io/d/edited-recently":   false,
-		"https://we.tl/t-created-recently":      false,
-		"https://gofile.io/d/shared-repost":     false,
+		"https://pixeldrain.com/u/old-pd":     false,
+		"https://gofile.io/d/edited-recently": false,
+		"https://we.tl/t-created-recently":    false,
+		"https://gofile.io/d/shared-repost":   false,
 	}
 	if len(p.tasks) != len(wantTasks) {
 		t.Fatalf("tasks = %+v, want %d tasks", p.tasks, len(wantTasks))
@@ -301,10 +301,10 @@ func TestLinkCheckPlannerPendingClearanceLifecycle(t *testing.T) {
 
 	rows := []sharedLinkRow{
 		{
-			id:                   10,
-			channel:              model.ShareMisc,
-			expectedDLJSON:       initialJSON,
-			linkStatus:           model.ReleaseLinksUnchecked,
+			id:                 10,
+			channel:            model.ShareMisc,
+			expectedDLJSON:     initialJSON,
+			linkStatus:         model.ReleaseLinksUnchecked,
 			pendingRequestedAt: &reqAt,
 			links: []model.SharedDownloadLinkEntry{
 				{URL: "https://pixeldrain.com/u/1", Host: "pixeldrain.com"},
@@ -367,18 +367,18 @@ func TestLinkCheckPlannerPendingZeroOrFreshLinks(t *testing.T) {
 
 	rows := []sharedLinkRow{
 		{
-			id:                   1,
-			channel:              model.ShareMisc,
-			expectedDLJSON:       `[]`,
-			linkStatus:           model.ReleaseLinksUnchecked,
+			id:                 1,
+			channel:            model.ShareMisc,
+			expectedDLJSON:     `[]`,
+			linkStatus:         model.ReleaseLinksUnchecked,
 			pendingRequestedAt: &reqAt,
-			links:                []model.SharedDownloadLinkEntry{},
+			links:              []model.SharedDownloadLinkEntry{},
 		},
 		{
-			id:                   2,
-			channel:              model.ShareOST,
-			expectedDLJSON:       `[{"url":"https://mega.nz/file/fresh#k","host":"mega.nz","status":"alive"}]`,
-			linkStatus:           model.ReleaseLinksAlive,
+			id:                 2,
+			channel:            model.ShareOST,
+			expectedDLJSON:     `[{"url":"https://mega.nz/file/fresh#k","host":"mega.nz","status":"alive"}]`,
+			linkStatus:         model.ReleaseLinksAlive,
 			pendingRequestedAt: &reqAt,
 			links: []model.SharedDownloadLinkEntry{
 				{URL: "https://mega.nz/file/fresh#k", Host: "mega.nz", Status: model.LinkStatusAlive, CheckedAt: &freshTS},
@@ -414,10 +414,10 @@ func TestLinkCheckPlannerPendingLimitAndUnappliedProtection(t *testing.T) {
 
 	rows := []sharedLinkRow{
 		{
-			id:                   1,
-			channel:              model.ShareMisc,
-			expectedDLJSON:       `[]`,
-			linkStatus:           model.ReleaseLinksUnchecked,
+			id:                 1,
+			channel:            model.ShareMisc,
+			expectedDLJSON:     `[]`,
+			linkStatus:         model.ReleaseLinksUnchecked,
 			pendingRequestedAt: &reqAt,
 			links: []model.SharedDownloadLinkEntry{
 				{URL: "https://pixeldrain.com/u/1", Host: "pixeldrain.com"},
@@ -425,10 +425,10 @@ func TestLinkCheckPlannerPendingLimitAndUnappliedProtection(t *testing.T) {
 			},
 		},
 		{
-			id:                   2,
-			channel:              model.ShareUpload,
-			expectedDLJSON:       `[]`,
-			linkStatus:           model.ReleaseLinksUnchecked,
+			id:                 2,
+			channel:            model.ShareUpload,
+			expectedDLJSON:     `[]`,
+			linkStatus:         model.ReleaseLinksUnchecked,
 			pendingRequestedAt: &reqAt,
 			links: []model.SharedDownloadLinkEntry{
 				{URL: "https://pixeldrain.com/u/3", Host: "pixeldrain.com"},
@@ -483,9 +483,9 @@ func TestLinkCheckPlannerConfirmFlushedSkipsConcurrentEdit(t *testing.T) {
 
 	rows := []sharedLinkRow{
 		{
-			id:                   1,
-			channel:              model.ShareMisc,
-			expectedDLJSON:       initialJSON,
+			id:                 1,
+			channel:            model.ShareMisc,
+			expectedDLJSON:     initialJSON,
 			pendingRequestedAt: &reqAt,
 			links: []model.SharedDownloadLinkEntry{
 				{URL: "https://pixeldrain.com/u/1", Host: "pixeldrain.com"},

@@ -64,9 +64,9 @@ func TestApplyOrientation(t *testing.T) {
 	src.SetNRGBA(0, 0, marker)
 
 	cases := []struct {
-		ori                  int
-		wantW, wantH         int
-		markerX, markerY     int
+		ori              int
+		wantW, wantH     int
+		markerX, markerY int
 	}{
 		{1, 2, 3, 0, 0},
 		{2, 2, 3, 1, 0},
@@ -392,7 +392,7 @@ func TestOptimizeResizeBeforeRotate(t *testing.T) {
 	var tiff bytes.Buffer
 	tiff.WriteString("Exif\x00\x00")
 	tiff.Write([]byte{'I', 'I', 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00}) // LE TIFF, IFD0 at offset 8
-	tiff.Write([]byte{0x01, 0x00})                                     // 1 entry
+	tiff.Write([]byte{0x01, 0x00})                                   // 1 entry
 	tiff.Write([]byte{0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00})
 	tiff.Write([]byte{0x00, 0x00, 0x00, 0x00}) // next IFD = 0
 

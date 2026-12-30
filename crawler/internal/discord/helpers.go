@@ -150,9 +150,9 @@ var (
 	defaultMentionLower   = []string{"@deleted user", "@unknown user", "@unknown"}
 	defaultMentionPattern = compileMentionPattern(defaultMentionTokens)
 
-	mentionCacheMu       sync.Mutex
-	mentionPatternCache  = make(map[string]*regexp2.Regexp)
-	maxMentionCacheSize  = 256
+	mentionCacheMu      sync.Mutex
+	mentionPatternCache = make(map[string]*regexp2.Regexp)
+	maxMentionCacheSize = 256
 )
 
 func StripInvisible(value string) string {
