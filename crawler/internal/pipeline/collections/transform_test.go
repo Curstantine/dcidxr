@@ -172,3 +172,12 @@ func TestCollectGroupsTrailingQualifiers(t *testing.T) {
 		t.Errorf("Black Onyx (東方) should stay completed with 1 link, got %+v", groups[3])
 	}
 }
+
+func TestExtractMissingMessageIDIgnoresOtherChannels(t *testing.T) {
+	if got := extractMissingMessageID("Missing: https://discord.com/channels/1/123456789012345678/999"); got != nil {
+		t.Errorf("extractMissingMessageID = %v, want nil for non-missing channel link", *got)
+	}
+	if got := extractMissingMessageID("Missing: https://discord.com/channels/1/790914061066829824/888"); got == nil || *got != "888" {
+		t.Errorf("extractMissingMessageID = %v, want 888 for missing channel link", got)
+	}
+}

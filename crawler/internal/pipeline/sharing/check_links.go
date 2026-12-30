@@ -36,6 +36,43 @@ var linksCheckedMetaKeyByChannel = map[model.ShareChannel]model.ServerMetaKey{
 	model.ShareUpload: model.MetaLastUploadLinksChecked,
 }
 
+func channelNames(channels []model.ShareChannel) []string {
+	names := make([]string, len(channels))
+	for i, ch := range channels {
+		names[i] = string(ch)
+	}
+	return names
+}
+
+func parseSharedLinkRow(
+	id int32,
+	ch string,
+	createdAt time.Time,
+	modifiedAt *time.Time,
+	rawLinks, ls string,
+	pendingRequestedAt *time.Time,
+) (sharedLinkRow, error) {
+	var links []model.SharedDownloadLinkEntry
+	if rawLinks != "" {
+		if err := json.Unmarshal([]byte(rawLinks), &links); err != nil {
+			return sharedLinkRow{}, err
+		}
+	}
+	if links == nil {
+		links = []model.SharedDownloadLinkEntry{}
+	}
+	return sharedLinkRow{
+		id:                 id,
+		channel:            model.ShareChannel(ch),
+		createdAt:          createdAt,
+		modifiedAt:         modifiedAt,
+		links:              links,
+		expectedDLJSON:     rawLinks,
+		linkStatus:         model.ShareLinkStatus(ls),
+		pendingRequestedAt: pendingRequestedAt,
+	}, nil
+}
+
 type sharedLinkRow struct {
 	id                 int32
 	channel            model.ShareChannel
@@ -200,6 +237,9 @@ func buildLinkCheckPlanner(rows []sharedLinkRow, now time.Time, opts linkcheck.O
 		if expiredRes, expired := linkcheck.ExpiredByAgeResult(host, latestActivityByURL[rawURL], now); expired {
 			_, hasCheckedAt := linkcheck.ParseCheckedAt(best.CheckedAt)
 			if best.Status != model.LinkStatusDead || !hasCheckedAt || opts.Force || opts.RecheckDead {
+				if best.Status == model.LinkStatusDead && best.Reason != nil && strings.TrimSpace(*best.Reason) != "" {
+					expiredRes.Reason = *best.Reason
+				}
 				p.applyResult(rawURL, expiredRes)
 				p.expiredByAge++
 			} else {
@@ -267,10 +307,18 @@ func (p *linkCheckPlanner) applyResult(rawURL string, res linkcheck.Result) {
 }
 
 func (p *linkCheckPlanner) drainDirtyUpdates() ([]int, []dirtyRowUpdate, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	type dirtySnapshot struct {
+		rowIdx         int
+		id             int32
+		links          []model.SharedDownloadLinkEntry
+		expectedDLJSON string
+		linkStatus     string
+		clearBefore    *time.Time
+	}
 
+	p.mu.Lock()
 	if len(p.dirty) == 0 {
+		p.mu.Unlock()
 		return nil, nil, nil
 	}
 	indices := make([]int, 0, len(p.dirty))
@@ -279,29 +327,41 @@ func (p *linkCheckPlanner) drainDirtyUpdates() ([]int, []dirtyRowUpdate, error) 
 	}
 	slices.Sort(indices)
 
-	updates := make([]dirtyRowUpdate, 0, len(indices))
+	snapshots := make([]dirtySnapshot, 0, len(indices))
 	for _, rIdx := range indices {
 		row := p.rows[rIdx]
-		rawLinks, err := json.Marshal(row.links)
-		if err != nil {
-			return nil, nil, err
-		}
 		var clearBefore *time.Time
 		if row.pendingRequestedAt != nil && p.canClearPendingLocked(rIdx) {
 			t := *row.pendingRequestedAt
 			clearBefore = &t
 		}
-		updates = append(updates, dirtyRowUpdate{
+		snapshots = append(snapshots, dirtySnapshot{
 			rowIdx:         rIdx,
 			id:             row.id,
-			dlJSON:         string(rawLinks),
+			links:          slices.Clone(row.links),
 			expectedDLJSON: row.expectedDLJSON,
 			linkStatus:     string(row.linkStatus),
 			clearBefore:    clearBefore,
 		})
-	}
-	for _, rIdx := range indices {
 		delete(p.dirty, rIdx)
+	}
+	p.mu.Unlock()
+
+	updates := make([]dirtyRowUpdate, 0, len(snapshots))
+	for _, s := range snapshots {
+		rawLinks, err := json.Marshal(s.links)
+		if err != nil {
+			p.restoreDirty(indices)
+			return nil, nil, err
+		}
+		updates = append(updates, dirtyRowUpdate{
+			rowIdx:         s.rowIdx,
+			id:             s.id,
+			dlJSON:         string(rawLinks),
+			expectedDLJSON: s.expectedDLJSON,
+			linkStatus:     s.linkStatus,
+			clearBefore:    s.clearBefore,
+		})
 	}
 	return indices, updates, nil
 }
@@ -336,38 +396,28 @@ func (p *linkCheckPlanner) restoreDirty(indices []int) {
 
 func collectSharedLinkRows(rows pgx.Rows) ([]sharedLinkRow, error) {
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (sharedLinkRow, error) {
-		var r sharedLinkRow
-		var ch, rawLinks, ls string
-		if err := row.Scan(&r.id, &ch, &r.createdAt, &r.modifiedAt, &rawLinks, &ls); err != nil {
-			return r, err
+		var (
+			id         int32
+			ch         string
+			createdAt  time.Time
+			modifiedAt *time.Time
+			rawLinks   string
+			ls         string
+		)
+		if err := row.Scan(&id, &ch, &createdAt, &modifiedAt, &rawLinks, &ls); err != nil {
+			return sharedLinkRow{}, err
 		}
-		r.channel = model.ShareChannel(ch)
-		r.linkStatus = model.ShareLinkStatus(ls)
-		r.expectedDLJSON = rawLinks
-		if rawLinks != "" {
-			if err := json.Unmarshal([]byte(rawLinks), &r.links); err != nil {
-				return r, err
-			}
-		}
-		if r.links == nil {
-			r.links = []model.SharedDownloadLinkEntry{}
-		}
-		return r, nil
+		return parseSharedLinkRow(id, ch, createdAt, modifiedAt, rawLinks, ls, nil)
 	})
 }
 
 func loadRowsForLinkCheck(ctx context.Context, pool *pgxpool.Pool, channels []model.ShareChannel) ([]sharedLinkRow, error) {
-	chNames := make([]string, len(channels))
-	for i, ch := range channels {
-		chNames[i] = string(ch)
-	}
-
 	rows, err := pool.Query(ctx, `
 		SELECT id, channel::text, created_at, modified_at, download_links::text, link_status::text
 		FROM shared_release
 		WHERE channel = ANY($1::share_channel[])
 		ORDER BY created_at DESC, id DESC
-	`, chNames)
+	`, channelNames(channels))
 	if err != nil {
 		return nil, err
 	}
@@ -395,8 +445,9 @@ func flushDirtyUpdates(ctx context.Context, pool *pgxpool.Pool, planner *linkChe
 			expectedDLJSONs[i] = u.expectedDLJSON
 		}
 
-		var returnedIDs []int32
+		var updatedIDs map[int32]struct{}
 		err := work.Do(ctx, db.BatchRetryOptions, func(ctx context.Context) error {
+			updatedIDs = nil
 			return db.WithFastTx(ctx, pool, func(tx pgx.Tx) error {
 				rows, execErr := tx.Query(ctx, `
 					UPDATE shared_release AS t
@@ -411,8 +462,7 @@ func flushDirtyUpdates(ctx context.Context, pool *pgxpool.Pool, planner *linkChe
 				if execErr != nil {
 					return execErr
 				}
-				var scanErr error
-				returnedIDs, scanErr = pgx.CollectRows(rows, pgx.RowTo[int32])
+				returnedIDs, scanErr := pgx.CollectRows(rows, pgx.RowTo[int32])
 				if scanErr != nil {
 					return scanErr
 				}
@@ -420,16 +470,16 @@ func flushDirtyUpdates(ctx context.Context, pool *pgxpool.Pool, planner *linkChe
 				if len(returnedIDs) == 0 {
 					return nil
 				}
-				returnedSet := make(map[int32]struct{}, len(returnedIDs))
+				updatedIDs = make(map[int32]struct{}, len(returnedIDs))
 				for _, id := range returnedIDs {
-					returnedSet[id] = struct{}{}
+					updatedIDs[id] = struct{}{}
 				}
 				var clears []db.PendingSyncClear
 				for _, u := range chunk {
 					if u.clearBefore == nil {
 						continue
 					}
-					if _, ok := returnedSet[u.id]; ok {
+					if _, ok := updatedIDs[u.id]; ok {
 						clears = append(clears, db.PendingSyncClear{
 							EntityID:    u.id,
 							RequestedAt: *u.clearBefore,
@@ -444,10 +494,6 @@ func flushDirtyUpdates(ctx context.Context, pool *pgxpool.Pool, planner *linkChe
 			return totalUpdated, err
 		}
 
-		updatedIDs := make(map[int32]struct{}, len(returnedIDs))
-		for _, id := range returnedIDs {
-			updatedIDs[id] = struct{}{}
-		}
 		planner.confirmFlushed(chunk, updatedIDs)
 
 		if len(updatedIDs) < len(chunk) {
@@ -498,13 +544,8 @@ func runLinkCheck(
 	planner := buildLinkCheckPlanner(rows, time.Now().UTC(), opts)
 	totalTasks := len(planner.tasks)
 
-	chLabels := make([]string, len(channels))
-	for i, ch := range channels {
-		chLabels[i] = string(ch)
-	}
-
 	slog.Info("starting sharing link check",
-		"channels", strings.Join(chLabels, ","),
+		"channels", strings.Join(channelNames(channels), ","),
 		"releases", len(rows),
 		"uniqueURLs", len(planner.byURL),
 		"toCheck", totalTasks,

@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
 	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
@@ -20,7 +19,6 @@ import (
 
 const (
 	uploadConcurrency      = 32
-	maxUploadAttempts      = 3
 	uploadProgressInterval = 100
 )
 
@@ -33,11 +31,6 @@ func UploadImages(ctx context.Context, cfg config.Config, channel model.ShareCha
 	outputPath := cfg.ResolvePath(outputArg, fmt.Sprintf("dist/%s/images.json", channel))
 	manifestBaseDir := filepath.Dir(manifestPath)
 
-	client, err := r2.NewClient(ctx, cfg.R2)
-	if err != nil {
-		return err
-	}
-
 	transformed, err := jsonfile.Read[model.SharingTransformOutputPayload](transformedPath)
 	if err != nil {
 		return err
@@ -46,7 +39,12 @@ func UploadImages(ctx context.Context, cfg config.Config, channel model.ShareCha
 		return errors.New("sharing: invalid transformed JSON: expected top-level 'releases' array")
 	}
 
-	manifest, err := loadManifest(manifestPath, channel)
+	manifest, _, err := loadManifest(manifestPath, channel, false)
+	if err != nil {
+		return err
+	}
+
+	client, err := r2.NewClient(ctx, cfg.R2)
 	if err != nil {
 		return err
 	}
@@ -70,6 +68,19 @@ func UploadImages(ctx context.Context, cfg config.Config, channel model.ShareCha
 	var keysMu sync.Mutex
 	var uploadedCount, missingLocalCount, failedCount, processedCount atomic.Int64
 
+	recordProgress := func() {
+		n := processedCount.Add(1)
+		if n%uploadProgressInterval == 0 {
+			slog.Info("R2 upload progress",
+				"progress", n,
+				"total", len(uploadTasks),
+				"uploaded", uploadedCount.Load(),
+				"channel", channel,
+				"failed", failedCount.Load(),
+			)
+		}
+	}
+
 	err = work.ForEach(ctx, uploadTasks, uploadConcurrency, func(ctx context.Context, rec model.DownloadedImageRecord) error {
 		fullLocalPath := filepath.Join(manifestBaseDir, filepath.FromSlash(rec.LocalPath))
 		body, err := os.ReadFile(fullLocalPath)
@@ -81,17 +92,11 @@ func UploadImages(ctx context.Context, cfg config.Config, channel model.ShareCha
 				failedCount.Add(1)
 				slog.Warn("failed reading local image file", "key", rec.Key, "err", err)
 			}
-			processedCount.Add(1)
+			recordProgress()
 			return nil
 		}
 
-		err = work.Do(ctx, work.RetryOptions{
-			MaxAttempts: maxUploadAttempts,
-			BaseDelay:   750 * time.Millisecond,
-		}, func(ctx context.Context) error {
-			return client.UploadObject(ctx, rec.Key, body, "image/webp")
-		})
-		if err != nil {
+		if err := client.UploadObject(ctx, rec.Key, body, "image/webp"); err != nil {
 			failedCount.Add(1)
 			slog.Warn("R2 upload failed", "key", rec.Key, "err", err)
 		} else {
@@ -101,16 +106,7 @@ func UploadImages(ctx context.Context, cfg config.Config, channel model.ShareCha
 			uploadedCount.Add(1)
 		}
 
-		n := processedCount.Add(1)
-		if n%uploadProgressInterval == 0 {
-			slog.Info("R2 upload progress",
-				"progress", n,
-				"total", len(uploadTasks),
-				"uploaded", uploadedCount.Load(),
-				"channel", channel,
-				"failed", failedCount.Load(),
-			)
-		}
+		recordProgress()
 		return nil
 	})
 	if err != nil {

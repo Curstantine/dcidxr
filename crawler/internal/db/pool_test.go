@@ -1,10 +1,14 @@
 package db
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
 	"github.com/Curstantine/dcidxr/crawler/internal/work"
@@ -104,6 +108,71 @@ func TestPrepareWeightedSearchVector(t *testing.T) {
 	expr4 := SearchVectorSQLExprPrefix4("v")
 	if !strings.Contains(expr4, "'D'") || !strings.Contains(expr4, "v.d_text") || !strings.Contains(expr4, "v.d_romaji") {
 		t.Errorf("SearchVectorSQLExprPrefix4 missing D weight fields: %s", expr4)
+	}
+	if !strings.Contains(expr4, "CASE WHEN strpos(v.a_text, '.') > 0 OR strpos(v.a_text, '_') > 0") {
+		t.Errorf("SearchVectorSQLExprPrefix4 missing conditional regexp_replace guard: %s", expr4)
+	}
+
+	nonEmpty := NonEmptyStrings(nil, new(""), new("A"), new("B"))
+	if !slices.Equal(nonEmpty, []string{"A", "B"}) {
+		t.Errorf("NonEmptyStrings = %v, want [A B]", nonEmpty)
+	}
+
+	relVec, err := PrepareReleaseSearchVector("東方", new("Circle"), new(""), new("CAT-01"), nil, new("Note"))
+	if err != nil {
+		t.Fatalf("PrepareReleaseSearchVector error: %v", err)
+	}
+	if relVec.AText != "東方" || relVec.ARomaji != "touhou" || relVec.BText != "Circle" || relVec.CText != "" || relVec.DText != "CAT-01 Note" {
+		t.Errorf("unexpected PrepareReleaseSearchVector fields: %+v", relVec)
+	}
+}
+
+func TestWakeupWithPing(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	sentinel := errors.New("connection refused")
+	attempts := 0
+	start := time.Now()
+	err := wakeupWithPing(context.Background(), 1, func(context.Context) error {
+		attempts++
+		return sentinel
+	})
+	elapsed := time.Since(start)
+
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("wakeupWithPing err = %v, want wrapped %v", err, sentinel)
+	}
+	if attempts != 1 {
+		t.Fatalf("attempts = %d, want 1", attempts)
+	}
+	if elapsed >= 500*time.Millisecond {
+		t.Fatalf("wakeupWithPing slept on final attempt: elapsed=%v", elapsed)
+	}
+	if strings.Contains(buf.String(), "retrying in 1s") {
+		t.Fatalf("unexpected retry log on final attempt: %q", buf.String())
+	}
+
+	// Succeed on second attempt.
+	buf.Reset()
+	attempts = 0
+	err = wakeupWithPing(context.Background(), 2, func(context.Context) error {
+		attempts++
+		if attempts == 1 {
+			return sentinel
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("expected nil on second attempt, got %v", err)
+	}
+	if attempts != 2 {
+		t.Fatalf("attempts = %d, want 2", attempts)
+	}
+	if !strings.Contains(buf.String(), "retrying in 1s") {
+		t.Fatalf("expected retry log on first failure, got %q", buf.String())
 	}
 }
 

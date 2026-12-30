@@ -2,8 +2,13 @@ package db
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -104,5 +109,43 @@ func TestDispatchNotificationsRetriesAndSucceeds(t *testing.T) {
 func TestDispatchNotificationsSkipsWhenUnconfigured(t *testing.T) {
 	if err := DispatchNotifications(context.Background(), config.Config{}, nil); err != nil {
 		t.Fatalf("expected nil when unconfigured, got %v", err)
+	}
+}
+
+type fakeTimeoutErr struct{}
+
+func (fakeTimeoutErr) Error() string   { return "i/o timeout" }
+func (fakeTimeoutErr) Timeout() bool   { return true }
+func (fakeTimeoutErr) Temporary() bool { return true }
+
+func TestIsRetryableDispatchError(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "nil", err: nil, want: false},
+		{name: "retryable_503", err: retryableDispatchError{status: http.StatusServiceUnavailable, body: "down"}, want: true},
+		{name: "retryable_429", err: retryableDispatchError{status: http.StatusTooManyRequests, body: "slow"}, want: true},
+		{name: "non_retryable_400", err: fmt.Errorf("%w: HTTP 400", errNonRetryableDispatch), want: false},
+		{name: "context_canceled", err: context.Canceled, want: false},
+		{name: "context_deadline", err: context.DeadlineExceeded, want: false},
+		{name: "url_context_canceled", err: &url.Error{Op: "Post", URL: "https://x", Err: context.Canceled}, want: false},
+		{name: "url_context_deadline", err: &url.Error{Op: "Post", URL: "https://x", Err: context.DeadlineExceeded}, want: false},
+		{name: "url_bad_scheme", err: &url.Error{Op: "Post", URL: "ftp://x", Err: errors.New(`unsupported protocol scheme "ftp"`)}, want: false},
+		{name: "url_redirects", err: &url.Error{Op: "Post", URL: "https://x", Err: errors.New("stopped after 10 redirects")}, want: false},
+		{name: "url_timeout", err: &url.Error{Op: "Post", URL: "https://x", Err: fakeTimeoutErr{}}, want: true},
+		{name: "url_op_error", err: &url.Error{Op: "Post", URL: "https://x", Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}}, want: true},
+		{name: "url_eof", err: &url.Error{Op: "Post", URL: "https://x", Err: io.EOF}, want: true},
+		{name: "direct_op_error", err: &net.OpError{Op: "read", Net: "tcp", Err: errors.New("reset by peer")}, want: true},
+		{name: "plain_error", err: errors.New("unexpected"), want: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isRetryableDispatchError(tc.err); got != tc.want {
+				t.Errorf("isRetryableDispatchError(%v) = %v, want %v", tc.err, got, tc.want)
+			}
+		})
 	}
 }

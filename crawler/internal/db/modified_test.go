@@ -1,6 +1,8 @@
 package db
 
 import (
+	"context"
+	"slices"
 	"testing"
 	"time"
 )
@@ -89,5 +91,41 @@ func TestNeedsTimestampUpdate(t *testing.T) {
 	}
 	if !NeedsCreatedAtUpdate(t1, &t2) {
 		t.Error("expected different created_at timestamps to need update")
+	}
+}
+
+func TestBatchUpdateAndLinkChunked(t *testing.T) {
+	q := &recordingExecQuerier{}
+	t1 := time.Date(2025, 6, 8, 18, 0, 0, 0, time.UTC)
+	t2 := t1.Add(time.Minute)
+	t3 := t2.Add(time.Minute)
+
+	updates := []TimestampUpdate{{ID: 1, Time: t1}, {ID: 2, Time: t2}, {ID: 3, Time: t3}}
+	if err := BatchUpdateModifiedAt(context.Background(), q, "shared_release", "id", updates, 2); err != nil {
+		t.Fatalf("BatchUpdateModifiedAt error: %v", err)
+	}
+	if len(q.calls) != 2 {
+		t.Fatalf("expected 2 calls, got %d", len(q.calls))
+	}
+	if got := q.calls[0][0].([]int32); !slices.Equal(got, []int32{1, 2}) {
+		t.Errorf("chunk 0 ids = %v, want [1 2]", got)
+	}
+	if got := q.calls[1][0].([]int32); !slices.Equal(got, []int32{3}) {
+		t.Errorf("chunk 1 ids = %v, want [3]", got)
+	}
+
+	q.calls = nil
+	links := []CircleLinkUpdate{{ID: 10, CircleID: 100}, {ID: 20, CircleID: 200}, {ID: 30, CircleID: 300}}
+	if err := BatchLinkCircleIDs(context.Background(), q, "change_log", "id", links, 2); err != nil {
+		t.Fatalf("BatchLinkCircleIDs error: %v", err)
+	}
+	if len(q.calls) != 2 {
+		t.Fatalf("expected 2 calls, got %d", len(q.calls))
+	}
+	if got := q.calls[0][1].([]int32); !slices.Equal(got, []int32{100, 200}) {
+		t.Errorf("chunk 0 circleIDs = %v, want [100 200]", got)
+	}
+	if got := q.calls[1][1].([]int32); !slices.Equal(got, []int32{300}) {
+		t.Errorf("chunk 1 circleIDs = %v, want [300]", got)
 	}
 }

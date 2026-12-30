@@ -3,7 +3,10 @@ package tui
 import (
 	"bytes"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -118,5 +121,53 @@ func TestFormattingHelpers(t *testing.T) {
 	}
 	if got := truncateANSI("\x1b[32mabcdef\x1b[0m", 4); !strings.HasSuffix(got, ansiReset) || visibleLen(got) != 4 {
 		t.Errorf("truncateANSI = %q (visible=%d)", got, visibleLen(got))
+	}
+	// CJK wide chars count as 2 columns, combining marks as 0.
+	if got := visibleLen("\x1b[36m東方\x1b[0m"); got != 4 {
+		t.Errorf("visibleLen(CJK) = %d, want 4", got)
+	}
+	if got := visibleLen("e\u0301"); got != 1 {
+		t.Errorf("visibleLen(combining) = %d, want 1", got)
+	}
+	if got := truncateANSI("東方Project", 3); visibleLen(got) != 2 || !strings.HasSuffix(got, ansiReset) {
+		t.Errorf("truncateANSI(CJK odd) = %q (visible=%d), want 2 cols with reset", got, visibleLen(got))
+	}
+}
+
+func TestRenderBarBatchesANSI(t *testing.T) {
+	d := newTestDashboard()
+	d.color = true
+	bar := d.renderBar(&rowState{status: statusRunning, total: 0}, ansiCyan)
+	resets := strings.Count(bar, ansiReset)
+	if resets > 4 {
+		t.Errorf("renderBar emitted %d ANSI resets, expected batched runs (<= 4): %q", resets, bar)
+	}
+	if visibleLen(bar) != barWidth {
+		t.Errorf("renderBar visibleLen = %d, want %d", visibleLen(bar), barWidth)
+	}
+}
+
+func TestGuardedLogFileCloseRace(t *testing.T) {
+	f, err := os.Create(filepath.Join(t.TempDir(), "test.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gl := &guardedLogFile{f: f}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 20 {
+				_, _ = gl.Write([]byte("line\n"))
+			}
+		}()
+	}
+	if err := gl.Close(); err != nil {
+		t.Errorf("Close error: %v", err)
+	}
+	wg.Wait()
+	if err := gl.Close(); err != nil {
+		t.Errorf("second Close error: %v", err)
 	}
 }

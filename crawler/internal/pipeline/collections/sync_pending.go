@@ -34,25 +34,32 @@ type pendingCircleRow struct {
 	requestedAt *time.Time
 }
 
-func normalizeMegaLinks(raw []string) []string {
-	var cleaned []string
-	for _, s := range raw {
-		if norm := normalizeStr(s); norm != nil {
-			cleaned = append(cleaned, *norm)
-		}
-	}
-	return work.DedupeByKey(cleaned, func(s string) string { return s })
-}
+var (
+	updateCircleSearchVectorSQL = fmt.Sprintf(`
+		UPDATE collection_circle AS c
+		SET search_vector = %s
+		FROM (VALUES ($2::text, $3::text, $4::text, $5::text, $6::text, $7::text))
+		     AS v(a_text, a_romaji, b_text, b_romaji, c_text, c_romaji)
+		WHERE c.id = $1
+	`, db.SearchVectorSQLExprPrefix("v"))
+
+	updateTargetedCircleSyncSQL = fmt.Sprintf(`
+		UPDATE collection_circle AS c
+		SET search_vector = %s,
+		    modified_at = CASE WHEN $8 THEN now() ELSE c.modified_at END
+		FROM (VALUES ($2::text, $3::text, $4::text, $5::text, $6::text, $7::text))
+		     AS v(a_text, a_romaji, b_text, b_romaji, c_text, c_romaji)
+		WHERE c.id = $1
+	`, db.SearchVectorSQLExprPrefix("v"))
+)
 
 func prepareCrawledReleases(raw []model.Release) []model.Release {
-	deduped := work.DedupeByKey(raw, func(r model.Release) string {
-		return fmt.Sprintf("%s::%s::%d", r.Name, r.Link, r.SizeBytes)
-	})
+	sorted := slices.Clone(raw)
 	coll := collate.New(language.English)
-	slices.SortFunc(deduped, func(x, y model.Release) int {
+	slices.SortFunc(sorted, func(x, y model.Release) int {
 		return coll.CompareString(x.Name, y.Name)
 	})
-	return work.DedupeByKey(deduped, func(r model.Release) string { return r.Link })
+	return work.DedupeByKey(sorted, func(r model.Release) string { return r.Link })
 }
 
 func classifyCircleLinkErrors(errs []error) (hasRetryable bool) {
@@ -86,103 +93,63 @@ func loadPendingCircles(ctx context.Context, pool *pgxpool.Pool, opts SyncPendin
 		return collected, nil
 	}
 
-	var (
-		rows pgx.Rows
-		err  error
-	)
+	query := `
+		SELECT ps.entity_id, c.id, c.name, c.mega_links, ps.requested_at
+		FROM pending_sync ps
+		LEFT JOIN collection_circle c ON c.id = ps.entity_id
+		WHERE ps.entity_type = 'collection_circle'::sync_entity_type
+		ORDER BY ps.requested_at ASC, ps.entity_id ASC
+	`
+	var args []any
 	if opts.Limit > 0 {
-		rows, err = pool.Query(ctx, `
-			SELECT ps.entity_id, c.id, c.name, c.mega_links, ps.requested_at
-			FROM pending_sync ps
-			LEFT JOIN collection_circle c ON c.id = ps.entity_id
-			WHERE ps.entity_type = 'collection_circle'::sync_entity_type
-			ORDER BY ps.requested_at ASC, ps.entity_id ASC
-			LIMIT $1
-		`, opts.Limit)
-	} else {
-		rows, err = pool.Query(ctx, `
-			SELECT ps.entity_id, c.id, c.name, c.mega_links, ps.requested_at
-			FROM pending_sync ps
-			LEFT JOIN collection_circle c ON c.id = ps.entity_id
-			WHERE ps.entity_type = 'collection_circle'::sync_entity_type
-			ORDER BY ps.requested_at ASC, ps.entity_id ASC
-		`)
-	}
-	if err != nil {
-		return nil, err
+		query += ` LIMIT $1`
+		args = []any{opts.Limit}
 	}
 
-	type joinedRow struct {
-		entityID    int32
-		circleID    *int32
-		name        *string
-		megaLinks   []string
-		requestedAt time.Time
-	}
-	joined, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (joinedRow, error) {
-		var r joinedRow
-		err := row.Scan(&r.entityID, &r.circleID, &r.name, &r.megaLinks, &r.requestedAt)
-		return r, err
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	var targets []pendingCircleRow
-	var orphanIDs []int32
-	for _, j := range joined {
-		if j.circleID == nil || j.name == nil {
-			orphanIDs = append(orphanIDs, j.entityID)
-			continue
+	return db.CollectPendingSyncRows(ctx, pool, model.SyncEntityCollectionCircle, query, args, func(row pgx.CollectableRow) (int32, pendingCircleRow, bool, error) {
+		var (
+			entityID    int32
+			circleID    *int32
+			name        *string
+			megaLinks   []string
+			requestedAt time.Time
+		)
+		if err := row.Scan(&entityID, &circleID, &name, &megaLinks, &requestedAt); err != nil {
+			return 0, pendingCircleRow{}, false, err
 		}
-		reqAt := j.requestedAt
-		targets = append(targets, pendingCircleRow{
-			id:          *j.circleID,
-			name:        *j.name,
-			megaLinks:   j.megaLinks,
+		if circleID == nil || name == nil {
+			return entityID, pendingCircleRow{}, false, nil
+		}
+		reqAt := requestedAt
+		return entityID, pendingCircleRow{
+			id:          *circleID,
+			name:        *name,
+			megaLinks:   megaLinks,
 			requestedAt: &reqAt,
-		})
-	}
-	if len(orphanIDs) > 0 {
-		slog.Info("cleaning up orphaned pending_sync collection_circle rows", "count", len(orphanIDs))
-		if err := db.DeletePendingSyncIDs(ctx, pool, model.SyncEntityCollectionCircle, orphanIDs, db.DefaultChunkSize); err != nil {
-			return nil, err
-		}
-	}
-	return targets, nil
+		}, true, nil
+	})
 }
 
-func updateCircleSearchVectorFromDB(
-	ctx context.Context,
-	pool *pgxpool.Pool,
-	circle pendingCircleRow,
-	existingRels []existingReleaseRow,
-	tracksByRelease map[int32][]string,
-	clearPending bool,
-) error {
+func prepareCircleSearchFromDB(circleName string, existingRels []existingReleaseRow, tracksByRelease map[int32][]string) (db.WeightedSearchFields, error) {
 	releaseNames := make([]string, len(existingRels))
 	var trackNames []string
 	for i, r := range existingRels {
 		releaseNames[i] = r.Name
 		trackNames = append(trackNames, tracksByRelease[r.ID]...)
 	}
-	search, err := db.PrepareWeightedSearchVector([]string{circle.name}, releaseNames, trackNames)
-	if err != nil {
-		return err
-	}
+	return db.PrepareWeightedSearchVector([]string{circleName}, releaseNames, trackNames)
+}
 
+func updateCircleSearchVectorFromDB(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	circle pendingCircleRow,
+	search db.WeightedSearchFields,
+	clearPending bool,
+) error {
 	return work.Do(ctx, db.BatchRetryOptions, func(ctx context.Context) error {
 		return db.WithFastTx(ctx, pool, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `
-				UPDATE collection_circle
-				SET search_vector = setweight(to_tsvector('simple', $2), 'A') ||
-				                    setweight(to_tsvector('simple', $3), 'A') ||
-				                    setweight(to_tsvector('simple', $4), 'B') ||
-				                    setweight(to_tsvector('simple', $5), 'B') ||
-				                    setweight(to_tsvector('simple', $6), 'C') ||
-				                    setweight(to_tsvector('simple', $7), 'C')
-				WHERE id = $1
-			`,
+			if _, err := tx.Exec(ctx, updateCircleSearchVectorSQL,
 				circle.id,
 				search.AText,
 				search.ARomaji,
@@ -211,110 +178,26 @@ func applyTargetedCircleSync(
 	search db.WeightedSearchFields,
 ) error {
 	hasRelChanges := diff.hasChanges()
+	pendingRels := make([]pendingReleaseInsert, len(diff.releasesToInsert))
+	for i, item := range diff.releasesToInsert {
+		pendingRels[i] = pendingReleaseInsert{circleID: target.id, item: item}
+	}
+	applyIn := releaseTrackApplyInput{
+		deleteReleaseIDs:    diff.toDeleteIDs,
+		releasesToUpdate:    diff.releasesToUpdate,
+		clearTrackRelIDs:    diff.releaseIDsClearTrk,
+		pendingReleases:     pendingRels,
+		tracksForUpdatedRel: diff.tracksForUpdatedRel,
+	}
+
 	return work.Do(ctx, db.BatchRetryOptions, func(ctx context.Context) error {
 		return db.WithFastTx(ctx, pool, func(tx pgx.Tx) error {
-			if len(diff.toDeleteIDs) > 0 {
-				if err := db.DeleteByIDsInChunks(ctx, tx, "collection_release", "id", diff.toDeleteIDs, db.DefaultChunkSize); err != nil {
-					return err
-				}
-			}
-
-			if len(diff.releasesToUpdate) > 0 {
-				for uChunk := range slices.Chunk(diff.releasesToUpdate, db.DefaultChunkSize) {
-					uIDs := make([]int32, len(uChunk))
-					uNames := make([]string, len(uChunk))
-					for i, u := range uChunk {
-						uIDs[i] = u.id
-						uNames[i] = u.name
-					}
-					if _, err := tx.Exec(ctx, `
-						UPDATE collection_release AS r
-						SET name = v.name
-						FROM unnest($1::int4[], $2::text[]) AS v(id, name)
-						WHERE r.id = v.id
-					`, uIDs, uNames); err != nil {
-						return err
-					}
-				}
-			}
-
-			if len(diff.releaseIDsClearTrk) > 0 {
-				if err := db.DeleteByIDsInChunks(ctx, tx, "collection_track", "release_id", diff.releaseIDsClearTrk, db.DefaultChunkSize); err != nil {
-					return err
-				}
-			}
-
-			allTracksToInsert := slices.Clone(diff.tracksForUpdatedRel)
-			for rChunk := range slices.Chunk(diff.releasesToInsert, releaseInsertChunkSize) {
-				cIDs := make([]int32, len(rChunk))
-				rNames := make([]string, len(rChunk))
-				rLinks := make([]string, len(rChunk))
-				for i, item := range rChunk {
-					cIDs[i] = target.id
-					rNames[i] = item.name
-					rLinks[i] = item.link
-				}
-				rows, err := tx.Query(ctx, `
-					INSERT INTO collection_release (circle_id, name, mega_link)
-					SELECT * FROM unnest($1::int4[], $2::text[], $3::text[])
-					RETURNING id, mega_link
-				`, cIDs, rNames, rLinks)
-				if err != nil {
-					return err
-				}
-				type insertedRel struct {
-					ID   int32
-					Link string
-				}
-				inserted, err := pgx.CollectRows(rows, pgx.RowToStructByPos[insertedRel])
-				if err != nil {
-					return err
-				}
-				idByLink := make(map[string]int32, len(inserted))
-				for _, r := range inserted {
-					idByLink[r.Link] = r.ID
-				}
-				for _, item := range rChunk {
-					rID, ok := idByLink[item.link]
-					if !ok || len(item.files) == 0 {
-						continue
-					}
-					for _, f := range item.files {
-						allTracksToInsert = append(allTracksToInsert, trackInsertItem{
-							name:      f.Name,
-							circleID:  target.id,
-							releaseID: rID,
-						})
-					}
-				}
-			}
-
-			if len(allTracksToInsert) > 0 {
-				if _, err := tx.CopyFrom(
-					ctx,
-					pgx.Identifier{"collection_track"},
-					[]string{"name", "circle_id", "release_id"},
-					pgx.CopyFromSlice(len(allTracksToInsert), func(i int) ([]any, error) {
-						t := allTracksToInsert[i]
-						return []any{t.name, t.circleID, t.releaseID}, nil
-					}),
-				); err != nil {
-					return err
-				}
+			if _, err := applyReleaseAndTrackDiffs(ctx, tx, applyIn); err != nil {
+				return err
 			}
 
 			// Preserve UI-edited metadata (name, mega_links, info_links, status, status_text, message_id, created_at).
-			if _, err := tx.Exec(ctx, `
-				UPDATE collection_circle
-				SET search_vector = setweight(to_tsvector('simple', $2), 'A') ||
-				                    setweight(to_tsvector('simple', $3), 'A') ||
-				                    setweight(to_tsvector('simple', $4), 'B') ||
-				                    setweight(to_tsvector('simple', $5), 'B') ||
-				                    setweight(to_tsvector('simple', $6), 'C') ||
-				                    setweight(to_tsvector('simple', $7), 'C'),
-				    modified_at = CASE WHEN $8 THEN now() ELSE modified_at END
-				WHERE id = $1
-			`,
+			if _, err := tx.Exec(ctx, updateTargetedCircleSyncSQL,
 				target.id,
 				search.AText,
 				search.ARomaji,
@@ -451,11 +334,34 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 		crawledCount := 0
 		changedCount := 0
 		var releaseEvents []db.CircleReleaseEvent
+		prepConcurrency := work.SubConcurrency(1)
+
+		// Precompute search vectors concurrently for circles with no MEGA links or failed crawls.
+		type preparedDBSearch struct {
+			idx    int
+			search db.WeightedSearchFields
+			err    error
+		}
+		prepareDBSearches := func(indices []int) ([]preparedDBSearch, error) {
+			return work.Map(ctx, indices, prepConcurrency, func(_ context.Context, idx int) (preparedDBSearch, error) {
+				a := &accums[idx]
+				s, err := prepareCircleSearchFromDB(a.row.name, releasesByCircle[a.row.id], tracksByRelease)
+				return preparedDBSearch{idx: idx, search: s, err: err}, nil
+			})
+		}
 
 		// Index search_vector and clear pending_sync for circles with no MEGA links.
-		for _, idx := range noLinkIndices {
-			a := &accums[idx]
-			if err := updateCircleSearchVectorFromDB(ctx, pool, a.row, releasesByCircle[a.row.id], tracksByRelease, true); err != nil {
+		noLinkPrepared, err := prepareDBSearches(noLinkIndices)
+		if err != nil {
+			return err
+		}
+		for _, p := range noLinkPrepared {
+			a := &accums[p.idx]
+			if p.err != nil {
+				syncErrs = append(syncErrs, fmt.Errorf("circle %d (%s) index without MEGA links: %w", a.row.id, a.row.name, p.err))
+				continue
+			}
+			if err := updateCircleSearchVectorFromDB(ctx, pool, a.row, p.search, true); err != nil {
 				syncErrs = append(syncErrs, fmt.Errorf("circle %d (%s) index without MEGA links: %w", a.row.id, a.row.name, err))
 				continue
 			}
@@ -465,8 +371,12 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 
 		// Preserve existing releases/tracks on MEGA crawl failure, still rebuild search_vector,
 		// and clear pending_sync only for non-retryable failures.
-		for _, idx := range failedIndices {
-			a := &accums[idx]
+		failedPrepared, err := prepareDBSearches(failedIndices)
+		if err != nil {
+			return err
+		}
+		for _, p := range failedPrepared {
+			a := &accums[p.idx]
 			retryable := classifyCircleLinkErrors(a.errs)
 			joined := errors.Join(a.errs...)
 			slog.Error("MEGA crawl failed for circle; preserving existing releases",
@@ -475,7 +385,9 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 				"retryable", retryable,
 				"err", joined,
 			)
-			if svErr := updateCircleSearchVectorFromDB(ctx, pool, a.row, releasesByCircle[a.row.id], tracksByRelease, !retryable); svErr != nil {
+			if p.err != nil {
+				syncErrs = append(syncErrs, fmt.Errorf("circle %d (%s) search vector on crawl failure: %w", a.row.id, a.row.name, p.err))
+			} else if svErr := updateCircleSearchVectorFromDB(ctx, pool, a.row, p.search, !retryable); svErr != nil {
 				syncErrs = append(syncErrs, fmt.Errorf("circle %d (%s) search vector on crawl failure: %w", a.row.id, a.row.name, svErr))
 			} else {
 				indexedCount++
@@ -483,10 +395,16 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 			syncErrs = append(syncErrs, fmt.Errorf("circle %d (%s): %w", a.row.id, a.row.name, joined))
 		}
 
-		for _, idx := range succeededIndices {
+		// Diff and tokenize succeeded circles concurrently before applying DB transactions.
+		type preparedSucceeded struct {
+			idx    int
+			diff   releaseDiff
+			search db.WeightedSearchFields
+			err    error
+		}
+		succeededPrepared, err := work.Map(ctx, succeededIndices, prepConcurrency, func(_ context.Context, idx int) (preparedSucceeded, error) {
 			a := &accums[idx]
 			diff := diffReleasesAndTracks(a.row.id, a.releases, releasesByCircle[a.row.id], tracksByRelease)
-
 			releaseNames := make([]string, len(a.releases))
 			var trackNames []string
 			for i, r := range a.releases {
@@ -495,44 +413,41 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 					trackNames = append(trackNames, f.Name)
 				}
 			}
+			search, sErr := db.PrepareWeightedSearchVector([]string{a.row.name}, releaseNames, trackNames)
+			return preparedSucceeded{idx: idx, diff: diff, search: search, err: sErr}, nil
+		})
+		if err != nil {
+			return err
+		}
 
-			search, err := db.PrepareWeightedSearchVector([]string{a.row.name}, releaseNames, trackNames)
-			if err != nil {
-				syncErrs = append(syncErrs, fmt.Errorf("circle %d (%s) search vector: %w", a.row.id, a.row.name, err))
+		for _, p := range succeededPrepared {
+			a := &accums[p.idx]
+			if p.err != nil {
+				syncErrs = append(syncErrs, fmt.Errorf("circle %d (%s) search vector: %w", a.row.id, a.row.name, p.err))
 				continue
 			}
 
-			if err := applyTargetedCircleSync(ctx, pool, a.row, diff, search); err != nil {
+			if err := applyTargetedCircleSync(ctx, pool, a.row, p.diff, p.search); err != nil {
 				syncErrs = append(syncErrs, fmt.Errorf("circle %d (%s) db sync: %w", a.row.id, a.row.name, err))
 				continue
 			}
 
 			crawledCount++
 			indexedCount++
-			if diff.hasChanges() {
+			if p.diff.hasChanges() {
 				changedCount++
 			}
-			if len(diff.releasesToInsert) > 0 {
-				insertedNames := make([]string, len(diff.releasesToInsert))
-				for i, r := range diff.releasesToInsert {
-					insertedNames[i] = r.name
-				}
-				if added := db.FilterTrulyNewReleases(insertedNames, diff.toDeleteNames); len(added) > 0 {
-					releaseEvents = append(releaseEvents, db.CircleReleaseEvent{
-						CircleID:      a.row.id,
-						CircleName:    a.row.name,
-						AddedReleases: added,
-					})
-				}
+			if ev, ok := collectCircleReleaseEvent(a.row.id, a.row.name, p.diff.releasesToInsert, p.diff.toDeleteNames); ok {
+				releaseEvents = append(releaseEvents, ev)
 			}
 			slog.Info("synced targeted circle",
 				"circleId", a.row.id,
 				"circle", a.row.name,
 				"releases", len(a.releases),
-				"inserted", len(diff.releasesToInsert),
-				"updated", len(diff.releasesToUpdate),
-				"deleted", len(diff.toDeleteIDs),
-				"tracksCleared", len(diff.releaseIDsClearTrk),
+				"inserted", len(p.diff.releasesToInsert),
+				"updated", len(p.diff.releasesToUpdate),
+				"deleted", len(p.diff.toDeleteIDs),
+				"tracksCleared", len(p.diff.releaseIDsClearTrk),
 			)
 		}
 
@@ -547,29 +462,18 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 
 		if crawledCount > 0 {
 			if err := db.UpdateServerMeta(ctx, pool, model.MetaLastCrawled); err != nil {
-				return err
+				slog.Warn("failed to update last crawled meta", "err", err)
+				syncErrs = append(syncErrs, fmt.Errorf("update meta %s: %w", model.MetaLastCrawled, err))
 			}
 		}
 		if indexedCount > 0 {
 			if err := db.UpdateServerMeta(ctx, pool, model.MetaLastIndexed); err != nil {
-				return err
+				slog.Warn("failed to update last indexed meta", "err", err)
+				syncErrs = append(syncErrs, fmt.Errorf("update meta %s: %w", model.MetaLastIndexed, err))
 			}
 		}
 
-		var notifiedCount int64
-		if !cfg.SkipNotifications && len(releaseEvents) > 0 {
-			insertedNotifs, notifErr := db.InsertCircleReleaseNotifications(ctx, pool, releaseEvents)
-			if notifErr != nil {
-				slog.Error("failed to insert targeted collection release notifications", "events", len(releaseEvents), "err", notifErr)
-			} else {
-				notifiedCount = insertedNotifs
-				if insertedNotifs > 0 {
-					if dispatchErr := db.DispatchNotifications(ctx, cfg, nil); dispatchErr != nil {
-						slog.Error("failed to dispatch targeted push notifications", "notifications", insertedNotifs, "err", dispatchErr)
-					}
-				}
-			}
-		}
+		notifiedCount := notifyCircleReleaseEvents(ctx, cfg, pool, releaseEvents, "targeted collection")
 
 		slog.Info("targeted collection sync complete",
 			"targets", len(targets),

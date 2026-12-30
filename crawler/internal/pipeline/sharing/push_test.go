@@ -192,3 +192,52 @@ func TestBuildBulkUpsertSharedReleaseSQLParams(t *testing.T) {
 		}
 	}
 }
+
+func TestDiffSharedEntriesCreatedAtMicrosecondAndInvalid(t *testing.T) {
+	dbCreatedAt := time.Date(2025, 3, 1, 12, 0, 0, 123456000, time.UTC)
+	label := "MEGA"
+	dl := []model.SharedDownloadLinkEntry{{Label: &label, URL: "https://mega.nz/file/a#b", Host: "mega.nz"}}
+
+	existing := map[string]existingSharedRow{
+		"ns-same": {
+			id: 1, source: model.SourceDiscord, messageID: new("ns-same"),
+			createdAt: dbCreatedAt, title: "Title", formatKind: model.FormatOther,
+			downloadLinks: dl, infoLinks: []model.SharedInfoLinkEntry{}, images: []string{},
+		},
+	}
+
+	// Discord timestamp with extra nanoseconds matches Postgres microsecond-truncated timestamp.
+	entries := []model.SharedReleaseEntry{
+		{
+			MessageID:     "ns-same",
+			CreatedAt:     "2025-03-01T12:00:00.123456789Z",
+			Title:         "Title",
+			FormatKind:    model.FormatOther,
+			DownloadLinks: dl,
+			InfoLinks:     []model.SharedInfoLinkEntry{},
+		},
+	}
+
+	changed, modAtOnly, skipped, err := diffSharedEntries(entries, existing, false, nil, false)
+	if err != nil {
+		t.Fatalf("diffSharedEntries error: %v", err)
+	}
+	if len(changed) != 0 || len(modAtOnly) != 0 || skipped != 0 {
+		t.Errorf("got changed=%d modAtOnly=%d skipped=%d, want all 0", len(changed), len(modAtOnly), skipped)
+	}
+
+	// Invalid createdAt on an existing row returns an error instead of being ignored.
+	badEntries := []model.SharedReleaseEntry{
+		{
+			MessageID:     "ns-same",
+			CreatedAt:     "not-a-timestamp",
+			Title:         "Title",
+			FormatKind:    model.FormatOther,
+			DownloadLinks: dl,
+			InfoLinks:     []model.SharedInfoLinkEntry{},
+		},
+	}
+	if _, _, _, err := diffSharedEntries(badEntries, existing, false, nil, false); err == nil {
+		t.Errorf("expected error for invalid createdAt, got nil")
+	}
+}

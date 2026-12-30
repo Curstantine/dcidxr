@@ -193,7 +193,7 @@ func extractMissingMessageID(line string) *string {
 			return new(m[2])
 		}
 	}
-	return new(matches[0][2])
+	return nil
 }
 
 func extractBlockLinks(lines []string) []string {

@@ -242,12 +242,7 @@ func splitMessageSegments(content string, hasCodeBlock bool) []messageSegment {
 	sawMeaningfulLine := false
 	var currentHeader *parsedHeader
 	var currentBodyLines []string
-
-	hasNonEmpty := func(ls []string) bool {
-		return slices.ContainsFunc(ls, func(l string) bool {
-			return strings.TrimSpace(l) != ""
-		})
-	}
+	currentHasNonEmpty := false
 
 	for rawLine := range work.Lines(content) {
 		line := discord.StripInvisible(rawLine)
@@ -261,27 +256,32 @@ func splitMessageSegments(content string, hasCodeBlock bool) []messageSegment {
 		if !wasInCodeBlock {
 			isFirstMeaningful := !sawMeaningfulLine && trimmed != "" && !discord.IsClearedSlot(trimmed)
 			if ph := parseCircleHeader(line, isFirstMeaningful && hasCodeBlock); ph != nil {
-				if currentHeader != nil || hasNonEmpty(currentBodyLines) {
+				if currentHeader != nil || currentHasNonEmpty {
 					segments = append(segments, rawSeg{header: currentHeader, bodyLines: currentBodyLines})
 				}
 				currentHeader = ph
 				if ph.remainderBody != "" {
 					currentBodyLines = []string{ph.remainderBody}
+					currentHasNonEmpty = strings.TrimSpace(ph.remainderBody) != ""
 				} else {
 					currentBodyLines = nil
+					currentHasNonEmpty = false
 				}
 				sawMeaningfulLine = true
 				continue
 			}
 		}
 
-		if trimmed != "" && !discord.IsClearedSlot(trimmed) {
-			sawMeaningfulLine = true
+		if trimmed != "" {
+			currentHasNonEmpty = true
+			if !discord.IsClearedSlot(trimmed) {
+				sawMeaningfulLine = true
+			}
 		}
 		currentBodyLines = append(currentBodyLines, rawLine)
 	}
 
-	if currentHeader != nil || hasNonEmpty(currentBodyLines) {
+	if currentHeader != nil || currentHasNonEmpty {
 		segments = append(segments, rawSeg{header: currentHeader, bodyLines: currentBodyLines})
 	}
 
@@ -329,6 +329,9 @@ func CollectMissingDiscographies(messages []model.DiscordMessage) []model.Missin
 			for _, seg := range segments {
 				if seg.header == nil {
 					if lastEntry != nil {
+						if !slices.Contains(lastEntry.messageIDs, messageID) {
+							lastEntry.messageIDs = append(lastEntry.messageIDs, messageID)
+						}
 						parseBodyIntoEntry(seg.body, lastEntry)
 						lastEntry.createdAt = discord.MinTimestampPtr(lastEntry.createdAt, msgCreatedAt)
 						lastEntry.modifiedAt = discord.MaxTimestampPtr(lastEntry.modifiedAt, msgModAt)

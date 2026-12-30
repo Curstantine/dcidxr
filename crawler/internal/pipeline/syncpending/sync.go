@@ -59,7 +59,7 @@ func ValidateScope(entity string, id int32) (string, error) {
 
 // Run executes pending synchronization for the requested scope:
 // Phase 1 syncs collection_circle (so CircleLookup is fresh), then Phase 2 syncs
-// missing_discography, change_log, and shared_release concurrently without fail-fast.
+// missing_discography, change_log, shared_release, and upload_request concurrently without fail-fast.
 func Run(ctx context.Context, cfg config.Config, opts Options, existingPool *pgxpool.Pool) error {
 	scope, err := ValidateScope(opts.Entity, opts.ID)
 	if err != nil {

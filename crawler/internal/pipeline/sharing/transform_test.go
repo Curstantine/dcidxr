@@ -192,3 +192,18 @@ func TestParseSharingMessagesMarkdownHyperlinks(t *testing.T) {
 		t.Errorf("r3.DownloadLinks = %+v", r3.DownloadLinks)
 	}
 }
+
+func TestExtractImageAttachmentsAnchoredProtocol(t *testing.T) {
+	got := extractImageAttachments([]model.DiscordAttachment{
+		{ID: "bad1", URL: "ftp://example.com/cover.png?ref=https://cdn.discordapp.com/a.png", FileName: "cover.png"},
+		{ID: "bad2", URL: "nothttps://cdn.discordapp.com/a.png", FileName: "a.png"},
+		{ID: "ok1", URL: "https://cdn.discordapp.com/a.png", FileName: "a.png"},
+		{ID: "ok2", URL: "HTTP://cdn.discordapp.com/b.jpg", FileName: "b.jpg"},
+	})
+	if len(got) != 2 {
+		t.Fatalf("len = %d, want 2: %+v", len(got), got)
+	}
+	if got[0].ID != "ok1" || got[1].ID != "ok2" {
+		t.Errorf("IDs = [%s, %s], want [ok1, ok2]", got[0].ID, got[1].ID)
+	}
+}

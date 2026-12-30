@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -211,6 +213,35 @@ func (e retryableDispatchError) Error() string {
 	return fmt.Sprintf("notification dispatch returned HTTP %d: %s", e.status, e.body)
 }
 
+func isRetryableDispatchError(err error) bool {
+	if err == nil || errors.Is(err, errNonRetryableDispatch) {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var retryable retryableDispatchError
+	if errors.As(err, &retryable) {
+		return true
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		if urlErr.Timeout() {
+			return true
+		}
+		var netErr net.Error
+		if errors.As(urlErr.Err, &netErr) {
+			return true
+		}
+		return errors.Is(urlErr.Err, io.EOF) || errors.Is(urlErr.Err, io.ErrUnexpectedEOF)
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+}
+
 // DispatchNotifications calls the web Worker's authenticated internal dispatch
 // endpoint to enqueue pending user_notification rows onto Cloudflare Queues.
 func DispatchNotifications(ctx context.Context, cfg config.Config, client *http.Client) error {
@@ -228,14 +259,7 @@ func DispatchNotifications(ctx context.Context, cfg config.Config, client *http.
 		MaxAttempts: 4,
 		BaseDelay:   500 * time.Millisecond,
 		MaxDelay:    4 * time.Second,
-		IsRetryable: func(err error) bool {
-			var retryable retryableDispatchError
-			if errors.As(err, &retryable) {
-				return true
-			}
-			// Retry transient transport errors, not 4xx config errors.
-			return !errors.Is(err, errNonRetryableDispatch)
-		},
+		IsRetryable: isRetryableDispatchError,
 	}
 
 	return work.Do(ctx, opts, func(ctx context.Context) error {

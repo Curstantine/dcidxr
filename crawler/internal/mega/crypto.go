@@ -10,7 +10,10 @@ import (
 	"strings"
 )
 
-var base64URLReplacer = strings.NewReplacer("+", "-", "/", "_")
+var (
+	base64URLReplacer = strings.NewReplacer("+", "-", "/", "_")
+	zeroIV            [aes.BlockSize]byte
+)
 
 // DecodeBase64 decodes URL-safe base64 (with or without padding).
 func DecodeBase64(s string) ([]byte, error) {
@@ -33,6 +36,16 @@ func unmergeKeyMac(key []byte) ([]byte, error) {
 	return out, nil
 }
 
+func decryptECBBlock(block cipher.Block, data []byte) error {
+	if len(data)%aes.BlockSize != 0 {
+		return errors.New("mega: invalid ECB block/key size")
+	}
+	for i := 0; i < len(data); i += aes.BlockSize {
+		block.Decrypt(data[i:i+aes.BlockSize], data[i:i+aes.BlockSize])
+	}
+	return nil
+}
+
 func decryptECB(aesKey, data []byte) error {
 	if len(aesKey) != 16 || len(data)%aes.BlockSize != 0 {
 		return errors.New("mega: invalid ECB block/key size")
@@ -41,10 +54,7 @@ func decryptECB(aesKey, data []byte) error {
 	if err != nil {
 		return err
 	}
-	for i := 0; i < len(data); i += aes.BlockSize {
-		block.Decrypt(data[i:i+aes.BlockSize], data[i:i+aes.BlockSize])
-	}
-	return nil
+	return decryptECBBlock(block, data)
 }
 
 func decryptCBC(aesKey, data []byte) error {
@@ -55,8 +65,7 @@ func decryptCBC(aesKey, data []byte) error {
 	if err != nil {
 		return err
 	}
-	iv := make([]byte, aes.BlockSize)
-	cipher.NewCBCDecrypter(block, iv).CryptBlocks(data, data)
+	cipher.NewCBCDecrypter(block, zeroIV[:]).CryptBlocks(data, data)
 	return nil
 }
 
@@ -71,9 +80,8 @@ func unpackAttributes(data []byte) (string, bool) {
 	if !bytes.HasPrefix(data, []byte(`MEGA{"`)) {
 		return "", false
 	}
-	payload, _ := bytes.CutPrefix(data, []byte("MEGA"))
 	var attrs nodeAttributes
-	if err := json.Unmarshal(payload, &attrs); err != nil {
+	if err := json.Unmarshal(data[4:], &attrs); err != nil {
 		return "", false
 	}
 	return attrs.Name, true

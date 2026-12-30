@@ -67,12 +67,41 @@ type TimestampUpdate struct {
 	Time time.Time
 }
 
-func batchUpdateTimestampColumn(ctx context.Context, q Querier, table, idCol, tsCol string, updates []TimestampUpdate, chunkSize int) error {
-	if len(updates) == 0 {
+func execChunkedPairs[Item, Val any](
+	ctx context.Context,
+	q Querier,
+	items []Item,
+	chunkSize int,
+	sql string,
+	extract func(Item) (int32, Val),
+	prefixArgs ...any,
+) error {
+	if len(items) == 0 {
 		return nil
 	}
 	if chunkSize <= 0 {
-		chunkSize = len(updates)
+		chunkSize = len(items)
+	}
+	for chunk := range slices.Chunk(items, chunkSize) {
+		ids := make([]int32, len(chunk))
+		vals := make([]Val, len(chunk))
+		for i, item := range chunk {
+			ids[i], vals[i] = extract(item)
+		}
+		args := make([]any, len(prefixArgs)+2)
+		copy(args, prefixArgs)
+		args[len(prefixArgs)] = ids
+		args[len(prefixArgs)+1] = vals
+		if _, err := q.Exec(ctx, sql, args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func batchUpdateTimestampColumn(ctx context.Context, q Querier, table, idCol, tsCol string, updates []TimestampUpdate, chunkSize int) error {
+	if len(updates) == 0 {
+		return nil
 	}
 	tsSanitized := pgx.Identifier{tsCol}.Sanitize()
 	query := fmt.Sprintf(
@@ -81,18 +110,9 @@ func batchUpdateTimestampColumn(ctx context.Context, q Querier, table, idCol, ts
 		tsSanitized,
 		pgx.Identifier{idCol}.Sanitize(),
 	)
-	for chunk := range slices.Chunk(updates, chunkSize) {
-		ids := make([]int32, len(chunk))
-		times := make([]time.Time, len(chunk))
-		for i, u := range chunk {
-			ids[i] = u.ID
-			times[i] = u.Time
-		}
-		if _, err := q.Exec(ctx, query, ids, times); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execChunkedPairs(ctx, q, updates, chunkSize, query, func(u TimestampUpdate) (int32, time.Time) {
+		return u.ID, u.Time
+	})
 }
 
 // BatchUpdateModifiedAt updates modified_at in chunks using unnest.
@@ -115,24 +135,12 @@ func BatchLinkCircleIDs(ctx context.Context, q Querier, table, idCol string, upd
 	if len(updates) == 0 {
 		return nil
 	}
-	if chunkSize <= 0 {
-		chunkSize = len(updates)
-	}
 	query := fmt.Sprintf(
 		`UPDATE %s AS t SET circle_id = v.circle_id FROM unnest($1::int4[], $2::int4[]) AS v(id, circle_id) WHERE t.%s = v.id AND t.circle_id IS NULL`,
 		pgx.Identifier{table}.Sanitize(),
 		pgx.Identifier{idCol}.Sanitize(),
 	)
-	for chunk := range slices.Chunk(updates, chunkSize) {
-		ids := make([]int32, len(chunk))
-		circleIDs := make([]int32, len(chunk))
-		for i, u := range chunk {
-			ids[i] = u.ID
-			circleIDs[i] = u.CircleID
-		}
-		if _, err := q.Exec(ctx, query, ids, circleIDs); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execChunkedPairs(ctx, q, updates, chunkSize, query, func(u CircleLinkUpdate) (int32, int32) {
+		return u.ID, u.CircleID
+	})
 }

@@ -3,6 +3,8 @@ package requests
 import (
 	"strings"
 	"testing"
+
+	"github.com/Curstantine/dcidxr/crawler/internal/db"
 )
 
 func TestPrepareRequestSearchFields(t *testing.T) {
@@ -12,7 +14,7 @@ func TestPrepareRequestSearchFields(t *testing.T) {
 	genre := "Touhou Jazz"
 	notes := "Looking for CD rip"
 
-	fields, err := prepareRequestSearchFields("東方爆音ジャズ", &artist, &event, &catalog, &genre, &notes)
+	fields, err := db.PrepareReleaseSearchVector("東方爆音ジャズ", &artist, &event, &catalog, &genre, &notes)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -41,7 +43,7 @@ func TestPrepareRequestSearchFields(t *testing.T) {
 
 func TestPrepareRequestSearchFieldsNilOptionals(t *testing.T) {
 	empty := ""
-	fields, err := prepareRequestSearchFields("Test Album", &empty, nil, nil, nil, nil)
+	fields, err := db.PrepareReleaseSearchVector("Test Album", &empty, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

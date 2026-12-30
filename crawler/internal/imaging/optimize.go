@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"image"
+	"image/color"
 	"image/gif"
 	_ "image/jpeg"
 	_ "image/png"
@@ -28,6 +29,8 @@ const (
 	maxSizeBytes         = 500 * 1024
 	maxAnimatedSizeBytes = 2 * 1024 * 1024
 	maxInputPixels       = 100_000_000
+	maxAnimFrames        = 300
+	maxAnimTotalPixels   = 120_000_000
 )
 
 func encodeStaticWebP(img image.Image, quality float32, method int) ([]byte, error) {
@@ -99,13 +102,22 @@ func OptimizeToWebP(raw []byte) ([]byte, error) {
 		}
 	}
 
-	// Check animated WebP
-	if format == "webp" {
+	// Check animated WebP (fast RIFF VP8X animation flag check before decoding)
+	if format == "webp" && isAnimatedWebP(raw) {
 		if anim, err := animation.DecodeBytes(raw); err == nil && len(anim.Frames) > 1 {
+			if len(anim.Frames) > maxAnimFrames {
+				return nil, fmt.Errorf("animated WebP exceeds frame limit (%d > %d)", len(anim.Frames), maxAnimFrames)
+			}
+			if int64(cfg.Width)*int64(cfg.Height)*int64(len(anim.Frames)) > maxAnimTotalPixels {
+				return nil, errors.New("animated WebP exceeds total pixel limit")
+			}
 			if dec, err := animation.NewAnimDecoder(anim); err == nil {
-				frames, delays, err := decodeAnimatedWebP(dec)
-				if err == nil && len(frames) > 1 {
-					return optimizeAnimatedFrames(frames, delays, uint16(anim.LoopCount))
+				frames, delays, err := decodeAnimatedWebP(dec, cfg.Width, cfg.Height)
+				if err != nil {
+					return nil, err
+				}
+				if len(frames) > 1 {
+					return optimizeAnimatedFrames(frames, delays, clampLoopCount(anim.LoopCount))
 				}
 			}
 		}
@@ -123,11 +135,15 @@ func OptimizeToWebP(raw []byte) ([]byte, error) {
 		return nil, fmt.Errorf("failed to decode %s image: %w", format, err)
 	}
 
+	maxW, maxH := maxDimension, maxDimension
+	if orientation >= 5 && orientation <= 8 {
+		maxW, maxH = maxH, maxW
+	}
+	img = resizeInside(img, maxW, maxH)
+
 	if needsRotate {
 		img = applyOrientation(img, orientation)
 	}
-
-	img = resizeInside(img, maxDimension, maxDimension)
 
 	out, err := encodeStaticWebP(img, 82, 4)
 	if err != nil {
@@ -142,10 +158,42 @@ func OptimizeToWebP(raw []byte) ([]byte, error) {
 	return out, nil
 }
 
-func decodeAnimatedWebP(dec *animation.AnimDecoder) ([]image.Image, []time.Duration, error) {
+func clampLoopCount(n int) uint16 {
+	if n <= 0 {
+		return 0
+	}
+	if n > math.MaxUint16 {
+		return math.MaxUint16
+	}
+	return uint16(n)
+}
+
+func isAnimatedWebP(raw []byte) bool {
+	if len(raw) < 21 {
+		return false
+	}
+	if string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WEBP" || string(raw[12:16]) != "VP8X" {
+		return false
+	}
+	if binary.LittleEndian.Uint32(raw[16:20]) < 10 {
+		return false
+	}
+	return raw[20]&0x02 != 0
+}
+
+func decodeAnimatedWebP(dec *animation.AnimDecoder, width, height int) ([]image.Image, []time.Duration, error) {
 	var frames []image.Image
 	var delays []time.Duration
+	framePixels := int64(width) * int64(height)
+	var totalPixels int64
 	for dec.HasNext() {
+		if len(frames) >= maxAnimFrames {
+			return nil, nil, fmt.Errorf("animated WebP exceeds frame limit (%d)", maxAnimFrames)
+		}
+		totalPixels += framePixels
+		if totalPixels > maxAnimTotalPixels {
+			return nil, nil, errors.New("animated WebP exceeds total pixel limit")
+		}
 		frame, delay, err := dec.NextFrame()
 		if err != nil {
 			return nil, nil, err
@@ -158,18 +206,61 @@ func decodeAnimatedWebP(dec *animation.AnimDecoder) ([]image.Image, []time.Durat
 	return frames, delays, nil
 }
 
-func optimizeAnimatedGIF(g *gif.GIF) ([]byte, error) {
-	bounds := g.Image[0].Bounds()
-	canvas := image.NewNRGBA(image.Rect(0, 0, g.Config.Width, g.Config.Height))
-	if canvas.Bounds().Empty() {
-		canvas = image.NewNRGBA(bounds)
+func gifBackgroundColor(g *gif.GIF, frame *image.Paletted) color.Color {
+	pal, ok := g.Config.ColorModel.(color.Palette)
+	if !ok || int(g.BackgroundIndex) >= len(pal) {
+		return image.Transparent
+	}
+	bg := pal[g.BackgroundIndex]
+	if _, _, _, a := bg.RGBA(); a == 0 {
+		return image.Transparent
+	}
+	// If the frame's palette marks BackgroundIndex as transparent (GIF89a GCE),
+	// clear to transparent rather than filling with an opaque global table entry.
+	if int(g.BackgroundIndex) < len(frame.Palette) {
+		if _, _, _, fa := frame.Palette[g.BackgroundIndex].RGBA(); fa == 0 {
+			return image.Transparent
+		}
+	}
+	return bg
+}
+
+func composeGIFFrames(g *gif.GIF) ([]image.Image, []time.Duration, error) {
+	if len(g.Image) == 0 {
+		return nil, nil, errors.New("empty animated GIF")
+	}
+	if len(g.Image) > maxAnimFrames {
+		return nil, nil, fmt.Errorf("animated GIF exceeds frame limit (%d > %d)", len(g.Image), maxAnimFrames)
 	}
 
+	bounds := image.Rect(0, 0, g.Config.Width, g.Config.Height)
+	if bounds.Empty() {
+		bounds = g.Image[0].Bounds()
+	}
+	if int64(bounds.Dx())*int64(bounds.Dy())*int64(len(g.Image)) > maxAnimTotalPixels {
+		return nil, nil, errors.New("animated GIF exceeds total pixel limit")
+	}
+
+	canvas := image.NewNRGBA(bounds)
 	frames := make([]image.Image, 0, len(g.Image))
 	delays := make([]time.Duration, 0, len(g.Image))
 
 	for i, src := range g.Image {
-		draw.Draw(canvas, src.Bounds(), src, src.Bounds().Min, draw.Over)
+		var disposal byte
+		if i < len(g.Disposal) {
+			disposal = g.Disposal[i]
+		}
+
+		var prev *image.NRGBA
+		if disposal == gif.DisposalPrevious {
+			prev = image.NewNRGBA(canvas.Bounds())
+			copy(prev.Pix, canvas.Pix)
+		}
+
+		rect := src.Bounds().Intersect(canvas.Bounds())
+		if !rect.Empty() {
+			draw.Draw(canvas, rect, src, rect.Min, draw.Over)
+		}
 		snap := image.NewNRGBA(canvas.Bounds())
 		copy(snap.Pix, canvas.Pix)
 		frames = append(frames, snap)
@@ -179,31 +270,44 @@ func optimizeAnimatedGIF(g *gif.GIF) ([]byte, error) {
 			d = time.Duration(g.Delay[i]) * 10 * time.Millisecond
 		}
 		delays = append(delays, d)
+
+		switch disposal {
+		case gif.DisposalBackground:
+			if !rect.Empty() {
+				bg := gifBackgroundColor(g, src)
+				draw.Draw(canvas, rect, image.NewUniform(bg), image.Point{}, draw.Src)
+			}
+		case gif.DisposalPrevious:
+			copy(canvas.Pix, prev.Pix)
+		}
 	}
 
-	loopCount := uint16(0)
-	if g.LoopCount > 0 {
-		loopCount = uint16(g.LoopCount)
+	return frames, delays, nil
+}
+
+func optimizeAnimatedGIF(g *gif.GIF) ([]byte, error) {
+	frames, delays, err := composeGIFFrames(g)
+	if err != nil {
+		return nil, err
 	}
-	return optimizeAnimatedFrames(frames, delays, loopCount)
+	return optimizeAnimatedFrames(frames, delays, clampLoopCount(g.LoopCount))
 }
 
 func optimizeAnimatedFrames(frames []image.Image, delays []time.Duration, loopCount uint16) ([]byte, error) {
-	resized := make([]image.Image, len(frames))
 	for i, f := range frames {
-		resized[i] = resizeInside(f, maxDimension, maxDimension)
+		frames[i] = resizeInside(f, maxDimension, maxDimension)
 	}
-	b := resized[0].Bounds()
-	out, err := encodeAnimatedWebP(resized, delays, b.Dx(), b.Dy(), 82, loopCount)
-	if err == nil && len(out) <= maxSizeBytes {
+	b := frames[0].Bounds()
+	out, err := encodeAnimatedWebP(frames, delays, b.Dx(), b.Dy(), 82, loopCount)
+	if err == nil && len(out) <= maxAnimatedSizeBytes {
 		return out, nil
 	}
-	out72, err72 := encodeAnimatedWebP(resized, delays, b.Dx(), b.Dy(), 72, loopCount)
+	out72, err72 := encodeAnimatedWebP(frames, delays, b.Dx(), b.Dy(), 72, loopCount)
 	if err72 == nil && len(out72) <= maxAnimatedSizeBytes {
 		return out72, nil
 	}
 	// Fallback to static first frame if animated WebP exceeds 2 MB
-	return encodeStaticWebP(resized[0], 75, 4)
+	return encodeStaticWebP(frames[0], 75, 4)
 }
 
 func resizeInside(img image.Image, maxW, maxH int) image.Image {

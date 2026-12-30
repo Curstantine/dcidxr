@@ -26,10 +26,15 @@ import (
 
 const (
 	downloadConcurrency   = 16
+	statConcurrency       = 32
 	downloadTimeout       = 120 * time.Second
 	maxDownloadAttempts   = 3
 	manifestFlushInterval = 100
+	maxAttachmentBytes    = 50 << 20
+	maxErrorDrainBytes    = 32 << 10
 )
+
+var errAttachmentTooLarge = errors.New("attachment exceeds maximum allowed size")
 
 type httpDownloadError struct {
 	Status     int
@@ -53,6 +58,9 @@ func downloadAttachmentBuffer(ctx context.Context, client *http.Client, rawURL s
 		MaxAttempts: maxDownloadAttempts,
 		BaseDelay:   750 * time.Millisecond,
 		IsRetryable: func(err error) bool {
+			if errors.Is(err, errAttachmentTooLarge) {
+				return false
+			}
 			if he, ok := errors.AsType[*httpDownloadError](err); ok {
 				return he.Status == http.StatusTooManyRequests || he.Status >= http.StatusInternalServerError
 			}
@@ -79,14 +87,29 @@ func downloadAttachmentBuffer(ctx context.Context, client *http.Client, rawURL s
 		defer resp.Body.Close()
 
 		if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
-			return io.ReadAll(resp.Body)
+			data, err := io.ReadAll(io.LimitReader(resp.Body, maxAttachmentBytes+1))
+			if err != nil {
+				return nil, err
+			}
+			if int64(len(data)) > maxAttachmentBytes {
+				return nil, fmt.Errorf("%w (%d bytes limit)", errAttachmentTooLarge, maxAttachmentBytes)
+			}
+			return data, nil
 		}
 
-		if resp.StatusCode == http.StatusTooManyRequests {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorDrainBytes))
+
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+			var retryAfter time.Duration
+			if raw := resp.Header.Get("retry-after"); raw != "" {
+				retryAfter = parseRetryAfterHeader(raw)
+			} else if resp.StatusCode == http.StatusTooManyRequests {
+				retryAfter = 2 * time.Second
+			}
 			return nil, &httpDownloadError{
-				Status:     http.StatusTooManyRequests,
-				Message:    "HTTP 429 Too Many Requests",
-				RetryAfter: parseRetryAfterHeader(resp.Header.Get("retry-after")),
+				Status:     resp.StatusCode,
+				Message:    fmt.Sprintf("HTTP %d %s", resp.StatusCode, resp.Status),
+				RetryAfter: retryAfter,
 			}
 		}
 		return nil, &httpDownloadError{
@@ -96,17 +119,30 @@ func downloadAttachmentBuffer(ctx context.Context, client *http.Client, rawURL s
 	})
 }
 
-func loadManifest(manifestPath string, channel model.ShareChannel) (model.SharingImageManifestPayload, error) {
-	parsed, ok, err := jsonfile.ReadOptional[model.SharingImageManifestPayload](manifestPath)
+func loadManifest(manifestPath string, channel model.ShareChannel, allowMissing bool) (model.SharingImageManifestPayload, bool, error) {
+	var (
+		parsed model.SharingImageManifestPayload
+		ok     bool
+		err    error
+	)
+	if allowMissing {
+		parsed, ok, err = jsonfile.ReadOptional[model.SharingImageManifestPayload](manifestPath)
+	} else {
+		parsed, err = jsonfile.Read[model.SharingImageManifestPayload](manifestPath)
+		ok = err == nil
+	}
 	if err != nil {
-		return model.SharingImageManifestPayload{}, err
+		return model.SharingImageManifestPayload{}, false, err
 	}
 	if !ok {
 		return model.SharingImageManifestPayload{
 			Channel: channel,
 			Images:  make(map[string]model.DownloadedImageRecord),
 			Errors:  make(map[string]model.ImageDownloadErrorRecord),
-		}, nil
+		}, false, nil
+	}
+	if parsed.Channel != "" && parsed.Channel != channel {
+		return model.SharingImageManifestPayload{}, false, fmt.Errorf("sharing: manifest %s channel mismatch: got %q, want %q", manifestPath, parsed.Channel, channel)
 	}
 	if parsed.Images == nil {
 		parsed.Images = make(map[string]model.DownloadedImageRecord)
@@ -115,7 +151,7 @@ func loadManifest(manifestPath string, channel model.ShareChannel) (model.Sharin
 		parsed.Errors = make(map[string]model.ImageDownloadErrorRecord)
 	}
 	parsed.Channel = channel
-	return parsed, nil
+	return parsed, true, nil
 }
 
 type downloadTask struct {
@@ -144,7 +180,7 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 		return "", errors.New("sharing: invalid input JSON: expected top-level 'releases' array")
 	}
 
-	manifest, err := loadManifest(manifestPath, channel)
+	manifest, manifestExisted, err := loadManifest(manifestPath, channel, true)
 	if err != nil {
 		return "", err
 	}
@@ -190,12 +226,14 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 	var processedCount, downloadedCount, skippedCount, failedCount atomic.Int64
 
 	flushManifest := func(force bool) {
-		if !force && !manifestDirty.Load() {
+		if !manifestDirty.Load() && (!force || manifestExisted) {
 			return
 		}
 		flushMu.Lock()
 		defer flushMu.Unlock()
-		manifestDirty.Store(false)
+		if !manifestDirty.Swap(false) && (!force || manifestExisted) {
+			return
+		}
 
 		manifestMu.Lock()
 		// Shallow-copy maps under lock so encoding doesn't race with concurrent writers.
@@ -209,7 +247,17 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 		if err := jsonfile.Write(manifestPath, snap); err != nil {
 			manifestDirty.Store(true)
 			slog.Warn("manifest flush failed", "err", err)
+			return
 		}
+		manifestExisted = true
+	}
+
+	recordImage := func(rec model.DownloadedImageRecord) {
+		manifestMu.Lock()
+		manifest.Images[rec.Key] = rec
+		delete(manifest.Errors, rec.Key)
+		manifestMu.Unlock()
+		manifestDirty.Store(true)
 	}
 
 	recordProgress := func() {
@@ -247,28 +295,42 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 		slog.Warn("image download failed", "key", t.key, "err", err)
 	}
 
-	// Filter existing disk files first; feed missing ones into a 2-stage download -> optimize pipeline.
-	var toDownload []downloadTask
-	for _, t := range tasks {
+	// Filter existing disk files in parallel first; feed missing ones into a 2-stage download -> optimize pipeline.
+	type statResult struct {
+		task downloadTask
+		info os.FileInfo
+		ok   bool
+	}
+	stats, err := work.Map(ctx, tasks, statConcurrency, func(_ context.Context, t downloadTask) (statResult, error) {
 		if info, err := os.Stat(t.fullPath); err == nil && !info.IsDir() && info.Size() > 0 {
+			return statResult{task: t, info: info, ok: true}, nil
+		}
+		return statResult{task: t}, nil
+	})
+	if err != nil {
+		return "", err
+	}
+
+	var toDownload []downloadTask
+	for _, sr := range stats {
+		if sr.ok {
 			manifestMu.Lock()
-			if _, ok := manifest.Images[t.key]; !ok {
-				manifest.Images[t.key] = model.DownloadedImageRecord{
-					Key:               t.key,
-					MessageID:         t.messageID,
-					AttachmentID:      t.attachment.ID,
-					LocalPath:         t.relPath,
-					SizeBytes:         info.Size(),
-					OriginalSizeBytes: t.attachment.FileSizeBytes,
-				}
-				delete(manifest.Errors, t.key)
-				manifestDirty.Store(true)
-			}
+			_, exists := manifest.Images[sr.task.key]
 			manifestMu.Unlock()
+			if !exists {
+				recordImage(model.DownloadedImageRecord{
+					Key:               sr.task.key,
+					MessageID:         sr.task.messageID,
+					AttachmentID:      sr.task.attachment.ID,
+					LocalPath:         sr.task.relPath,
+					SizeBytes:         sr.info.Size(),
+					OriginalSizeBytes: sr.task.attachment.FileSizeBytes,
+				})
+			}
 			skippedCount.Add(1)
 			recordProgress()
 		} else {
-			toDownload = append(toDownload, t)
+			toDownload = append(toDownload, sr.task)
 		}
 	}
 
@@ -309,6 +371,9 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 		for range optWorkers {
 			optWg.Go(func() {
 				for item := range optCh {
+					if ctx.Err() != nil {
+						return
+					}
 					optimized, err := imaging.OptimizeToWebP(item.raw)
 					if err != nil {
 						recordError(item.task, err)
@@ -326,18 +391,14 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 						origSize = int64(len(item.raw))
 					}
 
-					manifestMu.Lock()
-					manifest.Images[item.task.key] = model.DownloadedImageRecord{
+					recordImage(model.DownloadedImageRecord{
 						Key:               item.task.key,
 						MessageID:         item.task.messageID,
 						AttachmentID:      item.task.attachment.ID,
 						LocalPath:         item.task.relPath,
 						SizeBytes:         int64(len(optimized)),
 						OriginalSizeBytes: origSize,
-					}
-					delete(manifest.Errors, item.task.key)
-					manifestMu.Unlock()
-					manifestDirty.Store(true)
+					})
 					downloadedCount.Add(1)
 					recordProgress()
 				}

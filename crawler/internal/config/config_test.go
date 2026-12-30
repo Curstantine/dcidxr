@@ -1,9 +1,12 @@
 package config
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -61,5 +64,25 @@ func TestResolvePath(t *testing.T) {
 	absTarget := filepath.Join(base, "custom.json")
 	if got := ResolvePath(base, absTarget, "ignored"); got != absTarget {
 		t.Errorf("ResolvePath abs = %q, want %q", got, absTarget)
+	}
+}
+
+func TestLoadLogsWarningOnEnvError(t *testing.T) {
+	dir := t.TempDir()
+	// A directory named .env passes os.Stat but causes godotenv.Load to fail reliably on all OSes.
+	badEnv := filepath.Join(dir, ".env")
+	if err := os.Mkdir(badEnv, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	_ = Load(dir)
+	logged := buf.String()
+	if !strings.Contains(logged, "failed to load env file") || !strings.Contains(logged, ".env") {
+		t.Fatalf("expected warning log for failed env file load, got %q", logged)
 	}
 }

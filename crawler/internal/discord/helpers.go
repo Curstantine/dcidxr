@@ -7,7 +7,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
@@ -138,14 +140,19 @@ var (
 	invisibleReplacer     = strings.NewReplacer("\uFEFF", "", "\u2068", "", "\u2069", "", "\u200B", "")
 	clearedSlotRegex      = regexp.MustCompile(`^(?:\*\*\s*\*\*|\*{1,3}|▬+|-+|_+)$`)
 	rawDiscordMentionRe   = regexp.MustCompile(`<@(?:!|&)?\d+>`)
-	multiSpaceRegex       = regexp.MustCompile(`[\s\p{Zs}]{2,}`)
+	MultiSpaceRe          = regexp.MustCompile(`[\s\p{Zs}]{2,}`)
 	singleSpaceRegex      = regexp.MustCompile(`[\s\p{Zs}]+`)
 	whitespaceOrCommaRe   = regexp.MustCompile(`^[\s\p{Zs},]+$`)
-	httpProtocolRe        = regexp.MustCompile(`(?i)https?://`)
+	HTTPProtocolRe        = regexp.MustCompile(`(?i)https?://`)
 	pureDeletedMentionRe  = regexp.MustCompile(`(?i)^@(?:Deleted User|unknown user)\b(?:\s*@(?:Deleted User|unknown user)\b)*$`)
 	atMentionTokenRe      = regexp.MustCompile(`@[^\s@]+`)
 	defaultMentionTokens  = []string{"@Deleted User", "@unknown user", "@Unknown"}
+	defaultMentionLower   = []string{"@deleted user", "@unknown user", "@unknown"}
 	defaultMentionPattern = compileMentionPattern(defaultMentionTokens)
+
+	mentionCacheMu       sync.Mutex
+	mentionPatternCache  = make(map[string]*regexp2.Regexp)
+	maxMentionCacheSize  = 256
 )
 
 func StripInvisible(value string) string {
@@ -158,7 +165,7 @@ func IsClearedSlot(value string) bool {
 
 func isPureMentionLine(line string) bool {
 	trimmed := strings.TrimSpace(line)
-	if !strings.HasPrefix(trimmed, "@") || httpProtocolRe.MatchString(trimmed) {
+	if !strings.HasPrefix(trimmed, "@") || HTTPProtocolRe.MatchString(trimmed) {
 		return false
 	}
 	if pureDeletedMentionRe.MatchString(trimmed) {
@@ -166,7 +173,7 @@ func isPureMentionLine(line string) bool {
 	}
 	if strings.Count(trimmed, "@") >= 2 {
 		nonMentionTail := strings.TrimSpace(atMentionTokenRe.ReplaceAllString(trimmed, ""))
-		if len(nonMentionTail) <= 20 {
+		if utf8.RuneCountInString(nonMentionTail) <= 20 {
 			return true
 		}
 	}
@@ -182,45 +189,87 @@ func compileMentionPattern(tokens []string) *regexp2.Regexp {
 	return regexp2.MustCompile(pattern, regexp2.None) // Note: \s in regexp2 matches Unicode whitespace like JS
 }
 
-func buildMentionPattern(mentions []model.DiscordMention) *regexp2.Regexp {
+func buildMentionPattern(strippedRaw string, mentions []model.DiscordMention) *regexp2.Regexp {
+	lowerRaw := strings.ToLower(strippedRaw)
+	hasDefault := false
+	for _, dt := range defaultMentionLower {
+		if strings.Contains(lowerRaw, dt) {
+			hasDefault = true
+			break
+		}
+	}
+
 	if len(mentions) == 0 {
-		return defaultMentionPattern
+		if hasDefault {
+			return defaultMentionPattern
+		}
+		return nil
 	}
 
 	tokenSet := make(map[string]struct{}, len(defaultMentionTokens)+len(mentions)*2)
-	for _, t := range defaultMentionTokens {
-		tokenSet[t] = struct{}{}
-	}
 	for _, m := range mentions {
 		if nick := strings.TrimSpace(m.Nickname); nick != "" {
-			tokenSet["@"+singleSpaceRegex.ReplaceAllString(nick, " ")] = struct{}{}
+			tok := "@" + singleSpaceRegex.ReplaceAllString(nick, " ")
+			if strings.Contains(lowerRaw, strings.ToLower(tok)) {
+				tokenSet[tok] = struct{}{}
+			}
 		}
 		if name := strings.TrimSpace(m.Name); name != "" {
-			tokenSet["@"+singleSpaceRegex.ReplaceAllString(name, " ")] = struct{}{}
+			tok := "@" + singleSpaceRegex.ReplaceAllString(name, " ")
+			if strings.Contains(lowerRaw, strings.ToLower(tok)) {
+				tokenSet[tok] = struct{}{}
+			}
 		}
 	}
 
-	if len(tokenSet) == len(defaultMentionTokens) {
-		return defaultMentionPattern
+	if len(tokenSet) == 0 {
+		if hasDefault {
+			return defaultMentionPattern
+		}
+		return nil
+	}
+
+	if hasDefault {
+		for _, t := range defaultMentionTokens {
+			tokenSet[t] = struct{}{}
+		}
 	}
 
 	sorted := slices.Collect(maps.Keys(tokenSet))
 	slices.SortFunc(sorted, func(a, b string) int {
 		return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
 	})
-	return compileMentionPattern(sorted)
+
+	cacheKey := strings.Join(sorted, "\x00")
+	mentionCacheMu.Lock()
+	if re, ok := mentionPatternCache[cacheKey]; ok {
+		mentionCacheMu.Unlock()
+		return re
+	}
+	mentionCacheMu.Unlock()
+
+	compiled := compileMentionPattern(sorted)
+
+	mentionCacheMu.Lock()
+	if len(mentionPatternCache) >= maxMentionCacheSize {
+		clear(mentionPatternCache)
+	}
+	mentionPatternCache[cacheKey] = compiled
+	mentionCacheMu.Unlock()
+
+	return compiled
 }
 
 func StripMentionsFromContent(content string, mentions []model.DiscordMention) string {
 	strippedRaw := rawDiscordMentionRe.ReplaceAllString(content, "")
 	var mentionPattern *regexp2.Regexp
 	if strings.Contains(strippedRaw, "@") {
-		mentionPattern = buildMentionPattern(mentions)
+		mentionPattern = buildMentionPattern(strippedRaw, mentions)
 	}
 
 	var cleanedLines []string
 	for rawLine := range work.Lines(strippedRaw) {
-		line := multiSpaceRegex.ReplaceAllString(StripInvisible(rawLine), " ")
+		line := MultiSpaceRe.ReplaceAllString(StripInvisible(rawLine), " ")
 		if strings.TrimSpace(line) == "" {
 			cleanedLines = append(cleanedLines, "")
 			continue
@@ -233,8 +282,11 @@ func StripMentionsFromContent(content string, mentions []model.DiscordMention) s
 					break
 				}
 				line = next
+				if !strings.Contains(line, "@") {
+					break
+				}
 			}
-			line = multiSpaceRegex.ReplaceAllString(line, " ")
+			line = MultiSpaceRe.ReplaceAllString(line, " ")
 		}
 
 		line = strings.TrimSpace(line)

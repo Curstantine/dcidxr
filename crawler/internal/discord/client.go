@@ -228,11 +228,13 @@ func resolveInlineMentions(content string, mentions []apiUser) string {
 		return content
 	}
 	return inlineMentionRe.ReplaceAllStringFunc(content, func(full string) string {
-		sub := inlineMentionRe.FindStringSubmatch(full)
-		if len(sub) > 1 {
-			if rep, ok := mentionMap[sub[1]]; ok {
-				return rep
-			}
+		// full matches <@digits> or <@!digits>
+		start := 2
+		if len(full) > 3 && full[2] == '!' {
+			start = 3
+		}
+		if rep, ok := mentionMap[full[start:len(full)-1]]; ok {
+			return rep
 		}
 		return full
 	})
@@ -372,10 +374,11 @@ func (c *Client) FetchChannelMessages(ctx context.Context, baseDir string, group
 	}
 
 	messages := make([]model.DiscordMessage, 0, totalFetched)
-	for _, page := range slices.Backward(pages) {
-		for _, m := range slices.Backward(page) {
+	for i := len(pages) - 1; i >= 0; i-- {
+		for _, m := range slices.Backward(pages[i]) {
 			messages = append(messages, mapMessage(m))
 		}
+		pages[i] = nil
 	}
 
 	chID := cmp.Or(channelInfo.ID, channelID)

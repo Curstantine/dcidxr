@@ -125,22 +125,22 @@ func (c *Checker) Check(ctx context.Context, rawURL string) Result {
 	}
 
 	var res Result
-	switch {
-	case host == "mega.nz" || host == "mega.co.nz":
+	switch HostFamily(host) {
+	case "mega":
 		res = c.checkMEGA(ctx, rawURL)
-	case host == "pixeldrain.com" || host == "pixeldrain.net" || host == "pixeldra.in":
-		res = c.checkPixeldrain(ctx, rawURL, parsed)
-	case host == "mediafire.com":
+	case "pixeldrain":
+		res = c.checkPixeldrain(ctx, rawURL, host, parsed)
+	case "mediafire":
 		res = c.checkMediaFire(ctx, rawURL, parsed)
-	case host == "drive.google.com" || host == "drive.usercontent.google.com" || host == "docs.google.com":
+	case "gdrive":
 		res = c.checkGDrive(ctx, rawURL)
-	case host == "we.tl" || host == "wetransfer.com" || strings.HasSuffix(host, ".wetransfer.com"):
+	case "wetransfer":
 		res = c.checkWeTransfer(ctx, rawURL)
-	case host == "gofile.io" || strings.HasSuffix(host, ".gofile.io"):
+	case "gofile":
 		res = c.checkGoFile(ctx, rawURL, parsed)
-	case host == "1drv.ms" || strings.HasSuffix(host, ".sharepoint.com") || host == "sharepoint.com":
+	case "sharepoint":
 		res = c.checkSharePoint(ctx, rawURL, parsed)
-	case host == "vk.com" || host == "vk.ru":
+	case "vk":
 		res = c.checkVK(ctx, rawURL)
 	default:
 		res = c.checkGenericHTTP(ctx, rawURL, host)
@@ -216,12 +216,61 @@ func parseRateLimitDelay(resp *http.Response) time.Duration {
 	return 0
 }
 
-func readCappedBody(resp *http.Response) string {
+func readCappedBodyBytes(resp *http.Response) []byte {
 	if resp == nil || resp.Body == nil {
-		return ""
+		return nil
 	}
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxBodyProbeSize))
-	return string(b)
+	return b
+}
+
+func readCappedBody(resp *http.Response) string {
+	return string(readCappedBodyBytes(resp))
+}
+
+type htmlCheckOpts struct {
+	label             string
+	skipBodyIfNonHTML bool
+	checkRedirect     func(resp *http.Response) (Result, bool)
+	checkBody         func(resp *http.Response, lowerBody string) (Result, bool)
+}
+
+func (c *Checker) checkHTMLPage(ctx context.Context, rawURL string, opts htmlCheckOpts) Result {
+	req, err := c.newRequest(ctx, http.MethodGet, rawURL)
+	if err != nil {
+		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
+	}
+	defer resp.Body.Close()
+
+	if opts.checkRedirect != nil {
+		if res, handled := opts.checkRedirect(resp); handled {
+			return res
+		}
+	}
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+		return Result{Status: model.LinkStatusDead, Reason: fmt.Sprintf("%s: HTTP %d", opts.label, resp.StatusCode)}
+	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return Result{Status: model.LinkStatusUnknown, Reason: fmt.Sprintf("%s: HTTP 429 rate limited", opts.label), RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}
+	}
+	if opts.skipBodyIfNonHTML && resp.StatusCode >= 200 && resp.StatusCode < 300 && !isHTMLResponse(resp) {
+		return Result{Status: model.LinkStatusAlive}
+	}
+
+	lowerBody := strings.ToLower(readCappedBody(resp))
+	if opts.checkBody != nil {
+		if res, handled := opts.checkBody(resp, lowerBody); handled {
+			return res
+		}
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return Result{Status: model.LinkStatusAlive}
+	}
+	return Result{Status: model.LinkStatusUnknown, Reason: fmt.Sprintf("%s: HTTP %d", opts.label, resp.StatusCode)}
 }
 
 func isCloudflareChallenge(resp *http.Response, lowerBody string) bool {
@@ -241,7 +290,7 @@ func isHTMLResponse(resp *http.Response) bool {
 	return ct == "" || strings.Contains(ct, "text/html") || strings.Contains(ct, "application/xhtml")
 }
 
-func (c *Checker) checkPixeldrain(ctx context.Context, rawURL string, parsed *url.URL) Result {
+func (c *Checker) checkPixeldrain(ctx context.Context, rawURL, host string, parsed *url.URL) Result {
 	parts := strings.Split(strings.Trim(parsed.Path, "/"), "/")
 	var apiURL string
 	if len(parts) >= 2 && parts[1] != "" {
@@ -253,7 +302,7 @@ func (c *Checker) checkPixeldrain(ctx context.Context, rawURL string, parsed *ur
 		}
 	}
 	if apiURL == "" {
-		return c.checkGenericHTTP(ctx, rawURL, strings.TrimPrefix(strings.ToLower(parsed.Hostname()), "www."))
+		return c.checkGenericHTTP(ctx, rawURL, host)
 	}
 
 	req, err := c.newRequest(ctx, http.MethodGet, apiURL)
@@ -264,7 +313,10 @@ func (c *Checker) checkPixeldrain(ctx context.Context, rawURL string, parsed *ur
 	if err != nil {
 		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyProbeSize))
+		resp.Body.Close()
+	}()
 
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
@@ -315,7 +367,7 @@ func (c *Checker) checkMediaFire(ctx context.Context, rawURL string, parsed *url
 		apiURL := fmt.Sprintf("%s%s?%s=%s&response_format=json", c.mediafireAPIURL, endpoint, paramName, url.QueryEscape(key))
 		if req, err := c.newRequest(ctx, http.MethodGet, apiURL); err == nil {
 			if resp, err := c.http.Do(req); err == nil {
-				body := readCappedBody(resp)
+				body := readCappedBodyBytes(resp)
 				resp.Body.Close()
 
 				if resp.StatusCode == http.StatusTooManyRequests {
@@ -328,7 +380,7 @@ func (c *Checker) checkMediaFire(ctx context.Context, rawURL string, parsed *url
 						Message string `json:"message"`
 					} `json:"response"`
 				}
-				if json.Unmarshal([]byte(body), &mfResp) == nil && mfResp.Response.Result != "" {
+				if json.Unmarshal(body, &mfResp) == nil && mfResp.Response.Result != "" {
 					if strings.EqualFold(mfResp.Response.Result, "Success") {
 						return Result{Status: model.LinkStatusAlive}
 					}
@@ -347,128 +399,83 @@ func (c *Checker) checkMediaFire(ctx context.Context, rawURL string, parsed *url
 	}
 
 	// Fallback to HTML GET inspection
-	req, err := c.newRequest(ctx, http.MethodGet, rawURL)
-	if err != nil {
-		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
-	}
-	defer resp.Body.Close()
-
-	finalPath := strings.ToLower(resp.Request.URL.Path)
-	if strings.Contains(finalPath, "error.php") || resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-		return Result{Status: model.LinkStatusDead, Reason: "MediaFire: file removed or invalid"}
-	}
-	if resp.StatusCode == http.StatusTooManyRequests {
-		return Result{Status: model.LinkStatusUnknown, Reason: "MediaFire: HTTP 429 rate limited", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}
-	}
-
-	lowerBody := strings.ToLower(readCappedBody(resp))
-	if isCloudflareChallenge(resp, lowerBody) {
-		return Result{Status: model.LinkStatusUnknown, Reason: "MediaFire: Cloudflare challenge", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}
-	}
-	if strings.Contains(lowerBody, "invalid or deleted file") ||
-		strings.Contains(lowerBody, "something appears to be missing") ||
-		strings.Contains(lowerBody, "this file is currently set to private") {
-		return Result{Status: model.LinkStatusDead, Reason: "MediaFire: file deleted or unavailable"}
-	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return Result{Status: model.LinkStatusAlive}
-	}
-	return Result{Status: model.LinkStatusUnknown, Reason: fmt.Sprintf("MediaFire: HTTP %d", resp.StatusCode)}
+	return c.checkHTMLPage(ctx, rawURL, htmlCheckOpts{
+		label: "MediaFire",
+		checkRedirect: func(resp *http.Response) (Result, bool) {
+			finalPath := strings.ToLower(resp.Request.URL.Path)
+			if strings.Contains(finalPath, "error.php") || resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+				return Result{Status: model.LinkStatusDead, Reason: "MediaFire: file removed or invalid"}, true
+			}
+			return Result{}, false
+		},
+		checkBody: func(resp *http.Response, lowerBody string) (Result, bool) {
+			if isCloudflareChallenge(resp, lowerBody) {
+				return Result{Status: model.LinkStatusUnknown, Reason: "MediaFire: Cloudflare challenge", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}, true
+			}
+			if strings.Contains(lowerBody, "invalid or deleted file") ||
+				strings.Contains(lowerBody, "something appears to be missing") ||
+				strings.Contains(lowerBody, "this file is currently set to private") {
+				return Result{Status: model.LinkStatusDead, Reason: "MediaFire: file deleted or unavailable"}, true
+			}
+			return Result{}, false
+		},
+	})
 }
 
 func (c *Checker) checkGDrive(ctx context.Context, rawURL string) Result {
-	req, err := c.newRequest(ctx, http.MethodGet, rawURL)
-	if err != nil {
-		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
-	}
-	defer resp.Body.Close()
-
-	finalURL := resp.Request.URL
-	finalHost := strings.ToLower(finalURL.Hostname())
-	if finalHost == "accounts.google.com" {
-		return Result{Status: model.LinkStatusDead, Reason: "Google Drive: private or access required"}
-	}
-	if strings.HasSuffix(finalHost, "google.com") && strings.HasPrefix(strings.ToLower(finalURL.Path), "/sorry") {
-		return Result{Status: model.LinkStatusUnknown, Reason: "Google Drive: automated traffic block", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}
-	}
-
-	switch resp.StatusCode {
-	case http.StatusNotFound, http.StatusGone:
-		return Result{Status: model.LinkStatusDead, Reason: fmt.Sprintf("Google Drive: HTTP %d", resp.StatusCode)}
-	case http.StatusTooManyRequests:
-		return Result{Status: model.LinkStatusUnknown, Reason: "Google Drive: HTTP 429 rate limited", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}
-	}
-
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 && !isHTMLResponse(resp) {
-		return Result{Status: model.LinkStatusAlive}
-	}
-
-	lowerBody := strings.ToLower(readCappedBody(resp))
-	if strings.Contains(lowerBody, "sorry, the file you have requested does not exist") ||
-		strings.Contains(lowerBody, "file is in the owner's trash") ||
-		strings.Contains(lowerBody, "violation of our terms of service") {
-		return Result{Status: model.LinkStatusDead, Reason: "Google Drive: file deleted or unavailable"}
-	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return Result{Status: model.LinkStatusAlive}
-	}
-	return Result{Status: model.LinkStatusUnknown, Reason: fmt.Sprintf("Google Drive: HTTP %d", resp.StatusCode)}
+	return c.checkHTMLPage(ctx, rawURL, htmlCheckOpts{
+		label:             "Google Drive",
+		skipBodyIfNonHTML: true,
+		checkRedirect: func(resp *http.Response) (Result, bool) {
+			finalURL := resp.Request.URL
+			finalHost := strings.ToLower(finalURL.Hostname())
+			if finalHost == "accounts.google.com" {
+				return Result{Status: model.LinkStatusDead, Reason: "Google Drive: private or access required"}, true
+			}
+			if strings.HasSuffix(finalHost, "google.com") && strings.HasPrefix(strings.ToLower(finalURL.Path), "/sorry") {
+				return Result{Status: model.LinkStatusUnknown, Reason: "Google Drive: automated traffic block", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}, true
+			}
+			return Result{}, false
+		},
+		checkBody: func(_ *http.Response, lowerBody string) (Result, bool) {
+			if strings.Contains(lowerBody, "sorry, the file you have requested does not exist") ||
+				strings.Contains(lowerBody, "file is in the owner's trash") ||
+				strings.Contains(lowerBody, "violation of our terms of service") {
+				return Result{Status: model.LinkStatusDead, Reason: "Google Drive: file deleted or unavailable"}, true
+			}
+			return Result{}, false
+		},
+	})
 }
 
 func (c *Checker) checkWeTransfer(ctx context.Context, rawURL string) Result {
-	req, err := c.newRequest(ctx, http.MethodGet, rawURL)
-	if err != nil {
-		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-		return Result{Status: model.LinkStatusDead, Reason: fmt.Sprintf("WeTransfer: HTTP %d", resp.StatusCode)}
-	}
-	if resp.StatusCode == http.StatusTooManyRequests {
-		return Result{Status: model.LinkStatusUnknown, Reason: "WeTransfer: HTTP 429 rate limited", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}
-	}
-
-	lowerBody := strings.ToLower(readCappedBody(resp))
-	if isCloudflareChallenge(resp, lowerBody) {
-		return Result{Status: model.LinkStatusUnknown, Reason: "WeTransfer: Cloudflare challenge", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}
-	}
-
-	finalHost := strings.TrimPrefix(strings.ToLower(resp.Request.URL.Hostname()), "www.")
-	finalPath := strings.ToLower(resp.Request.URL.Path)
-	if finalHost == "wetransfer.com" && !strings.Contains(finalPath, "/downloads/") && (finalPath == "" || finalPath == "/" || strings.HasPrefix(finalPath, "/explore")) {
-		return Result{Status: model.LinkStatusDead, Reason: "WeTransfer: transfer expired"}
-	}
-	if strings.Contains(lowerBody, "transfer expired") ||
-		strings.Contains(lowerBody, "this transfer has expired") ||
-		strings.Contains(lowerBody, "transfer wasn't found") ||
-		strings.Contains(lowerBody, "no longer available") {
-		return Result{Status: model.LinkStatusDead, Reason: "WeTransfer: transfer expired"}
-	}
-
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return Result{Status: model.LinkStatusAlive}
-	}
-	return Result{Status: model.LinkStatusUnknown, Reason: fmt.Sprintf("WeTransfer: HTTP %d", resp.StatusCode)}
+	return c.checkHTMLPage(ctx, rawURL, htmlCheckOpts{
+		label: "WeTransfer",
+		checkBody: func(resp *http.Response, lowerBody string) (Result, bool) {
+			if isCloudflareChallenge(resp, lowerBody) {
+				return Result{Status: model.LinkStatusUnknown, Reason: "WeTransfer: Cloudflare challenge", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}, true
+			}
+			finalHost := strings.TrimPrefix(strings.ToLower(resp.Request.URL.Hostname()), "www.")
+			finalPath := strings.ToLower(resp.Request.URL.Path)
+			if finalHost == "wetransfer.com" && !strings.Contains(finalPath, "/downloads/") && (finalPath == "" || finalPath == "/" || strings.HasPrefix(finalPath, "/explore")) {
+				return Result{Status: model.LinkStatusDead, Reason: "WeTransfer: transfer expired"}, true
+			}
+			if strings.Contains(lowerBody, "transfer expired") ||
+				strings.Contains(lowerBody, "this transfer has expired") ||
+				strings.Contains(lowerBody, "transfer wasn't found") ||
+				strings.Contains(lowerBody, "no longer available") {
+				return Result{Status: model.LinkStatusDead, Reason: "WeTransfer: transfer expired"}, true
+			}
+			return Result{}, false
+		},
+	})
 }
 
-func (c *Checker) ensureGoFileToken(ctx context.Context, forceRefresh bool) (string, bool, time.Duration, error) {
+func (c *Checker) ensureGoFileToken(ctx context.Context, staleToken string) (string, bool, time.Duration, error) {
 	c.gofileMu.Lock()
 	defer c.gofileMu.Unlock()
 
-	if c.gofileToken != "" && !forceRefresh {
+	if c.gofileToken != "" && c.gofileToken != staleToken {
 		return c.gofileToken, false, 0, nil
 	}
 	req, err := c.newRequest(ctx, http.MethodPost, c.gofileAPIURL+"/accounts")
@@ -494,8 +501,8 @@ func (c *Checker) ensureGoFileToken(ctx context.Context, forceRefresh bool) (str
 			Token string `json:"token"`
 		} `json:"data"`
 	}
-	body := readCappedBody(resp)
-	if err := json.Unmarshal([]byte(body), &accResp); err != nil {
+	body := readCappedBodyBytes(resp)
+	if err := json.Unmarshal(body, &accResp); err != nil {
 		return "", false, 0, err
 	}
 	if accResp.Status != "ok" || accResp.Data.Token == "" {
@@ -511,13 +518,14 @@ func (c *Checker) checkGoFile(ctx context.Context, rawURL string, parsed *url.UR
 		return c.checkGenericHTTP(ctx, rawURL, "gofile.io")
 	}
 	contentID := parts[1]
+	contentURL := c.gofileAPIURL + "/contents/" + url.PathEscape(contentID) + "?wt=4fd6sg89d7s6"
 
-	token, rateLimited, retryAfter, err := c.ensureGoFileToken(ctx, false)
+	token, rateLimited, retryAfter, err := c.ensureGoFileToken(ctx, "")
 	if err != nil {
 		return Result{Status: model.LinkStatusUnknown, Reason: err.Error(), RateLimited: rateLimited, RetryAfter: retryAfter}
 	}
 
-	req, err := c.newRequest(ctx, http.MethodGet, c.gofileAPIURL+"/contents/"+url.PathEscape(contentID)+"?wt=4fd6sg89d7s6")
+	req, err := c.newRequest(ctx, http.MethodGet, contentURL)
 	if err != nil {
 		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
 	}
@@ -527,32 +535,41 @@ func (c *Checker) checkGoFile(ctx context.Context, rawURL string, parsed *url.UR
 	if err != nil {
 		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
 	}
-	body := readCappedBody(resp)
+	body := readCappedBodyBytes(resp)
 	resp.Body.Close()
 
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return Result{Status: model.LinkStatusUnknown, Reason: "GoFile: HTTP 429 rate limited", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		// Refresh token once in case the cached guest token expired.
-		if refreshed, rl, ra, err := c.ensureGoFileToken(ctx, true); err == nil && refreshed != "" {
-			if retryReq, err := c.newRequest(ctx, http.MethodGet, c.gofileAPIURL+"/contents/"+url.PathEscape(contentID)+"?wt=4fd6sg89d7s6"); err == nil {
-				retryReq.Header.Set("Authorization", "Bearer "+refreshed)
-				if retryResp, err := c.http.Do(retryReq); err == nil {
-					body = readCappedBody(retryResp)
-					resp = retryResp
-					retryResp.Body.Close()
-				}
+		// Refresh token once per stale token across concurrent workers.
+		refreshed, rl, ra, err := c.ensureGoFileToken(ctx, token)
+		if err != nil {
+			return Result{Status: model.LinkStatusUnknown, Reason: err.Error(), RateLimited: rl, RetryAfter: ra}
+		}
+		if refreshed != "" {
+			retryReq, err := c.newRequest(ctx, http.MethodGet, contentURL)
+			if err != nil {
+				return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
 			}
-		} else if rl {
-			return Result{Status: model.LinkStatusUnknown, Reason: "GoFile: HTTP 429 rate limited", RateLimited: true, RetryAfter: ra}
+			retryReq.Header.Set("Authorization", "Bearer "+refreshed)
+			retryResp, err := c.http.Do(retryReq)
+			if err != nil {
+				return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
+			}
+			body = readCappedBodyBytes(retryResp)
+			resp = retryResp
+			retryResp.Body.Close()
+			if resp.StatusCode == http.StatusTooManyRequests {
+				return Result{Status: model.LinkStatusUnknown, Reason: "GoFile: HTTP 429 rate limited", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}
+			}
 		}
 	}
 
 	var gfResp struct {
 		Status string `json:"status"`
 	}
-	if json.Unmarshal([]byte(body), &gfResp) == nil && gfResp.Status != "" {
+	if json.Unmarshal(body, &gfResp) == nil && gfResp.Status != "" {
 		switch gfResp.Status {
 		case "ok":
 			return Result{Status: model.LinkStatusAlive}
@@ -585,87 +602,51 @@ func isAnonymousSharePointURL(parsed *url.URL) bool {
 }
 
 func (c *Checker) checkSharePoint(ctx context.Context, rawURL string, parsed *url.URL) Result {
-	req, err := c.newRequest(ctx, http.MethodGet, rawURL)
-	if err != nil {
-		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-		return Result{Status: model.LinkStatusDead, Reason: fmt.Sprintf("SharePoint: HTTP %d", resp.StatusCode)}
-	}
-	if resp.StatusCode == http.StatusTooManyRequests {
-		return Result{Status: model.LinkStatusUnknown, Reason: "SharePoint: HTTP 429 rate limited", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}
-	}
-
-	finalHost := strings.ToLower(resp.Request.URL.Hostname())
-	if isAnonymousSharePointURL(parsed) && (finalHost == "login.microsoftonline.com" || finalHost == "login.live.com") {
-		return Result{Status: model.LinkStatusDead, Reason: "SharePoint: link expired or login required"}
-	}
-
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 && !isHTMLResponse(resp) {
-		return Result{Status: model.LinkStatusAlive}
-	}
-
-	lowerBody := strings.ToLower(readCappedBody(resp))
-	if strings.Contains(lowerBody, "item might not exist") ||
-		strings.Contains(lowerBody, "itemnotfound") ||
-		strings.Contains(lowerBody, "link has been removed") ||
-		strings.Contains(lowerBody, "file was deleted") ||
-		strings.Contains(lowerBody, "link isn't available anymore") ||
-		strings.Contains(lowerBody, "no longer available") {
-		return Result{Status: model.LinkStatusDead, Reason: "SharePoint: item missing or link removed"}
-	}
-
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return Result{Status: model.LinkStatusAlive}
-	}
-	return Result{Status: model.LinkStatusUnknown, Reason: fmt.Sprintf("SharePoint: HTTP %d", resp.StatusCode)}
+	return c.checkHTMLPage(ctx, rawURL, htmlCheckOpts{
+		label:             "SharePoint",
+		skipBodyIfNonHTML: true,
+		checkRedirect: func(resp *http.Response) (Result, bool) {
+			if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusTooManyRequests {
+				return Result{}, false
+			}
+			finalHost := strings.ToLower(resp.Request.URL.Hostname())
+			if isAnonymousSharePointURL(parsed) && (finalHost == "login.microsoftonline.com" || finalHost == "login.live.com") {
+				return Result{Status: model.LinkStatusDead, Reason: "SharePoint: link expired or login required"}, true
+			}
+			return Result{}, false
+		},
+		checkBody: func(_ *http.Response, lowerBody string) (Result, bool) {
+			if strings.Contains(lowerBody, "item might not exist") ||
+				strings.Contains(lowerBody, "itemnotfound") ||
+				strings.Contains(lowerBody, "link has been removed") ||
+				strings.Contains(lowerBody, "file was deleted") ||
+				strings.Contains(lowerBody, "link isn't available anymore") ||
+				strings.Contains(lowerBody, "no longer available") {
+				return Result{Status: model.LinkStatusDead, Reason: "SharePoint: item missing or link removed"}, true
+			}
+			return Result{}, false
+		},
+	})
 }
 
 func (c *Checker) checkVK(ctx context.Context, rawURL string) Result {
-	req, err := c.newRequest(ctx, http.MethodGet, rawURL)
-	if err != nil {
-		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return Result{Status: model.LinkStatusUnknown, Reason: err.Error()}
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-		return Result{Status: model.LinkStatusDead, Reason: fmt.Sprintf("VK: HTTP %d", resp.StatusCode)}
-	}
-	if resp.StatusCode == http.StatusTooManyRequests {
-		return Result{Status: model.LinkStatusUnknown, Reason: "VK: HTTP 429 rate limited", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}
-	}
-
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 && !isHTMLResponse(resp) {
-		return Result{Status: model.LinkStatusAlive}
-	}
-
-	lowerBody := strings.ToLower(readCappedBody(resp))
-	if strings.Contains(lowerBody, "captcha") {
-		return Result{Status: model.LinkStatusUnknown, Reason: "VK: captcha challenge", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}
-	}
-	if strings.Contains(lowerBody, "removed from public access") ||
-		strings.Contains(lowerBody, "document has been deleted") ||
-		strings.Contains(lowerBody, "has been deleted") ||
-		strings.Contains(lowerBody, "документ был удалён") ||
-		strings.Contains(lowerBody, "документ удален") ||
-		strings.Contains(lowerBody, "доступ к документу ограничен") {
-		return Result{Status: model.LinkStatusDead, Reason: "VK: document removed"}
-	}
-
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return Result{Status: model.LinkStatusAlive}
-	}
-	return Result{Status: model.LinkStatusUnknown, Reason: fmt.Sprintf("VK: HTTP %d", resp.StatusCode)}
+	return c.checkHTMLPage(ctx, rawURL, htmlCheckOpts{
+		label:             "VK",
+		skipBodyIfNonHTML: true,
+		checkBody: func(resp *http.Response, lowerBody string) (Result, bool) {
+			if strings.Contains(lowerBody, "captcha") {
+				return Result{Status: model.LinkStatusUnknown, Reason: "VK: captcha challenge", RateLimited: true, RetryAfter: parseRateLimitDelay(resp)}, true
+			}
+			if strings.Contains(lowerBody, "removed from public access") ||
+				strings.Contains(lowerBody, "document has been deleted") ||
+				strings.Contains(lowerBody, "документ был удалён") ||
+				strings.Contains(lowerBody, "документ удален") ||
+				strings.Contains(lowerBody, "доступ к документу ограничен") {
+				return Result{Status: model.LinkStatusDead, Reason: "VK: document removed"}, true
+			}
+			return Result{}, false
+		},
+	})
 }
 
 func isSoft404HTMLHost(host string) bool {

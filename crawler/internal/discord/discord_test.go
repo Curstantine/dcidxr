@@ -17,6 +17,37 @@ func TestStripMentionsFromContent(t *testing.T) {
 	if got != want {
 		t.Errorf("StripMentionsFromContent = %q, want %q", got, want)
 	}
+
+	// Unmatched mentions and multi-mention lines with different casings.
+	multi := []model.DiscordMention{
+		{Name: "bob", Nickname: "Bobby"},
+		{Name: "unused", Nickname: "NeverPresent"},
+	}
+	got2 := StripMentionsFromContent("@bobby @ALICE hi there", append(mentions, multi...))
+	if got2 != "hi there" {
+		t.Errorf("StripMentionsFromContent(multi) = %q, want %q", got2, "hi there")
+	}
+
+	// Pure mention line with CJK tail: 10 runes (30 bytes) must be treated as pure mention line (<= 20 runes).
+	if !isPureMentionLine("@a @b あいうえおかきくけこ") {
+		t.Error("expected isPureMentionLine to use rune count (10 <= 20) instead of byte len (30)")
+	}
+	// 21 runes should not be treated as a pure mention line.
+	if isPureMentionLine("@a @b あいうえおかきくけこさしすせそたちつてとな") {
+		t.Error("expected isPureMentionLine to return false when tail > 20 runes")
+	}
+}
+
+func TestResolveInlineMentions(t *testing.T) {
+	mentions := []apiUser{
+		{ID: "123", Username: "alice", GlobalName: new("Alice")},
+		{ID: "456", Username: "bob"},
+	}
+	got := resolveInlineMentions("hi <@123> and <@!456> and <@999>", mentions)
+	want := "hi @Alice and @bob and <@999>"
+	if got != want {
+		t.Errorf("resolveInlineMentions = %q, want %q", got, want)
+	}
 }
 
 func TestExtractURLsWithContext(t *testing.T) {
@@ -126,6 +157,8 @@ func TestHostClassification(t *testing.T) {
 		wantIn bool
 	}{
 		{"mega", "https://www.mega.nz/folder/a#b", true, false},
+		{"pixeldrain net", "https://pixeldrain.net/u/abc", true, false},
+		{"drive usercontent", "https://drive.usercontent.google.com/download?id=123", true, false},
 		{"vk doc", "https://vk.com/doc123_456", true, false},
 		{"archive download", "https://archive.org/download/item/file.flac", true, false},
 		{"bandcamp subdomain", "https://circle.bandcamp.com/album/test", false, true},

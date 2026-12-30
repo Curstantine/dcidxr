@@ -63,9 +63,6 @@ func ParseCheckedAt(raw *string) (time.Time, bool) {
 	if t, err := time.Parse(time.RFC3339Nano, *raw); err == nil {
 		return t.UTC(), true
 	}
-	if t, err := time.Parse(time.RFC3339, *raw); err == nil {
-		return t.UTC(), true
-	}
 	return time.Time{}, false
 }
 

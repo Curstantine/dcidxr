@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -116,28 +115,25 @@ type chunkStat struct {
 	updated  int
 }
 
-func buildReleasesSignature(releases []releaseSigItem) string {
-	var b strings.Builder
-	for i, r := range releases {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
-		fmt.Fprintf(&b, "%d\x00%s\x00%s\x00%s", r.position, r.format, r.formatLabel, r.content)
+func releasesEqual(incoming []model.MissingReleaseEntry, existing []releaseSigItem) bool {
+	if len(incoming) != len(existing) {
+		return false
 	}
-	return b.String()
+	for i, r := range incoming {
+		ex := existing[i]
+		if r.Position != ex.position || string(r.Format) != ex.format || r.FormatLabel != ex.formatLabel || r.Content != ex.content {
+			return false
+		}
+	}
+	return true
 }
 
-func entryReleasesSignature(releases []model.MissingReleaseEntry) string {
-	items := make([]releaseSigItem, len(releases))
-	for i, r := range releases {
-		items[i] = releaseSigItem{
-			format:      string(r.Format),
-			formatLabel: r.FormatLabel,
-			content:     r.Content,
-			position:    r.Position,
-		}
+func prepareEntrySearchFields(entry model.MissingDiscographyEntry) (db.WeightedSearchFields, error) {
+	relContents := make([]string, len(entry.Releases))
+	for i, r := range entry.Releases {
+		relContents[i] = r.Content
 	}
-	return buildReleasesSignature(items)
+	return db.PrepareWeightedSearchVector([]string{entry.CircleName}, relContents, db.NonEmptyStrings(entry.Notes))
 }
 
 func loadExistingDiscographies(ctx context.Context, pool *pgxpool.Pool) ([]existingDiscographyRow, map[string]existingDiscographyRow, error) {
@@ -370,7 +366,9 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 	if input.Discographies == nil {
 		return errors.New("missing: invalid input JSON: expected top-level 'discographies' array")
 	}
-	entries := input.Discographies
+	entries := work.DedupeByKey(input.Discographies, func(e model.MissingDiscographyEntry) string {
+		return db.EntryKey(e.MessageID, e.MessageIndex)
+	})
 	if len(entries) == 0 {
 		slog.Info("no missing discographies found; nothing to push")
 		return nil
@@ -463,10 +461,14 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 			}
 			toSync = append(toSync, e)
 		}
-		if err := db.BatchLinkCircleIDs(ctx, pool, "missing_discography", "id", skippedLinks, db.DefaultChunkSize); err != nil {
+		if err := work.Do(ctx, db.BatchRetryOptions, func(ctx context.Context) error {
+			return db.BatchLinkCircleIDs(ctx, pool, "missing_discography", "id", skippedLinks, db.DefaultChunkSize)
+		}); err != nil {
 			return err
 		}
-		if err := db.BatchUpdateCreatedAt(ctx, pool, "missing_discography", "id", skippedCreatedAt, db.DefaultChunkSize); err != nil {
+		if err := work.Do(ctx, db.BatchRetryOptions, func(ctx context.Context) error {
+			return db.BatchUpdateCreatedAt(ctx, pool, "missing_discography", "id", skippedCreatedAt, db.DefaultChunkSize)
+		}); err != nil {
 			return err
 		}
 
@@ -495,17 +497,8 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 					nextCreatedAt := db.ParseTimestamp(entry.CreatedAt)
 					nextModAt := db.ParseTimestamp(entry.ModifiedAt)
 
-					relContents := make([]string, len(entry.Releases))
-					for i, r := range entry.Releases {
-						relContents[i] = r.Content
-					}
-					var noteSlice []string
-					if entry.Notes != nil && *entry.Notes != "" {
-						noteSlice = []string{*entry.Notes}
-					}
-
 					if !ok {
-						search, err := db.PrepareWeightedSearchVector([]string{entry.CircleName}, relContents, noteSlice)
+						search, err := prepareEntrySearchFields(entry)
 						if err != nil {
 							return nil, err
 						}
@@ -520,7 +513,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 						}, nil
 					}
 
-					releasesChanged := entryReleasesSignature(entry.Releases) != buildReleasesSignature(existingReleases[existing.ID])
+					releasesChanged := !releasesEqual(entry.Releases, existingReleases[existing.ID])
 					metaChanged := existing.CircleName != entry.CircleName ||
 						!work.PtrEqual(existing.CircleID, resolvedCircle) ||
 						!work.PtrEqual(existing.Notes, entry.Notes)
@@ -547,7 +540,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg, collectionsArg strin
 					var search db.WeightedSearchFields
 					if searchChanged {
 						var err error
-						search, err = db.PrepareWeightedSearchVector([]string{entry.CircleName}, relContents, noteSlice)
+						search, err = prepareEntrySearchFields(entry)
 						if err != nil {
 							return nil, err
 						}

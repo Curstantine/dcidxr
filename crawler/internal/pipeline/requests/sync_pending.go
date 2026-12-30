@@ -52,24 +52,6 @@ var updatePendingRequestSearchVectorSQL = fmt.Sprintf(`
 	WHERE r.id = v.id
 `, db.SearchVectorSQLExprPrefix4("v"))
 
-func prepareRequestSearchFields(title string, artist, event, catalog, genre, notes *string) (db.WeightedSearchFields, error) {
-	var artistSlice []string
-	if artist != nil && *artist != "" {
-		artistSlice = []string{*artist}
-	}
-	var eventSlice []string
-	if event != nil && *event != "" {
-		eventSlice = []string{*event}
-	}
-	var extra []string
-	for _, p := range []*string{catalog, genre, notes} {
-		if p != nil && *p != "" {
-			extra = append(extra, *p)
-		}
-	}
-	return db.PrepareWeightedSearchVector4([]string{title}, artistSlice, eventSlice, extra)
-}
-
 func loadPendingRequestRows(
 	ctx context.Context,
 	pool *pgxpool.Pool,
@@ -101,78 +83,49 @@ func loadPendingRequestRows(
 		return collected, nil
 	}
 
-	var (
-		rows pgx.Rows
-		err  error
-	)
+	query := `
+		SELECT ps.entity_id, r.id, r.title, r.artist, r.event, r.catalog, r.genre, r.notes, ps.requested_at
+		FROM pending_sync ps
+		LEFT JOIN upload_request r ON r.id = ps.entity_id
+		WHERE ps.entity_type = 'upload_request'::sync_entity_type
+		ORDER BY ps.requested_at ASC, ps.entity_id ASC
+	`
+	var args []any
 	if opts.Limit > 0 {
-		rows, err = pool.Query(ctx, `
-			SELECT ps.entity_id, r.id, r.title, r.artist, r.event, r.catalog, r.genre, r.notes, ps.requested_at
-			FROM pending_sync ps
-			LEFT JOIN upload_request r ON r.id = ps.entity_id
-			WHERE ps.entity_type = 'upload_request'::sync_entity_type
-			ORDER BY ps.requested_at ASC, ps.entity_id ASC
-			LIMIT $1
-		`, opts.Limit)
-	} else {
-		rows, err = pool.Query(ctx, `
-			SELECT ps.entity_id, r.id, r.title, r.artist, r.event, r.catalog, r.genre, r.notes, ps.requested_at
-			FROM pending_sync ps
-			LEFT JOIN upload_request r ON r.id = ps.entity_id
-			WHERE ps.entity_type = 'upload_request'::sync_entity_type
-			ORDER BY ps.requested_at ASC, ps.entity_id ASC
-		`)
-	}
-	if err != nil {
-		return nil, err
+		query += ` LIMIT $1`
+		args = []any{opts.Limit}
 	}
 
-	type joinedRow struct {
-		entityID    int32
-		rowID       *int32
-		title       *string
-		artist      *string
-		event       *string
-		catalog     *string
-		genre       *string
-		notes       *string
-		requestedAt time.Time
-	}
-	joined, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (joinedRow, error) {
-		var r joinedRow
-		err := row.Scan(&r.entityID, &r.rowID, &r.title, &r.artist, &r.event, &r.catalog, &r.genre, &r.notes, &r.requestedAt)
-		return r, err
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	var targets []pendingRequestRow
-	var orphanIDs []int32
-	for _, j := range joined {
-		if j.rowID == nil || j.title == nil {
-			orphanIDs = append(orphanIDs, j.entityID)
-			continue
+	return db.CollectPendingSyncRows(ctx, pool, model.SyncEntityUploadRequest, query, args, func(row pgx.CollectableRow) (int32, pendingRequestRow, bool, error) {
+		var (
+			entityID    int32
+			rowID       *int32
+			title       *string
+			artist      *string
+			event       *string
+			catalog     *string
+			genre       *string
+			notes       *string
+			requestedAt time.Time
+		)
+		if err := row.Scan(&entityID, &rowID, &title, &artist, &event, &catalog, &genre, &notes, &requestedAt); err != nil {
+			return 0, pendingRequestRow{}, false, err
 		}
-		reqAt := j.requestedAt
-		targets = append(targets, pendingRequestRow{
-			id:          *j.rowID,
-			title:       *j.title,
-			artist:      j.artist,
-			event:       j.event,
-			catalog:     j.catalog,
-			genre:       j.genre,
-			notes:       j.notes,
+		if rowID == nil || title == nil {
+			return entityID, pendingRequestRow{}, false, nil
+		}
+		reqAt := requestedAt
+		return entityID, pendingRequestRow{
+			id:          *rowID,
+			title:       *title,
+			artist:      artist,
+			event:       event,
+			catalog:     catalog,
+			genre:       genre,
+			notes:       notes,
 			requestedAt: &reqAt,
-		})
-	}
-	if len(orphanIDs) > 0 {
-		slog.Info("cleaning up orphaned pending_sync upload_request rows", "count", len(orphanIDs))
-		if err := db.DeletePendingSyncIDs(ctx, pool, model.SyncEntityUploadRequest, orphanIDs, db.DefaultChunkSize); err != nil {
-			return nil, err
-		}
-	}
-	return targets, nil
+		}, true, nil
+	})
 }
 
 // SyncPending rebuilds IPADIC 4-weight search vectors for pending (or explicitly targeted)
@@ -201,7 +154,7 @@ func SyncPending(
 
 		prepConcurrency := work.SubConcurrency(1)
 		prepared, err := work.Map(ctx, targets, prepConcurrency, func(_ context.Context, t pendingRequestRow) (preparedSearch, error) {
-			search, err := prepareRequestSearchFields(t.title, t.artist, t.event, t.catalog, t.genre, t.notes)
+			search, err := db.PrepareReleaseSearchVector(t.title, t.artist, t.event, t.catalog, t.genre, t.notes)
 			if err != nil {
 				return preparedSearch{}, err
 			}

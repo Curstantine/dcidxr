@@ -65,6 +65,9 @@ func ParseURL(rawURL string) (ParsedURL, error) {
 	if (!isDir && len(split) >= 4) || (isDir && len(split) >= 5) {
 		return ParsedURL{}, fmt.Errorf("%w: too many arguments", ErrInvalidURL)
 	}
+	if split[1] == "" || split[2] == "" {
+		return ParsedURL{}, fmt.Errorf("%w: too few arguments", ErrInvalidURL)
+	}
 	var loadedFile string
 	if isDir && len(split) == 4 {
 		loadedFile = split[3]

@@ -3,10 +3,13 @@ package mega
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
@@ -19,9 +22,11 @@ import (
 )
 
 const (
-	defaultGateway = "https://g.api.mega.co.nz/"
-	maxEAgainRetry = 4
-	userAgent      = "dcidxr-crawler-go/1.0"
+	defaultGateway    = "https://g.api.mega.co.nz/"
+	maxEAgainRetry    = 4
+	maxRespBytes      = 16 << 20 // 16 MiB for huge MEGA folders
+	maxErrorRespBytes = 64 << 10 // 64 KiB for error/hashcash responses
+	userAgent         = "dcidxr-crawler-go/1.0"
 )
 
 // ErrHashcash indicates MEGA responded with an unsupported X-Hashcash challenge.
@@ -176,21 +181,29 @@ func (c *Client) apiRequest(ctx context.Context, payload any, qs map[string]stri
 
 		hashcash := resp.Header.Get("X-Hashcash")
 		retryAfterRaw := resp.Header.Get("Retry-After")
-		respBody, readErr := io.ReadAll(resp.Body)
-		resp.Body.Close()
 
 		if hashcash != "" {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorRespBytes))
+			resp.Body.Close()
 			return nil, ErrHashcash
 		}
 		if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorRespBytes))
+			resp.Body.Close()
 			var retryAfter time.Duration
 			if d, ok := work.ParseRetryAfterHeader(retryAfterRaw); ok && d > 0 {
 				retryAfter = d
 			}
 			return nil, &HTTPError{StatusCode: resp.StatusCode, RetryAfter: retryAfter}
 		}
+
+		respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxRespBytes+1))
+		resp.Body.Close()
 		if readErr != nil {
 			return nil, readErr
+		}
+		if len(respBody) > maxRespBytes {
+			return nil, fmt.Errorf("mega: response exceeds %d byte limit", maxRespBytes)
 		}
 
 		trimmed := bytes.TrimSpace(respBody)
@@ -242,7 +255,7 @@ func decryptNodeAttributes(rawKey []byte, rawAttr string) (string, bool) {
 	return unpackAttributes(buf)
 }
 
-func decryptNodeName(folderAESKey []byte, rawKeys, rawAttr string) (string, bool) {
+func decryptNodeNameWithBlock(folderBlock cipher.Block, rawKeys, rawAttr string) (string, bool) {
 	if rawKeys == "" {
 		return "", false
 	}
@@ -255,7 +268,7 @@ func decryptNodeName(folderAESKey []byte, rawKeys, rawAttr string) (string, bool
 		if err != nil || len(nodeKey) > 32 {
 			continue
 		}
-		if err := decryptECB(folderAESKey, nodeKey); err != nil {
+		if err := decryptECBBlock(folderBlock, nodeKey); err != nil {
 			continue
 		}
 		if name, ok := decryptNodeAttributes(nodeKey, rawAttr); ok {
@@ -265,32 +278,84 @@ func decryptNodeName(folderAESKey []byte, rawKeys, rawAttr string) (string, bool
 	return "", false
 }
 
-func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, error) {
+func decryptNodeName(folderAESKey []byte, rawKeys, rawAttr string) (string, bool) {
+	if len(folderAESKey) != 16 {
+		return "", false
+	}
+	block, err := aes.NewCipher(folderAESKey)
+	if err != nil {
+		return "", false
+	}
+	return decryptNodeNameWithBlock(block, rawKeys, rawAttr)
+}
+
+func parsePublicLink(rawLink string) (ParsedURL, []byte, error) {
 	parsed, err := ParseURL(rawLink)
+	if err != nil {
+		return ParsedURL{}, nil, err
+	}
+	rootKey, err := DecodeBase64(parsed.Key)
+	if err != nil {
+		return ParsedURL{}, nil, fmt.Errorf("%w: %w", ErrBadKey, err)
+	}
+	return parsed, rootKey, nil
+}
+
+func (c *Client) fetchFileResponse(ctx context.Context, downloadID string) (fileResponse, error) {
+	rawResp, err := c.apiRequest(ctx, fileRequest{
+		Action: "g",
+		Public: downloadID,
+	}, nil)
+	if err != nil {
+		return fileResponse{}, err
+	}
+	var fr fileResponse
+	if err := json.Unmarshal(rawResp, &fr); err != nil {
+		return fileResponse{}, err
+	}
+	return fr, nil
+}
+
+func (c *Client) fetchFolderResponse(ctx context.Context, downloadID string) (folderResponse, *apiNode, error) {
+	rawResp, err := c.apiRequest(ctx, folderRequest{
+		Action: "f",
+		C:      1,
+		CA:     1,
+		R:      1,
+	}, map[string]string{
+		"n": downloadID,
+	})
+	if err != nil {
+		return folderResponse{}, nil, err
+	}
+	var fr folderResponse
+	if err := json.Unmarshal(rawResp, &fr); err != nil {
+		return folderResponse{}, nil, err
+	}
+	if len(fr.F) == 0 {
+		return folderResponse{}, nil, errors.New("mega: empty folder response")
+	}
+	rootFolder := findRootFolderNode(fr.F)
+	if rootFolder == nil {
+		return folderResponse{}, nil, errors.New("mega: root folder node not found in response")
+	}
+	return fr, rootFolder, nil
+}
+
+func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, error) {
+	parsed, rootKey, err := parsePublicLink(rawLink)
 	if err != nil {
 		return nil, err
 	}
 
-	rootKey, err := DecodeBase64(parsed.Key)
-	if err != nil {
-		return nil, fmt.Errorf("mega: invalid key: %w", err)
-	}
-
 	if !parsed.Directory {
-		rawResp, err := c.apiRequest(ctx, fileRequest{
-			Action: "g",
-			Public: parsed.DownloadID,
-		}, nil)
+		fr, err := c.fetchFileResponse(ctx, parsed.DownloadID)
 		if err != nil {
-			return nil, err
-		}
-		var fr fileResponse
-		if err := json.Unmarshal(rawResp, &fr); err != nil {
 			return nil, err
 		}
 		name, ok := decryptNodeAttributes(rootKey, fr.AT)
 		if !ok {
-			return nil, errors.New("mega: attributes could not be decrypted with provided key")
+			return nil, ErrBadKey
 		}
 		return &Node{
 			DownloadID: [2]string{"", parsed.DownloadID},
@@ -300,54 +365,22 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 		}, nil
 	}
 
-	rawResp, err := c.apiRequest(ctx, folderRequest{
-		Action: "f",
-		C:      1,
-		CA:     1,
-		R:      1,
-	}, map[string]string{
-		"n": parsed.DownloadID,
-	})
+	fr, rootFolder, err := c.fetchFolderResponse(ctx, parsed.DownloadID)
 	if err != nil {
 		return nil, err
 	}
 
-	var fr folderResponse
-	if err := json.Unmarshal(rawResp, &fr); err != nil {
+	if len(rootKey) < 16 {
+		return nil, fmt.Errorf("%w: invalid folder key length", ErrBadKey)
+	}
+	folderBlock, err := aes.NewCipher(rootKey[:16])
+	if err != nil {
 		return nil, err
 	}
-	if len(fr.F) == 0 {
-		return nil, errors.New("mega: empty folder response")
-	}
 
-	var rootFolder *apiNode
-	for i := range fr.F {
-		n := &fr.F[i]
-		if n.K == "" {
-			continue
-		}
-		for part := range strings.SplitSeq(n.K, "/") {
-			if handle, _, ok := strings.Cut(part, ":"); ok && handle == n.H {
-				rootFolder = n
-				break
-			}
-		}
-		if rootFolder != nil {
-			break
-		}
-	}
-	if rootFolder == nil {
-		return nil, errors.New("mega: root folder node not found in response")
-	}
-
-	if len(rootKey) < 16 {
-		return nil, errors.New("mega: invalid folder key length")
-	}
-	folderAESKey := rootKey[:16]
-
-	rootName, ok := decryptNodeName(folderAESKey, rootFolder.K, rootFolder.A)
+	rootName, ok := decryptNodeNameWithBlock(folderBlock, rootFolder.K, rootFolder.A)
 	if !ok {
-		return nil, errors.New("mega: attributes could not be decrypted with provided key")
+		return nil, ErrBadKey
 	}
 
 	rootNode := &Node{
@@ -366,7 +399,10 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 		if f == rootFolder {
 			continue
 		}
-		name, _ := decryptNodeName(folderAESKey, f.K, f.A)
+		name, ok := decryptNodeNameWithBlock(folderBlock, f.K, f.A)
+		if !ok {
+			slog.Debug("mega: failed to decrypt child node name", "folderId", parsed.DownloadID, "handle", f.H)
+		}
 		nodesByHandle[f.H] = &Node{
 			Handle:     f.H,
 			DownloadID: [2]string{parsed.DownloadID, f.H},
@@ -418,26 +454,14 @@ func findRootFolderNode(nodes []apiNode) *apiNode {
 // CheckPublicLink verifies that a public MEGA file or folder link exists and its root
 // attributes decrypt with the URL key, without constructing or decrypting full folder trees.
 func (c *Client) CheckPublicLink(ctx context.Context, rawLink string) error {
-	parsed, err := ParseURL(rawLink)
+	parsed, rootKey, err := parsePublicLink(rawLink)
 	if err != nil {
 		return err
 	}
 
-	rootKey, err := DecodeBase64(parsed.Key)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrBadKey, err)
-	}
-
 	if !parsed.Directory {
-		rawResp, err := c.apiRequest(ctx, fileRequest{
-			Action: "g",
-			Public: parsed.DownloadID,
-		}, nil)
+		fr, err := c.fetchFileResponse(ctx, parsed.DownloadID)
 		if err != nil {
-			return err
-		}
-		var fr fileResponse
-		if err := json.Unmarshal(rawResp, &fr); err != nil {
 			return err
 		}
 		if _, ok := decryptNodeAttributes(rootKey, fr.AT); !ok {
@@ -446,29 +470,9 @@ func (c *Client) CheckPublicLink(ctx context.Context, rawLink string) error {
 		return nil
 	}
 
-	rawResp, err := c.apiRequest(ctx, folderRequest{
-		Action: "f",
-		C:      1,
-		CA:     1,
-		R:      1,
-	}, map[string]string{
-		"n": parsed.DownloadID,
-	})
+	fr, rootFolder, err := c.fetchFolderResponse(ctx, parsed.DownloadID)
 	if err != nil {
 		return err
-	}
-
-	var fr folderResponse
-	if err := json.Unmarshal(rawResp, &fr); err != nil {
-		return err
-	}
-	if len(fr.F) == 0 {
-		return errors.New("mega: empty folder response")
-	}
-
-	rootFolder := findRootFolderNode(fr.F)
-	if rootFolder == nil {
-		return errors.New("mega: root folder node not found in response")
 	}
 
 	if len(rootKey) < 16 {

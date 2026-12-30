@@ -6,8 +6,10 @@ import (
 	"io"
 	"net"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/Curstantine/dcidxr/crawler/internal/db"
 	"github.com/Curstantine/dcidxr/crawler/internal/mega"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
 )
@@ -104,10 +106,10 @@ func TestClassifyCircleLinkErrors(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "mixed permanent and retryable eagain",
+			name: "mixed permanent and retryable etempunavail",
 			errs: []error{
 				fmt.Errorf("link1: %w", &mega.APIError{Code: -9}),
-				fmt.Errorf("link2: %w", &mega.APIError{Code: -3}),
+				fmt.Errorf("link2: %w", &mega.APIError{Code: -18}),
 			},
 			want: true,
 		},
@@ -131,6 +133,21 @@ func TestClassifyCircleLinkErrors(t *testing.T) {
 	for _, tc := range cases {
 		if got := classifyCircleLinkErrors(tc.errs); got != tc.want {
 			t.Errorf("%s: classifyCircleLinkErrors = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestSyncPendingSQLUsesSearchVectorExprPrefix(t *testing.T) {
+	wantExpr := db.SearchVectorSQLExprPrefix("v")
+	for name, sql := range map[string]string{
+		"updateCircleSearchVectorSQL": updateCircleSearchVectorSQL,
+		"updateTargetedCircleSyncSQL": updateTargetedCircleSyncSQL,
+	} {
+		if !strings.Contains(sql, wantExpr) {
+			t.Errorf("%s missing SearchVectorSQLExprPrefix(%q): %s", name, "v", sql)
+		}
+		if !strings.Contains(sql, "regexp_replace") {
+			t.Errorf("%s missing regexp_replace split guard for '.'/'_': %s", name, sql)
 		}
 	}
 }

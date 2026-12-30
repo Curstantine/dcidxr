@@ -106,17 +106,30 @@ func MarshalStringArrayJSON(items []string) (string, error) {
 }
 
 func wakeup(ctx context.Context, pool *pgxpool.Pool, retries int) error {
+	return wakeupWithPing(ctx, retries, pool.Ping)
+}
+
+func wakeupWithPing(ctx context.Context, retries int, ping func(context.Context) error) error {
+	var lastErr error
 	for i := range retries {
 		slog.Info("checking database connection (waking up if asleep)")
-		if err := pool.Ping(ctx); err == nil {
+		err := ping(ctx)
+		if err == nil {
 			slog.Info("database is awake and ready")
 			return nil
-		} else {
-			slog.Warn("database ping failed, retrying in 1s", "attempt", i+1, "maxAttempts", retries, "err", err)
 		}
+		lastErr = err
+		if i == retries-1 {
+			slog.Warn("database ping failed on final attempt", "attempt", i+1, "maxAttempts", retries, "err", err)
+			break
+		}
+		slog.Warn("database ping failed, retrying in 1s", "attempt", i+1, "maxAttempts", retries, "err", err)
 		if err := work.Sleep(ctx, time.Second); err != nil {
 			return err
 		}
+	}
+	if lastErr != nil {
+		return fmt.Errorf("db: failed to wake up the database after multiple attempts: %w", lastErr)
 	}
 	return errors.New("db: failed to wake up the database after multiple attempts")
 }
@@ -225,9 +238,9 @@ type CircleLookup struct {
 }
 
 func NewCircleLookup(rows []CircleLookupRow) *CircleLookup {
+	const ambiguousCircleID int32 = -1
 	byName := make(map[string]int32, len(rows))
-	baseCounts := make(map[string]int)
-	baseIDs := make(map[string]int32)
+	rawBase := make(map[string]int32)
 
 	for _, r := range rows {
 		norm := strings.ToLower(strings.TrimSpace(r.Name))
@@ -236,20 +249,23 @@ func NewCircleLookup(rows []CircleLookupRow) *CircleLookup {
 		}
 		byName[norm] = r.ID
 		for _, base := range CircleBaseNames(norm) {
-			baseCounts[base]++
-			baseIDs[base] = r.ID
+			if _, exists := rawBase[base]; exists {
+				rawBase[base] = ambiguousCircleID
+			} else {
+				rawBase[base] = r.ID
+			}
 		}
 	}
 
 	byBase := make(map[string]int32)
-	for base, count := range baseCounts {
-		if count != 1 {
+	for base, id := range rawBase {
+		if id == ambiguousCircleID {
 			continue
 		}
 		if _, existsExact := byName[base]; existsExact {
 			continue
 		}
-		byBase[base] = baseIDs[base]
+		byBase[base] = id
 	}
 
 	return &CircleLookup{

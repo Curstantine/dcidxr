@@ -128,6 +128,7 @@ type preparedCirclePlan struct {
 	circleID            int32
 	circleName          string
 	isNew               bool
+	circleNameChanged   bool
 	toDeleteIDs         []int32
 	toDeleteNames       []string
 	releasesToInsert    []releaseInsertItem
@@ -135,6 +136,7 @@ type preparedCirclePlan struct {
 	releaseIDsClearTrk  []int32
 	tracksForUpdatedRel []trackInsertItem
 	nextLinks           []string
+	nextLinksJSON       string
 	nextStatus          model.CircleStatus
 	nextStatusText      string
 	nextMessageID       *string
@@ -148,11 +150,31 @@ type preparedCirclePlan struct {
 }
 
 type chunkStat struct {
-	inserted      int
-	updated       int
-	deleted       int
-	modAtUpdated  int
-	releaseEvents []db.CircleReleaseEvent
+	inserted                int
+	updated                 int
+	deleted                 int
+	modAtUpdated            int
+	hasCircleIdentityChange bool
+	releaseEvents           []db.CircleReleaseEvent
+}
+
+type pendingReleaseInsert struct {
+	circleID int32
+	item     releaseInsertItem
+}
+
+type releaseTrackApplyInput struct {
+	deleteReleaseIDs    []int32
+	releasesToUpdate    []releaseUpdateItem
+	clearTrackRelIDs    []int32
+	pendingReleases     []pendingReleaseInsert
+	tracksForUpdatedRel []trackInsertItem
+}
+
+type releaseTrackApplyResult struct {
+	inserted int
+	updated  int
+	deleted  int
 }
 
 func normalizeStringPtr(s *string) *string {
@@ -211,19 +233,23 @@ func buildStatusText(group model.CrawledGroup, mapped model.CircleStatus) string
 	}
 }
 
+func normalizeMegaLinks(raw []string) []string {
+	var cleaned []string
+	for _, s := range raw {
+		if norm := normalizeStr(s); norm != nil {
+			cleaned = append(cleaned, *norm)
+		}
+	}
+	return work.DedupeByKey(cleaned, func(s string) string { return s })
+}
+
 func normalizeCircle(c model.CrawledGroup) (model.CrawledGroup, error) {
 	namePtr := normalizeStr(c.Circle)
 	if namePtr == nil {
 		return model.CrawledGroup{}, errors.New("collections: invalid group: expected non-empty 'circle' name")
 	}
 
-	var links []string
-	for _, raw := range c.Links {
-		if norm := normalizeStr(raw); norm != nil {
-			links = append(links, *norm)
-		}
-	}
-	links = work.DedupeByKey(links, func(s string) string { return s })
+	links := normalizeMegaLinks(c.Links)
 	releases := work.DedupeByKey(c.Releases, func(r model.Release) string { return r.Link })
 
 	errs := c.Errors
@@ -251,6 +277,15 @@ func sameSortedStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
+	if len(a) == 0 {
+		return true
+	}
+	if len(a) == 1 {
+		return a[0] == b[0]
+	}
+	if slices.Equal(a, b) {
+		return true
+	}
 	sa := slices.Clone(a)
 	sb := slices.Clone(b)
 	slices.Sort(sa)
@@ -262,11 +297,23 @@ func sharesAnyString(a, b []string) bool {
 	if len(a) == 0 || len(b) == 0 {
 		return false
 	}
-	set := make(map[string]struct{}, len(a))
-	for _, s := range a {
+	if len(a)*len(b) <= 64 {
+		for _, s := range a {
+			if slices.Contains(b, s) {
+				return true
+			}
+		}
+		return false
+	}
+	small, large := a, b
+	if len(b) < len(a) {
+		small, large = b, a
+	}
+	set := make(map[string]struct{}, len(small))
+	for _, s := range small {
 		set[s] = struct{}{}
 	}
-	for _, s := range b {
+	for _, s := range large {
 		if _, ok := set[s]; ok {
 			return true
 		}
@@ -526,12 +573,12 @@ func planCircleSync(
 
 	nextStatus := normalizeStatus(group.Status)
 	nextStatusText := buildStatusText(group, nextStatus)
-	metaChanged := isNew ||
-		currentCircle.name != group.Circle ||
+	circleNameChanged := isNew || currentCircle.name != group.Circle
+	metaChanged := circleNameChanged ||
 		currentCircle.status != nextStatus ||
 		currentCircle.statusText != nextStatusText ||
 		!work.PtrEqual(currentCircle.messageID, group.MessageID) ||
-		!slices.Equal(currentCircle.megaLinks, group.Links)
+		!sameSortedStrings(currentCircle.megaLinks, group.Links)
 
 	nextCreatedAt := db.ParseTimestamp(group.CreatedAt)
 	nextModAt := db.ParseTimestamp(group.ModifiedAt)
@@ -576,10 +623,16 @@ func planCircleSync(
 		}
 	}
 
+	linksJSON, err := db.MarshalStringArrayJSON(group.Links)
+	if err != nil {
+		return nil, err
+	}
+
 	return &preparedCirclePlan{
 		circleID:            id,
 		circleName:          group.Circle,
 		isNew:               isNew,
+		circleNameChanged:   circleNameChanged,
 		toDeleteIDs:         diff.toDeleteIDs,
 		toDeleteNames:       diff.toDeleteNames,
 		releasesToInsert:    diff.releasesToInsert,
@@ -587,6 +640,7 @@ func planCircleSync(
 		releaseIDsClearTrk:  diff.releaseIDsClearTrk,
 		tracksForUpdatedRel: diff.tracksForUpdatedRel,
 		nextLinks:           group.Links,
+		nextLinksJSON:       linksJSON,
 		nextStatus:          nextStatus,
 		nextStatusText:      nextStatusText,
 		nextMessageID:       group.MessageID,
@@ -596,6 +650,158 @@ func planCircleSync(
 		searchChanged:       searchChanged,
 		search:              search,
 	}, nil
+}
+
+func applyReleaseAndTrackDiffs(ctx context.Context, tx pgx.Tx, in releaseTrackApplyInput) (releaseTrackApplyResult, error) {
+	var res releaseTrackApplyResult
+
+	// Step B: Bulk delete removed releases.
+	if len(in.deleteReleaseIDs) > 0 {
+		res.deleted += len(in.deleteReleaseIDs)
+		if err := db.DeleteByIDsInChunks(ctx, tx, "collection_release", "id", in.deleteReleaseIDs, db.DefaultChunkSize); err != nil {
+			return res, err
+		}
+	}
+
+	// Step C: Bulk update changed releases.
+	if len(in.releasesToUpdate) > 0 {
+		res.updated += len(in.releasesToUpdate)
+		for uChunk := range slices.Chunk(in.releasesToUpdate, db.DefaultChunkSize) {
+			uIDs := make([]int32, len(uChunk))
+			uNames := make([]string, len(uChunk))
+			for i, u := range uChunk {
+				uIDs[i] = u.id
+				uNames[i] = u.name
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE collection_release AS r
+				SET name = v.name
+				FROM unnest($1::int4[], $2::text[]) AS v(id, name)
+				WHERE r.id = v.id
+			`, uIDs, uNames); err != nil {
+				return res, err
+			}
+		}
+	}
+
+	// Step D: Bulk delete tracks for updated releases.
+	if len(in.clearTrackRelIDs) > 0 {
+		if err := db.DeleteByIDsInChunks(ctx, tx, "collection_track", "release_id", in.clearTrackRelIDs, db.DefaultChunkSize); err != nil {
+			return res, err
+		}
+	}
+
+	// Step E: Bulk insert new releases.
+	allTracksToInsert := slices.Clone(in.tracksForUpdatedRel)
+	res.inserted += len(allTracksToInsert)
+
+	type releaseKey struct {
+		circleID int32
+		link     string
+	}
+	for rChunk := range slices.Chunk(in.pendingReleases, releaseInsertChunkSize) {
+		cIDs := make([]int32, len(rChunk))
+		rNames := make([]string, len(rChunk))
+		rLinks := make([]string, len(rChunk))
+		for i, pr := range rChunk {
+			cIDs[i] = pr.circleID
+			rNames[i] = pr.item.name
+			rLinks[i] = pr.item.link
+		}
+		rows, err := tx.Query(ctx, `
+			INSERT INTO collection_release (circle_id, name, mega_link)
+			SELECT * FROM unnest($1::int4[], $2::text[], $3::text[])
+			RETURNING id, circle_id, mega_link
+		`, cIDs, rNames, rLinks)
+		if err != nil {
+			return res, err
+		}
+		type insertedRel struct {
+			ID       int32
+			CircleID int32
+			Link     string
+		}
+		inserted, err := pgx.CollectRows(rows, pgx.RowToStructByPos[insertedRel])
+		if err != nil {
+			return res, err
+		}
+		idMap := make(map[releaseKey]int32, len(inserted))
+		for _, r := range inserted {
+			idMap[releaseKey{circleID: r.CircleID, link: r.Link}] = r.ID
+		}
+		res.inserted += len(inserted)
+
+		for _, pr := range rChunk {
+			rID, ok := idMap[releaseKey{circleID: pr.circleID, link: pr.item.link}]
+			if !ok {
+				return res, fmt.Errorf("collections: missing inserted release id for circle %d link %q", pr.circleID, pr.item.link)
+			}
+			if len(pr.item.files) == 0 {
+				continue
+			}
+			res.inserted += len(pr.item.files)
+			for _, f := range pr.item.files {
+				allTracksToInsert = append(allTracksToInsert, trackInsertItem{
+					name:      f.Name,
+					circleID:  pr.circleID,
+					releaseID: rID,
+				})
+			}
+		}
+	}
+
+	// Step F: Single bulk CopyFrom for all tracks.
+	if len(allTracksToInsert) > 0 {
+		if _, err := tx.CopyFrom(
+			ctx,
+			pgx.Identifier{"collection_track"},
+			[]string{"name", "circle_id", "release_id"},
+			pgx.CopyFromSlice(len(allTracksToInsert), func(i int) ([]any, error) {
+				t := allTracksToInsert[i]
+				return []any{t.name, t.circleID, t.releaseID}, nil
+			}),
+		); err != nil {
+			return res, err
+		}
+	}
+
+	return res, nil
+}
+
+func collectCircleReleaseEvent(circleID int32, circleName string, releasesToInsert []releaseInsertItem, toDeleteNames []string) (db.CircleReleaseEvent, bool) {
+	if len(releasesToInsert) == 0 {
+		return db.CircleReleaseEvent{}, false
+	}
+	insertedNames := make([]string, len(releasesToInsert))
+	for i, r := range releasesToInsert {
+		insertedNames[i] = r.name
+	}
+	added := db.FilterTrulyNewReleases(insertedNames, toDeleteNames)
+	if len(added) == 0 {
+		return db.CircleReleaseEvent{}, false
+	}
+	return db.CircleReleaseEvent{
+		CircleID:      circleID,
+		CircleName:    circleName,
+		AddedReleases: added,
+	}, true
+}
+
+func notifyCircleReleaseEvents(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, events []db.CircleReleaseEvent, label string) int64 {
+	if cfg.SkipNotifications || len(events) == 0 {
+		return 0
+	}
+	insertedNotifs, notifErr := db.InsertCircleReleaseNotifications(ctx, pool, events)
+	if notifErr != nil {
+		slog.Error("failed to insert "+label+" release notifications", "events", len(events), "err", notifErr)
+		return 0
+	}
+	if insertedNotifs > 0 {
+		if dispatchErr := db.DispatchNotifications(ctx, cfg, nil); dispatchErr != nil {
+			slog.Error("failed to dispatch "+label+" push notifications", "notifications", insertedNotifs, "err", dispatchErr)
+		}
+	}
+	return insertedNotifs
 }
 
 func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*preparedCirclePlan) (chunkStat, error) {
@@ -629,12 +835,8 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 
 			for j, idx := range newPlanIndices {
 				p := plans[idx]
-				lj, err := db.MarshalStringArrayJSON(p.nextLinks)
-				if err != nil {
-					return err
-				}
 				names[j] = p.circleName
-				linksJSON[j] = lj
+				linksJSON[j] = p.nextLinksJSON
 				statuses[j] = string(p.nextStatus)
 				statusTexts[j] = p.nextStatusText
 				messageIDs[j] = p.nextMessageID
@@ -672,137 +874,28 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 			stat.inserted += n
 		}
 
-		// Step B: Bulk delete removed releases across all plans.
-		var allDeleteReleaseIDs []int32
-		for _, plan := range plans {
-			allDeleteReleaseIDs = append(allDeleteReleaseIDs, plan.toDeleteIDs...)
-		}
-		if len(allDeleteReleaseIDs) > 0 {
-			stat.deleted += len(allDeleteReleaseIDs)
-			if err := db.DeleteByIDsInChunks(ctx, tx, "collection_release", "id", allDeleteReleaseIDs, db.DefaultChunkSize); err != nil {
-				return err
-			}
-		}
-
-		// Step C: Bulk update changed releases across all plans.
-		var allReleasesToUpdate []releaseUpdateItem
-		for _, plan := range plans {
-			allReleasesToUpdate = append(allReleasesToUpdate, plan.releasesToUpdate...)
-		}
-		if len(allReleasesToUpdate) > 0 {
-			stat.updated += len(allReleasesToUpdate)
-			for uChunk := range slices.Chunk(allReleasesToUpdate, db.DefaultChunkSize) {
-				uIDs := make([]int32, len(uChunk))
-				uNames := make([]string, len(uChunk))
-				for i, u := range uChunk {
-					uIDs[i] = u.id
-					uNames[i] = u.name
-				}
-				if _, err := tx.Exec(ctx, `
-					UPDATE collection_release AS r
-					SET name = v.name
-					FROM unnest($1::int4[], $2::text[]) AS v(id, name)
-					WHERE r.id = v.id
-				`, uIDs, uNames); err != nil {
-					return err
-				}
-			}
-		}
-
-		// Step D: Bulk delete tracks for updated releases across all plans.
-		var allClearTrackRelIDs []int32
-		for _, plan := range plans {
-			allClearTrackRelIDs = append(allClearTrackRelIDs, plan.releaseIDsClearTrk...)
-		}
-		if len(allClearTrackRelIDs) > 0 {
-			if err := db.DeleteByIDsInChunks(ctx, tx, "collection_track", "release_id", allClearTrackRelIDs, db.DefaultChunkSize); err != nil {
-				return err
-			}
-		}
-
-		// Step E: Bulk insert new releases across all plans.
-		type pendingReleaseInsert struct {
-			circleID int32
-			item     releaseInsertItem
-		}
-		var pendingReleases []pendingReleaseInsert
-		var allTracksToInsert []trackInsertItem
+		// Steps B-F: Apply release and track diffs across all plans.
+		var applyIn releaseTrackApplyInput
 		for i, plan := range plans {
 			cid := circleIDs[i]
+			if plan.circleNameChanged {
+				stat.hasCircleIdentityChange = true
+			}
+			applyIn.deleteReleaseIDs = append(applyIn.deleteReleaseIDs, plan.toDeleteIDs...)
+			applyIn.releasesToUpdate = append(applyIn.releasesToUpdate, plan.releasesToUpdate...)
+			applyIn.clearTrackRelIDs = append(applyIn.clearTrackRelIDs, plan.releaseIDsClearTrk...)
+			applyIn.tracksForUpdatedRel = append(applyIn.tracksForUpdatedRel, plan.tracksForUpdatedRel...)
 			for _, r := range plan.releasesToInsert {
-				pendingReleases = append(pendingReleases, pendingReleaseInsert{circleID: cid, item: r})
-			}
-			allTracksToInsert = append(allTracksToInsert, plan.tracksForUpdatedRel...)
-		}
-		stat.inserted += len(allTracksToInsert)
-
-		type releaseKey struct {
-			circleID int32
-			link     string
-		}
-		for rChunk := range slices.Chunk(pendingReleases, releaseInsertChunkSize) {
-			cIDs := make([]int32, len(rChunk))
-			rNames := make([]string, len(rChunk))
-			rLinks := make([]string, len(rChunk))
-			for i, pr := range rChunk {
-				cIDs[i] = pr.circleID
-				rNames[i] = pr.item.name
-				rLinks[i] = pr.item.link
-			}
-			rows, err := tx.Query(ctx, `
-				INSERT INTO collection_release (circle_id, name, mega_link)
-				SELECT * FROM unnest($1::int4[], $2::text[], $3::text[])
-				RETURNING id, circle_id, mega_link
-			`, cIDs, rNames, rLinks)
-			if err != nil {
-				return err
-			}
-			type insertedRel struct {
-				ID       int32
-				CircleID int32
-				Link     string
-			}
-			inserted, err := pgx.CollectRows(rows, pgx.RowToStructByPos[insertedRel])
-			if err != nil {
-				return err
-			}
-			idMap := make(map[releaseKey]int32, len(inserted))
-			for _, r := range inserted {
-				idMap[releaseKey{circleID: r.CircleID, link: r.Link}] = r.ID
-			}
-			stat.inserted += len(inserted)
-
-			for _, pr := range rChunk {
-				rID, ok := idMap[releaseKey{circleID: pr.circleID, link: pr.item.link}]
-				if !ok || len(pr.item.files) == 0 {
-					continue
-				}
-				stat.inserted += len(pr.item.files)
-				for _, f := range pr.item.files {
-					allTracksToInsert = append(allTracksToInsert, trackInsertItem{
-						name:      f.Name,
-						circleID:  pr.circleID,
-						releaseID: rID,
-					})
-				}
+				applyIn.pendingReleases = append(applyIn.pendingReleases, pendingReleaseInsert{circleID: cid, item: r})
 			}
 		}
-
-		// Step F: Single bulk CopyFrom for all tracks in the chunk.
-		if len(allTracksToInsert) > 0 {
-			_, err := tx.CopyFrom(
-				ctx,
-				pgx.Identifier{"collection_track"},
-				[]string{"name", "circle_id", "release_id"},
-				pgx.CopyFromSlice(len(allTracksToInsert), func(i int) ([]any, error) {
-					t := allTracksToInsert[i]
-					return []any{t.name, t.circleID, t.releaseID}, nil
-				}),
-			)
-			if err != nil {
-				return err
-			}
+		rtRes, err := applyReleaseAndTrackDiffs(ctx, tx, applyIn)
+		if err != nil {
+			return err
 		}
+		stat.inserted += rtRes.inserted
+		stat.updated += rtRes.updated
+		stat.deleted += rtRes.deleted
 
 		// Step G: Bulk update existing circles in one statement.
 		if len(existingPlanIndices) > 0 {
@@ -823,13 +916,9 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 				if p.metaChanged {
 					stat.updated++
 				}
-				lj, err := db.MarshalStringArrayJSON(p.nextLinks)
-				if err != nil {
-					return err
-				}
 				ids[j] = circleIDs[idx]
 				names[j] = p.circleName
-				linksJSON[j] = lj
+				linksJSON[j] = p.nextLinksJSON
 				statuses[j] = string(p.nextStatus)
 				statusTexts[j] = p.nextStatusText
 				messageIDs[j] = p.nextMessageID
@@ -851,19 +940,11 @@ func applyCirclePlans(ctx context.Context, pool *pgxpool.Pool, plans []*prepared
 	})
 	if err == nil {
 		for _, plan := range plans {
-			if plan.isNew || len(plan.releasesToInsert) == 0 {
+			if plan.isNew {
 				continue
 			}
-			insertedNames := make([]string, len(plan.releasesToInsert))
-			for i, r := range plan.releasesToInsert {
-				insertedNames[i] = r.name
-			}
-			if added := db.FilterTrulyNewReleases(insertedNames, plan.toDeleteNames); len(added) > 0 {
-				stat.releaseEvents = append(stat.releaseEvents, db.CircleReleaseEvent{
-					CircleID:      plan.circleID,
-					CircleName:    plan.circleName,
-					AddedReleases: added,
-				})
+			if ev, ok := collectCircleReleaseEvent(plan.circleID, plan.circleName, plan.releasesToInsert, plan.toDeleteNames); ok {
+				stat.releaseEvents = append(stat.releaseEvents, ev)
 			}
 		}
 	}
@@ -935,6 +1016,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 		}
 		circles = append(circles, norm)
 	}
+	circles = work.DedupeByKey(circles, func(c model.CrawledGroup) string { return c.Circle })
 	if len(circles) == 0 {
 		slog.Info("no groups found; nothing to push")
 		return nil
@@ -966,7 +1048,9 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 			}
 			toSync = append(toSync, g)
 		}
-		if err := db.BatchUpdateCreatedAt(ctx, pool, "collection_circle", "id", skippedCreatedAt, db.DefaultChunkSize); err != nil {
+		if err := work.Do(ctx, db.BatchRetryOptions, func(ctx context.Context) error {
+			return db.BatchUpdateCreatedAt(ctx, pool, "collection_circle", "id", skippedCreatedAt, db.DefaultChunkSize)
+		}); err != nil {
 			return err
 		}
 
@@ -977,69 +1061,77 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 		var modAtUpdated atomic.Int64
 
 		stats, err := work.Map(ctx, circleChunks, db.SyncConcurrency, func(ctx context.Context, chunk []model.CrawledGroup) (chunkStat, error) {
-			stat, err := work.DoValue(ctx, db.BatchRetryOptions, func(ctx context.Context) (chunkStat, error) {
-				existingCircleIDs := make([]int32, 0, len(chunk))
-				for _, g := range chunk {
-					if row, ok := matchedExisting[g.Circle]; ok {
-						existingCircleIDs = append(existingCircleIDs, row.id)
-					}
+			type chunkLoaded struct {
+				releasesByCircle map[int32][]existingReleaseRow
+				tracksByRelease  map[int32][]string
+			}
+			existingCircleIDs := make([]int32, 0, len(chunk))
+			for _, g := range chunk {
+				if row, ok := matchedExisting[g.Circle]; ok {
+					existingCircleIDs = append(existingCircleIDs, row.id)
 				}
+			}
 
-				releasesByCircle, tracksByRelease, err := loadChunkReleasesAndTracks(ctx, pool, existingCircleIDs)
-				if err != nil {
-					return chunkStat{}, err
-				}
-
-				maybePlans, err := work.Map(ctx, chunk, planConcurrency, func(_ context.Context, group model.CrawledGroup) (*preparedCirclePlan, error) {
-					currentCircle, exists := matchedExisting[group.Circle]
-					var existingRels []existingReleaseRow
-					if exists {
-						existingRels = releasesByCircle[currentCircle.id]
-					}
-					return planCircleSync(group, currentCircle, existingRels, tracksByRelease, !exists)
-				})
-				if err != nil {
-					return chunkStat{}, err
-				}
-
-				var modAtOnly []db.TimestampUpdate
-				var createdAtOnly []db.TimestampUpdate
-				var plans []*preparedCirclePlan
-				for _, p := range maybePlans {
-					if p == nil {
-						continue
-					}
-					if p.modifiedAtOnly || p.createdAtOnly {
-						if p.modifiedAtOnly && p.nextModifiedAt != nil {
-							modAtOnly = append(modAtOnly, db.TimestampUpdate{ID: p.circleID, Time: *p.nextModifiedAt})
-						}
-						if p.createdAtOnly && p.nextCreatedAt != nil {
-							createdAtOnly = append(createdAtOnly, db.TimestampUpdate{ID: p.circleID, Time: *p.nextCreatedAt})
-						}
-						continue
-					}
-					plans = append(plans, p)
-				}
-				if err := db.BatchUpdateModifiedAt(ctx, pool, "collection_circle", "id", modAtOnly, db.DefaultChunkSize); err != nil {
-					return chunkStat{}, err
-				}
-				if err := db.BatchUpdateCreatedAt(ctx, pool, "collection_circle", "id", createdAtOnly, db.DefaultChunkSize); err != nil {
-					return chunkStat{}, err
-				}
-
-				var stat chunkStat
-				if len(plans) > 0 {
-					stat, err = applyCirclePlans(ctx, pool, plans)
-					if err != nil {
-						return chunkStat{}, err
-					}
-				}
-				stat.modAtUpdated = len(modAtOnly)
-				return stat, nil
+			loaded, err := work.DoValue(ctx, db.BatchRetryOptions, func(ctx context.Context) (chunkLoaded, error) {
+				rels, tracks, loadErr := loadChunkReleasesAndTracks(ctx, pool, existingCircleIDs)
+				return chunkLoaded{releasesByCircle: rels, tracksByRelease: tracks}, loadErr
 			})
 			if err != nil {
 				return chunkStat{}, err
 			}
+
+			maybePlans, err := work.Map(ctx, chunk, planConcurrency, func(_ context.Context, group model.CrawledGroup) (*preparedCirclePlan, error) {
+				currentCircle, exists := matchedExisting[group.Circle]
+				var existingRels []existingReleaseRow
+				if exists {
+					existingRels = loaded.releasesByCircle[currentCircle.id]
+				}
+				return planCircleSync(group, currentCircle, existingRels, loaded.tracksByRelease, !exists)
+			})
+			if err != nil {
+				return chunkStat{}, err
+			}
+
+			var modAtOnly []db.TimestampUpdate
+			var createdAtOnly []db.TimestampUpdate
+			var plans []*preparedCirclePlan
+			for _, p := range maybePlans {
+				if p == nil {
+					continue
+				}
+				if p.modifiedAtOnly || p.createdAtOnly {
+					if p.modifiedAtOnly && p.nextModifiedAt != nil {
+						modAtOnly = append(modAtOnly, db.TimestampUpdate{ID: p.circleID, Time: *p.nextModifiedAt})
+					}
+					if p.createdAtOnly && p.nextCreatedAt != nil {
+						createdAtOnly = append(createdAtOnly, db.TimestampUpdate{ID: p.circleID, Time: *p.nextCreatedAt})
+					}
+					continue
+				}
+				plans = append(plans, p)
+			}
+
+			if err := work.Do(ctx, db.BatchRetryOptions, func(ctx context.Context) error {
+				return db.BatchUpdateModifiedAt(ctx, pool, "collection_circle", "id", modAtOnly, db.DefaultChunkSize)
+			}); err != nil {
+				return chunkStat{}, err
+			}
+			if err := work.Do(ctx, db.BatchRetryOptions, func(ctx context.Context) error {
+				return db.BatchUpdateCreatedAt(ctx, pool, "collection_circle", "id", createdAtOnly, db.DefaultChunkSize)
+			}); err != nil {
+				return chunkStat{}, err
+			}
+
+			var stat chunkStat
+			if len(plans) > 0 {
+				stat, err = work.DoValue(ctx, db.BatchRetryOptions, func(ctx context.Context) (chunkStat, error) {
+					return applyCirclePlans(ctx, pool, plans)
+				})
+				if err != nil {
+					return chunkStat{}, err
+				}
+			}
+			stat.modAtUpdated = len(modAtOnly)
 
 			if stat.modAtUpdated > 0 {
 				modAtUpdated.Add(int64(stat.modAtUpdated))
@@ -1060,32 +1152,34 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 		}
 
 		var iCount, uCount, dCount int
+		var hasCircleIdentityChange bool
 		var releaseEvents []db.CircleReleaseEvent
 		for _, s := range stats {
 			iCount += s.inserted
 			uCount += s.updated
 			dCount += s.deleted
+			if s.hasCircleIdentityChange {
+				hasCircleIdentityChange = true
+			}
 			releaseEvents = append(releaseEvents, s.releaseEvents...)
 		}
 
-		if err := db.UpdateServerMeta(ctx, pool, model.MetaLastIndexed); err != nil {
-			return err
-		}
-
-		var notifiedCount int64
-		if !cfg.SkipNotifications && len(releaseEvents) > 0 {
-			insertedNotifs, notifErr := db.InsertCircleReleaseNotifications(ctx, pool, releaseEvents)
-			if notifErr != nil {
-				slog.Error("failed to insert collection release notifications", "events", len(releaseEvents), "err", notifErr)
-			} else {
-				notifiedCount = insertedNotifs
-				if insertedNotifs > 0 {
-					if dispatchErr := db.DispatchNotifications(ctx, cfg, nil); dispatchErr != nil {
-						slog.Error("failed to dispatch push notifications", "notifications", insertedNotifs, "err", dispatchErr)
-					}
-				}
+		var postErrs []error
+		if hasCircleIdentityChange {
+			mLinked, cLinked, linkErr := db.LinkUnlinkedCircleReferences(ctx, pool)
+			if linkErr != nil {
+				postErrs = append(postErrs, fmt.Errorf("link unlinked circle references: %w", linkErr))
+			} else if mLinked > 0 || cLinked > 0 {
+				slog.Info("linked unlinked circle references", "missing", mLinked, "changeLog", cLinked)
 			}
 		}
+
+		if err := db.UpdateServerMeta(ctx, pool, model.MetaLastIndexed); err != nil {
+			slog.Warn("failed to update last indexed meta", "err", err)
+			postErrs = append(postErrs, fmt.Errorf("update meta %s: %w", model.MetaLastIndexed, err))
+		}
+
+		notifiedCount := notifyCircleReleaseEvents(ctx, cfg, pool, releaseEvents, "collection")
 
 		var relCount, errCount int
 		for _, c := range circles {
@@ -1103,6 +1197,6 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 			"deletions", dCount,
 			"notifications", notifiedCount,
 		)
-		return nil
+		return errors.Join(postErrs...)
 	})
 }

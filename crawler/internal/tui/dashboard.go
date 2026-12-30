@@ -11,7 +11,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/width"
 )
 
 const (
@@ -58,6 +61,31 @@ type rowState struct {
 	finishedAt time.Time
 }
 
+type guardedLogFile struct {
+	mu     sync.Mutex
+	f      *os.File
+	closed bool
+}
+
+func (g *guardedLogFile) Write(p []byte) (int, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed || g.f == nil {
+		return len(p), nil
+	}
+	return g.f.Write(p)
+}
+
+func (g *guardedLogFile) Close() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed || g.f == nil {
+		return nil
+	}
+	g.closed = true
+	return g.f.Close()
+}
+
 // Dashboard renders a live multi-row terminal progress UI and redirects slog output to a log file.
 type Dashboard struct {
 	out       *os.File
@@ -65,7 +93,7 @@ type Dashboard struct {
 	command   string
 	logPath   string
 	logLabel  string
-	logFile   *os.File
+	logFile   *guardedLogFile
 	startedAt time.Time
 	restore   func()
 	prevSlog  *slog.Logger
@@ -93,10 +121,12 @@ func Start(baseDir, command string, out *os.File) (*Dashboard, func(error)) {
 		return nil, func(error) {}
 	}
 
-	logFile, logPath, logLabel := openLogFile(baseDir)
+	rawLogFile, logPath, logLabel := openLogFile(baseDir)
 
+	var logFile *guardedLogFile
 	var fileWriter io.Writer = io.Discard
-	if logFile != nil {
+	if rawLogFile != nil {
+		logFile = &guardedLogFile{f: rawLogFile}
 		fileWriter = logFile
 	}
 	fileHandler := slog.NewTextHandler(fileWriter, &slog.HandlerOptions{Level: slog.LevelInfo})
@@ -290,19 +320,33 @@ func (r *rowState) finish(status rowStatus, stage string, now time.Time) {
 }
 
 func (d *Dashboard) ingest(rec slog.Record) {
-	attrs := make(map[string]slog.Value, rec.NumAttrs())
-	rec.Attrs(func(a slog.Attr) bool {
-		attrs[a.Key] = a.Value.Resolve()
-		return true
-	})
+	var attrs map[string]slog.Value
+	loadAttrs := func() {
+		if attrs != nil {
+			return
+		}
+		attrs = make(map[string]slog.Value, rec.NumAttrs())
+		rec.Attrs(func(a slog.Attr) bool {
+			attrs[a.Key] = a.Value.Resolve()
+			return true
+		})
+	}
 
 	getStr := func(key string) string {
+		loadAttrs()
 		if v, ok := attrs[key]; ok {
 			return v.String()
 		}
 		return ""
 	}
+	getGroup := func() string {
+		if g := getStr("group"); g != "" {
+			return g
+		}
+		return getStr("channel")
+	}
 	getInt := func(key string) (int64, bool) {
+		loadAttrs()
 		v, ok := attrs[key]
 		if !ok {
 			return 0, false
@@ -339,12 +383,6 @@ func (d *Dashboard) ingest(rec slog.Record) {
 	}
 
 	msg := rec.Message
-	group := getStr("group")
-	channel := getStr("channel")
-	if group == "" {
-		group = channel
-	}
-
 	switch msg {
 	// Database wakeup
 	case "checking database connection (waking up if asleep)":
@@ -364,13 +402,13 @@ func (d *Dashboard) ingest(rec slog.Record) {
 
 	// Discord fetch
 	case "skipping Discord fetch (DISCORD_BOT_TOKEN not configured)":
-		if group != "" {
+		if group := getGroup(); group != "" {
 			r := d.ensureRowLocked(group)
 			r.start("transform", now)
 			r.detail = "fetch skipped (no token)"
 		}
 	case "fetching Discord channel":
-		if group != "" {
+		if group := getGroup(); group != "" {
 			r := d.ensureRowLocked(group)
 			r.start("fetch", now)
 			r.current = 0
@@ -378,7 +416,7 @@ func (d *Dashboard) ingest(rec slog.Record) {
 			r.detail = "starting..."
 		}
 	case "fetched Discord messages":
-		if group != "" {
+		if group := getGroup(); group != "" {
 			r := d.ensureRowLocked(group)
 			r.start("fetch", now)
 			if cnt, ok := getInt("count"); ok {
@@ -388,7 +426,7 @@ func (d *Dashboard) ingest(rec slog.Record) {
 			}
 		}
 	case "wrote Discord messages":
-		if group != "" {
+		if group := getGroup(); group != "" {
 			r := d.ensureRowLocked(group)
 			r.start("transform", now)
 			if cnt, ok := getInt("count"); ok {
@@ -400,7 +438,7 @@ func (d *Dashboard) ingest(rec slog.Record) {
 
 	// Transforms
 	case "wrote sharing releases":
-		if channel != "" {
+		if channel := getStr("channel"); channel != "" {
 			r := d.ensureRowLocked(channel)
 			r.start("transform", now)
 			rels, _ := getInt("releases")
@@ -466,7 +504,7 @@ func (d *Dashboard) ingest(rec slog.Record) {
 
 	// Waiting signals
 	case "waiting for collections push":
-		if group != "" {
+		if group := getGroup(); group != "" {
 			r := d.ensureRowLocked(group)
 			if r.startedAt.IsZero() {
 				r.startedAt = now
@@ -516,13 +554,13 @@ func (d *Dashboard) ingest(rec slog.Record) {
 
 	// Sharing images
 	case "skipping image download/upload (R2 env vars not configured)":
-		if channel != "" {
+		if channel := getStr("channel"); channel != "" {
 			r := d.ensureRowLocked(channel)
 			r.start("push", now)
 			r.detail = "images skipped (no R2)"
 		}
 	case "image download progress":
-		if channel != "" {
+		if channel := getStr("channel"); channel != "" {
 			r := d.ensureRowLocked(channel)
 			r.start("download", now)
 			prog, _ := getInt("progress")
@@ -537,7 +575,7 @@ func (d *Dashboard) ingest(rec slog.Record) {
 			}
 		}
 	case "completed image download":
-		if channel != "" {
+		if channel := getStr("channel"); channel != "" {
 			r := d.ensureRowLocked(channel)
 			r.start("upload", now)
 			dl, _ := getInt("downloaded")
@@ -552,14 +590,14 @@ func (d *Dashboard) ingest(rec slog.Record) {
 			}
 		}
 	case "listed existing R2 objects":
-		if channel != "" {
+		if channel := getStr("channel"); channel != "" {
 			r := d.ensureRowLocked(channel)
 			r.start("upload", now)
 			cnt, _ := getInt("count")
 			r.detail = fmt.Sprintf("%s in R2", formatInt(cnt))
 		}
 	case "R2 upload progress":
-		if channel != "" {
+		if channel := getStr("channel"); channel != "" {
 			r := d.ensureRowLocked(channel)
 			r.start("upload", now)
 			prog, _ := getInt("progress")
@@ -574,7 +612,7 @@ func (d *Dashboard) ingest(rec slog.Record) {
 			}
 		}
 	case "completed R2 upload":
-		if channel != "" {
+		if channel := getStr("channel"); channel != "" {
 			r := d.ensureRowLocked(channel)
 			r.start("push", now)
 			up, _ := getInt("uploaded")
@@ -585,13 +623,13 @@ func (d *Dashboard) ingest(rec slog.Record) {
 
 	// Sharing push
 	case "no sharing releases found; nothing to sync":
-		if channel != "" {
+		if channel := getStr("channel"); channel != "" {
 			r := d.ensureRowLocked(channel)
 			r.finish(statusDone, "done", now)
 			r.detail = "nothing to sync"
 		}
 	case "synchronized sharing releases":
-		if channel != "" {
+		if channel := getStr("channel"); channel != "" {
 			r := d.ensureRowLocked(channel)
 			r.start("push", now)
 			prog, _ := getInt("progress")
@@ -601,7 +639,7 @@ func (d *Dashboard) ingest(rec slog.Record) {
 			r.detail = fmt.Sprintf("%s/%s releases", formatInt(prog), formatInt(tot))
 		}
 	case "synchronized sharing channel complete":
-		if channel != "" {
+		if channel := getStr("channel"); channel != "" {
 			r := d.ensureRowLocked(channel)
 			r.finish(statusDone, "done", now)
 			rels, _ := getInt("releases")
@@ -690,7 +728,7 @@ func (d *Dashboard) buildFrameLines(width int, now time.Time, final bool) []stri
 	lines = append(lines, header, sep)
 
 	for _, r := range d.rows {
-		lines = append(lines, d.formatRow(r, now, final))
+		lines = append(lines, d.formatRow(r, now))
 	}
 
 	lines = append(lines, sep)
@@ -700,7 +738,7 @@ func (d *Dashboard) buildFrameLines(width int, now time.Time, final bool) []stri
 	return lines
 }
 
-func (d *Dashboard) formatRow(r *rowState, now time.Time, _ bool) string {
+func (d *Dashboard) formatRow(r *rowState, now time.Time) string {
 	var icon string
 	var barColor string
 	switch r.status {
@@ -789,17 +827,34 @@ func (d *Dashboard) renderBar(r *rowState, color string) string {
 		// Animated sliding pulse for indeterminate stages like Discord fetch.
 		pos := d.frameIdx % (barWidth + 4)
 		var b strings.Builder
+		curColor := ""
+		switchColor := func(next string) {
+			if next == curColor {
+				return
+			}
+			if curColor != "" && d.color {
+				b.WriteString(ansiReset)
+			}
+			curColor = next
+			if curColor != "" && d.color {
+				b.WriteString(curColor)
+			}
+		}
 		for i := range barWidth {
 			dist := i - (pos - 2)
 			switch dist {
 			case 0, 1:
-				b.WriteString(d.styled(color, "█"))
+				switchColor(color)
+				b.WriteString("█")
 			case -1, 2:
-				b.WriteString(d.styled(color, "▓"))
+				switchColor(color)
+				b.WriteString("▓")
 			default:
-				b.WriteString(d.styled(ansiDim, "░"))
+				switchColor(ansiDim)
+				b.WriteString("░")
 			}
 		}
+		switchColor("")
 		return b.String()
 	case statusFailed:
 		if r.total > 0 {
@@ -843,7 +898,6 @@ type interceptHandler struct {
 	dash  *Dashboard
 	file  slog.Handler
 	attrs []slog.Attr
-	group string
 }
 
 func (h *interceptHandler) Enabled(_ context.Context, _ slog.Level) bool {
@@ -882,7 +936,6 @@ func (h *interceptHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 		dash:  h.dash,
 		file:  nextFile,
 		attrs: merged,
-		group: h.group,
 	}
 }
 
@@ -895,7 +948,6 @@ func (h *interceptHandler) WithGroup(name string) slog.Handler {
 		dash:  h.dash,
 		file:  nextFile,
 		attrs: h.attrs,
-		group: name,
 	}
 }
 
@@ -955,27 +1007,47 @@ func truncatePlain(s string, maxRunes int) string {
 	return string(runes[:maxRunes-1]) + "…"
 }
 
+// skipCSISequence returns the length in bytes of the ANSI CSI sequence starting at s[i],
+// or 0 if s[i:] does not start with ESC [.
+func skipCSISequence(s string, i int) int {
+	if s[i] != '\x1b' || i+1 >= len(s) || s[i+1] != '[' {
+		return 0
+	}
+	j := i + 2
+	for j < len(s) {
+		c := s[j]
+		j++
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') {
+			return j - i
+		}
+	}
+	return len(s) - i
+}
+
+func runeDisplayWidth(r rune) int {
+	if unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) || unicode.Is(unicode.Cf, r) {
+		return 0
+	}
+	switch width.LookupRune(r).Kind() {
+	case width.EastAsianWide, width.EastAsianFullwidth:
+		return 2
+	default:
+		return 1
+	}
+}
+
 func visibleLen(s string) int {
-	count := 0
-	inEsc := false
+	cols := 0
 	for i := 0; i < len(s); {
-		if s[i] == '\x1b' && i+1 < len(s) && s[i+1] == '[' {
-			inEsc = true
-			i += 2
+		if n := skipCSISequence(s, i); n > 0 {
+			i += n
 			continue
 		}
-		if inEsc {
-			if (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= 'a' && s[i] <= 'z') {
-				inEsc = false
-			}
-			i++
-			continue
-		}
-		_, size := utf8.DecodeRuneInString(s[i:])
-		count++
+		r, size := utf8.DecodeRuneInString(s[i:])
+		cols += runeDisplayWidth(r)
 		i += size
 	}
-	return count
+	return cols
 }
 
 func truncateANSI(s string, maxCols int) string {
@@ -984,31 +1056,21 @@ func truncateANSI(s string, maxCols int) string {
 	}
 	var b strings.Builder
 	cols := 0
-	inEsc := false
 	truncated := false
 	for i := 0; i < len(s); {
-		if s[i] == '\x1b' && i+1 < len(s) && s[i+1] == '[' {
-			inEsc = true
-			b.WriteByte(s[i])
-			b.WriteByte(s[i+1])
-			i += 2
-			continue
-		}
-		if inEsc {
-			b.WriteByte(s[i])
-			if (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= 'a' && s[i] <= 'z') {
-				inEsc = false
-			}
-			i++
+		if n := skipCSISequence(s, i); n > 0 {
+			b.WriteString(s[i : i+n])
+			i += n
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
-		if cols >= maxCols {
+		w := runeDisplayWidth(r)
+		if cols+w > maxCols {
 			truncated = true
 			break
 		}
 		b.WriteRune(r)
-		cols++
+		cols += w
 		i += size
 	}
 	if truncated {

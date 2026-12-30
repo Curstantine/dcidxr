@@ -1,7 +1,7 @@
 package jsonfile
 
 import (
-	"bytes"
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,29 +27,16 @@ func Read[T any](path string) (T, error) {
 func ReadOptional[T any](path string) (T, bool, error) {
 	out, err := Read[T](path)
 	if err != nil {
+		var zero T
 		if errors.Is(err, os.ErrNotExist) {
-			var zero T
 			return zero, false, nil
 		}
-		var zero T
 		return zero, false, err
 	}
 	return out, true, nil
 }
 
-// Write writes value as compact JSON atomically via a temporary file + rename.
-func Write(path string, value any) error {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(value); err != nil {
-		return err
-	}
-	return WriteBytesAtomic(path, buf.Bytes())
-}
-
-// WriteBytesAtomic writes raw bytes atomically via a temporary file + rename.
-func WriteBytesAtomic(path string, data []byte) error {
+func writeAtomic(path string, write func(*os.File) error) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -68,7 +55,7 @@ func WriteBytesAtomic(path string, data []byte) error {
 		}
 	}()
 
-	if _, err := tmp.Write(data); err != nil {
+	if err := write(tmp); err != nil {
 		_ = tmp.Close()
 		return err
 	}
@@ -80,4 +67,26 @@ func WriteBytesAtomic(path string, data []byte) error {
 	}
 	cleanup = false
 	return nil
+}
+
+// Write writes value as compact JSON atomically by streaming through a buffered
+// temporary file in the destination directory followed by rename.
+func Write(path string, value any) error {
+	return writeAtomic(path, func(f *os.File) error {
+		bw := bufio.NewWriter(f)
+		enc := json.NewEncoder(bw)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(value); err != nil {
+			return err
+		}
+		return bw.Flush()
+	})
+}
+
+// WriteBytesAtomic writes raw bytes atomically via a temporary file + rename.
+func WriteBytesAtomic(path string, data []byte) error {
+	return writeAtomic(path, func(f *os.File) error {
+		_, err := f.Write(data)
+		return err
+	})
 }

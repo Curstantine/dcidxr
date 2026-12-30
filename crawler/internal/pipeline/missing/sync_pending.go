@@ -52,11 +52,7 @@ func prepareMissingSearchFields(circleName string, releases []releaseSigItem, no
 	for i, r := range releases {
 		relContents[i] = r.content
 	}
-	var noteSlice []string
-	if notes != nil && *notes != "" {
-		noteSlice = []string{*notes}
-	}
-	return db.PrepareWeightedSearchVector([]string{circleName}, relContents, noteSlice)
+	return db.PrepareWeightedSearchVector([]string{circleName}, relContents, db.NonEmptyStrings(notes))
 }
 
 func loadPendingMissing(ctx context.Context, pool *pgxpool.Pool, opts SyncPendingOptions) ([]pendingMissingRow, error) {
@@ -86,72 +82,43 @@ func loadPendingMissing(ctx context.Context, pool *pgxpool.Pool, opts SyncPendin
 		return collected, nil
 	}
 
-	var (
-		rows pgx.Rows
-		err  error
-	)
+	query := `
+		SELECT ps.entity_id, m.id, m.circle_name, m.circle_id, m.notes, ps.requested_at
+		FROM pending_sync ps
+		LEFT JOIN missing_discography m ON m.id = ps.entity_id
+		WHERE ps.entity_type = 'missing_discography'::sync_entity_type
+		ORDER BY ps.requested_at ASC, ps.entity_id ASC
+	`
+	var args []any
 	if opts.Limit > 0 {
-		rows, err = pool.Query(ctx, `
-			SELECT ps.entity_id, m.id, m.circle_name, m.circle_id, m.notes, ps.requested_at
-			FROM pending_sync ps
-			LEFT JOIN missing_discography m ON m.id = ps.entity_id
-			WHERE ps.entity_type = 'missing_discography'::sync_entity_type
-			ORDER BY ps.requested_at ASC, ps.entity_id ASC
-			LIMIT $1
-		`, opts.Limit)
-	} else {
-		rows, err = pool.Query(ctx, `
-			SELECT ps.entity_id, m.id, m.circle_name, m.circle_id, m.notes, ps.requested_at
-			FROM pending_sync ps
-			LEFT JOIN missing_discography m ON m.id = ps.entity_id
-			WHERE ps.entity_type = 'missing_discography'::sync_entity_type
-			ORDER BY ps.requested_at ASC, ps.entity_id ASC
-		`)
-	}
-	if err != nil {
-		return nil, err
+		query += ` LIMIT $1`
+		args = []any{opts.Limit}
 	}
 
-	type joinedRow struct {
-		entityID    int32
-		rowID       *int32
-		circleName  *string
-		circleID    *int32
-		notes       *string
-		requestedAt time.Time
-	}
-	joined, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (joinedRow, error) {
-		var r joinedRow
-		err := row.Scan(&r.entityID, &r.rowID, &r.circleName, &r.circleID, &r.notes, &r.requestedAt)
-		return r, err
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	var targets []pendingMissingRow
-	var orphanIDs []int32
-	for _, j := range joined {
-		if j.rowID == nil || j.circleName == nil {
-			orphanIDs = append(orphanIDs, j.entityID)
-			continue
+	return db.CollectPendingSyncRows(ctx, pool, model.SyncEntityMissingDiscography, query, args, func(row pgx.CollectableRow) (int32, pendingMissingRow, bool, error) {
+		var (
+			entityID    int32
+			rowID       *int32
+			circleName  *string
+			circleID    *int32
+			notes       *string
+			requestedAt time.Time
+		)
+		if err := row.Scan(&entityID, &rowID, &circleName, &circleID, &notes, &requestedAt); err != nil {
+			return 0, pendingMissingRow{}, false, err
 		}
-		reqAt := j.requestedAt
-		targets = append(targets, pendingMissingRow{
-			id:          *j.rowID,
-			circleName:  *j.circleName,
-			circleID:    j.circleID,
-			notes:       j.notes,
+		if rowID == nil || circleName == nil {
+			return entityID, pendingMissingRow{}, false, nil
+		}
+		reqAt := requestedAt
+		return entityID, pendingMissingRow{
+			id:          *rowID,
+			circleName:  *circleName,
+			circleID:    circleID,
+			notes:       notes,
 			requestedAt: &reqAt,
-		})
-	}
-	if len(orphanIDs) > 0 {
-		slog.Info("cleaning up orphaned pending_sync missing_discography rows", "count", len(orphanIDs))
-		if err := db.DeletePendingSyncIDs(ctx, pool, model.SyncEntityMissingDiscography, orphanIDs, db.DefaultChunkSize); err != nil {
-			return nil, err
-		}
-	}
-	return targets, nil
+		}, true, nil
+	})
 }
 
 // SyncPending resolves missing circle links, rebuilds IPADIC search vectors, and clears

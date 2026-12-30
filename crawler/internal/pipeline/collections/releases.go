@@ -64,7 +64,6 @@ var (
 	catalogBracketRe = regexp.MustCompile(`\[[A-Z]{2,8}-?\d{2,6}[A-Za-z0-9~-]*\]`)
 	emdashYearRe     = regexp.MustCompile(`—.+\((?:19|20)\d{2}\)`)
 
-	groupingPrefixRe = regexp.MustCompile(`^[\s\-–—_.]+`)
 	groupingEmdashRe = regexp.MustCompile(`^.+?\s+—\s+(.+)$`)
 	groupingNameRe   = regexp.MustCompile(
 		`(?i)^(?:` +
@@ -140,7 +139,7 @@ func looksLikeGroupingName(name string) bool {
 	if looksLikeReleaseName(name) {
 		return false
 	}
-	s := strings.TrimSpace(groupingPrefixRe.ReplaceAllString(strings.TrimSpace(name), ""))
+	s := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(name), " \t\n\r\f\v-–—_."))
 	if s == "" {
 		return false
 	}

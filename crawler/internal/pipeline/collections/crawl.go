@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -38,7 +39,7 @@ func isRetryableMegaLoadError(err error) bool {
 	}
 	if apiErr, ok := errors.AsType[*mega.APIError](err); ok {
 		switch apiErr.Code {
-		case -3, -15, -18, -19: // EAGAIN, ESID, ETEMPUNAVAIL, ETOOMANYCONNECTIONS
+		case -15, -18, -19: // ESID, ETEMPUNAVAIL, ETOOMANYCONNECTIONS (EAGAIN/-3 is retried inside mega.apiRequest)
 			return true
 		default:
 			return false
@@ -94,7 +95,7 @@ func loadCircleModifiedAt(ctx context.Context, pool *pgxpool.Pool, groups []mode
 	result := make(map[string]*time.Time, len(groups))
 	names := make([]string, len(groups))
 	for i, g := range groups {
-		names[i] = g.Circle
+		names[i] = strings.TrimSpace(g.Circle)
 	}
 
 	for chunk := range slices.Chunk(names, 1000) {
@@ -148,7 +149,7 @@ func Crawl(ctx context.Context, cfg config.Config, inputArg, outputArg string, e
 		} else if ok {
 			prevByCircle = make(map[string]model.CrawledGroup, len(prevPayload.Groups))
 			for _, pg := range prevPayload.Groups {
-				prevByCircle[pg.Circle] = pg
+				prevByCircle[strings.TrimSpace(pg.Circle)] = pg
 			}
 		}
 	}
@@ -157,11 +158,14 @@ func Crawl(ctx context.Context, cfg config.Config, inputArg, outputArg string, e
 	skippedCount := 0
 	var tasks []linkTask
 	for idx, g := range input.Groups {
+		circleKey := strings.TrimSpace(g.Circle)
 		if dbModifiedByCircle != nil {
-			if dbMod, exists := dbModifiedByCircle[g.Circle]; exists && db.ShouldSkipByModifiedAt(dbMod, g.ModifiedAt, cfg.ForceFull) {
-				skipped[idx] = true
-				skippedCount++
-				continue
+			if dbMod, exists := dbModifiedByCircle[circleKey]; exists && db.ShouldSkipByModifiedAt(dbMod, g.ModifiedAt, cfg.ForceFull) {
+				if prev, hasPrev := prevByCircle[circleKey]; hasPrev && sameSortedStrings(prev.Links, g.Links) {
+					skipped[idx] = true
+					skippedCount++
+					continue
+				}
 			}
 		}
 		for _, link := range g.Links {
@@ -223,12 +227,11 @@ func Crawl(ctx context.Context, cfg config.Config, inputArg, outputArg string, e
 
 	for i, g := range input.Groups {
 		if skipped[i] {
-			if prev, ok := prevByCircle[g.Circle]; ok {
-				prev.CreatedAt = g.CreatedAt
-				prev.ModifiedAt = g.ModifiedAt
-				outputGroups = append(outputGroups, prev)
-				totalReleases += len(prev.Releases)
-			}
+			prev := prevByCircle[strings.TrimSpace(g.Circle)]
+			prev.CreatedAt = g.CreatedAt
+			prev.ModifiedAt = g.ModifiedAt
+			outputGroups = append(outputGroups, prev)
+			totalReleases += len(prev.Releases)
 			continue
 		}
 		a := accums[i]

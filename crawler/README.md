@@ -33,7 +33,7 @@ go test ./...
 ./bin/crawler all --include-collections
 
 # Process all pending_sync entries (collections MEGA crawl, IPADIC search vectors, circle linking, sharing link checks)
-./bin/crawler sync-pending [--entity <all|collections|missing|change-log|sharing|misc|ost|upload>] [--id <id>] [--limit <n>]
+./bin/crawler sync-pending [--entity <all|collections|missing|change-log|sharing|misc|ost|upload|requests>] [--id <id>] [--limit <n>]
 
 # Run a single channel group end-to-end
 ./bin/crawler collections all
@@ -83,5 +83,6 @@ internal/
 ├── pipeline/               # collections, missing, sharing, and change-log pipelines + tests
 ├── r2/                     # Cloudflare R2 S3 client
 ├── romaji/                 # Goroutine-safe Kagome IPADIC + Hepburn romaji converter
+├── tui/                    # Interactive terminal progress dashboard and log interceptor
 └── work/                   # Bounded worker pools, retries, sleep, line & slice helpers
 ```

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,7 +85,9 @@ func Load(baseDir string) Config {
 	for _, name := range []string{".env.local", ".env"} {
 		p := filepath.Join(baseDir, name)
 		if _, err := os.Stat(p); err == nil {
-			_ = godotenv.Load(p)
+			if err := godotenv.Load(p); err != nil {
+				slog.Warn("failed to load env file", "path", p, "err", err)
+			}
 		}
 	}
 	return Config{

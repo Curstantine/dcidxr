@@ -52,3 +52,44 @@ func TestCollectEntries(t *testing.T) {
 		t.Errorf("ModifiedAt = %v, want %q", e.ModifiedAt, edited)
 	}
 }
+
+func TestCollectEntriesKeepsSubsequentBoldQuoteLines(t *testing.T) {
+	messages := []model.DiscordMessage{
+		{
+			ID:        "400",
+			Type:      "Default",
+			Timestamp: "2025-03-01T10:00:00Z",
+			Content:   "Added:\n> **IOSYS**\n> **Bonus Disc**\n> [2025] IOSYS — Album Two",
+		},
+		{
+			ID:        "401",
+			Type:      "Default",
+			Timestamp: "2025-03-02T10:00:00Z",
+			Content:   "Updated info:\n> **IOSYS**\n> **Important Note**",
+		},
+	}
+
+	entries, err := CollectEntries(t.Context(), messages)
+	if err != nil {
+		t.Fatalf("CollectEntries error: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("expected 2 entries, got %d: %+v", len(entries), entries)
+	}
+
+	added := entries[0]
+	if added.CircleName == nil || *added.CircleName != "IOSYS" {
+		t.Errorf("added.CircleName = %v, want IOSYS", added.CircleName)
+	}
+	if len(added.Releases) != 2 || added.Releases[0] != "**Bonus Disc**" || added.Releases[1] != "[2025] IOSYS — Album Two" {
+		t.Errorf("added.Releases = %+v, want [**Bonus Disc**, [2025] IOSYS — Album Two]", added.Releases)
+	}
+
+	updated := entries[1]
+	if updated.CircleName == nil || *updated.CircleName != "IOSYS" {
+		t.Errorf("updated.CircleName = %v, want IOSYS", updated.CircleName)
+	}
+	if updated.Notes == nil || *updated.Notes != "Updated info:\n**Important Note**" {
+		t.Errorf("updated.Notes = %v, want 'Updated info:\\n**Important Note**'", updated.Notes)
+	}
+}

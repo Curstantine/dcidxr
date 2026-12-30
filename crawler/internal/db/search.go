@@ -55,7 +55,9 @@ func (c WeightedSearchColumns) Set(i int, f WeightedSearchFields) {
 }
 
 func weightedSearchFieldExpr(col, weight string) string {
-	return "setweight(to_tsvector('simple', " + col + ") || to_tsvector('simple', regexp_replace(" + col + ", '[._]+', ' ', 'g')), '" + weight + "')"
+	return "setweight(CASE WHEN strpos(" + col + ", '.') > 0 OR strpos(" + col + ", '_') > 0 " +
+		"THEN to_tsvector('simple', " + col + ") || to_tsvector('simple', regexp_replace(" + col + ", '[._]+', ' ', 'g')) " +
+		"ELSE to_tsvector('simple', " + col + ") END, '" + weight + "')"
 }
 
 // SearchVectorSQLExprPrefix builds a PostgreSQL tsvector expression for an unnest table alias.
@@ -116,6 +118,28 @@ func toSearchTextAndRomaji(inputs []string, useCache bool) (string, string, erro
 		rom = ""
 	}
 	return text, rom, nil
+}
+
+// NonEmptyStrings returns the dereferenced non-empty strings from ptrs, preserving order.
+func NonEmptyStrings(ptrs ...*string) []string {
+	var out []string
+	for _, p := range ptrs {
+		if p != nil && *p != "" {
+			out = append(out, *p)
+		}
+	}
+	return out
+}
+
+// PrepareReleaseSearchVector builds 4-weight search fields for release-shaped rows
+// (title=A, artist=B, event=C, catalog/genre/notes=D).
+func PrepareReleaseSearchVector(title string, artist, event, catalog, genre, notes *string) (WeightedSearchFields, error) {
+	return PrepareWeightedSearchVector4(
+		[]string{title},
+		NonEmptyStrings(artist),
+		NonEmptyStrings(event),
+		NonEmptyStrings(catalog, genre, notes),
+	)
 }
 
 func PrepareWeightedSearchVector(a, b, c []string) (WeightedSearchFields, error) {

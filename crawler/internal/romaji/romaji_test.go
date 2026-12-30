@@ -3,6 +3,7 @@ package romaji
 import (
 	"sync"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestHasJapanese(t *testing.T) {
@@ -26,6 +27,9 @@ func TestKanaToRomaji(t *testing.T) {
 		{"きゃきゅきょ", "kyakyukyo"},
 		{"ちょっと", "chotto"},
 		{"っち", "tchi"},
+		{"っちゃ", "tcha"},
+		{"っしょ", "ssho"},
+		{"ふぁ", "fa"},
 		{"コーヒー", "kohi"},
 	}
 	for _, tc := range cases {
@@ -33,6 +37,18 @@ func TestKanaToRomaji(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("kanaToRomaji(%q) = %q, want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestKatakanaToHiraganaCapacity(t *testing.T) {
+	in := "トウホウプロジェクト"
+	got := katakanaToHiragana(in)
+	wantCap := utf8.RuneCountInString(in)
+	if cap(got) != wantCap {
+		t.Errorf("cap(katakanaToHiragana(%q)) = %d, want %d (byte len=%d)", in, cap(got), wantCap, len(in))
+	}
+	if string(got) != "とうほうぷろじぇくと" {
+		t.Errorf("katakanaToHiragana(%q) = %q", in, string(got))
 	}
 }
 

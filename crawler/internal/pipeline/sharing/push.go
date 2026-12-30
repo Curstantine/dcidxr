@@ -232,21 +232,6 @@ func diffSharedEntries(
 			continue
 		}
 
-		mergedLinks := entry.DownloadLinks
-		if ok {
-			mergedLinks = mergePreservedLinkStatuses(entry.DownloadLinks, existing.downloadLinks)
-		}
-		linkStatus := model.DeriveReleaseLinkStatus(mergedLinks)
-
-		dlJSON, err := json.Marshal(mergedLinks)
-		if err != nil {
-			return nil, nil, 0, err
-		}
-		inJSON, err := json.Marshal(entry.InfoLinks)
-		if err != nil {
-			return nil, nil, 0, err
-		}
-
 		var nextImages []string
 		if hasImagesIndex {
 			nextImages = imagesByMessageID[entry.MessageID]
@@ -256,11 +241,32 @@ func diffSharedEntries(
 		}
 
 		nextModAt := db.ParseTimestamp(entry.ModifiedAt)
-		if !ok {
-			if nextImages == nil {
-				nextImages = []string{}
+		buildChanged := func(images []string) (changedEntry, error) {
+			mergedLinks := entry.DownloadLinks
+			if ok {
+				mergedLinks = mergePreservedLinkStatuses(entry.DownloadLinks, existing.downloadLinks)
 			}
-			changed = append(changed, changedEntry{entry: entry, dlJSON: dlJSON, linkStatus: linkStatus, inJSON: inJSON, images: nextImages, modifiedAt: nextModAt})
+			linkStatus := model.DeriveReleaseLinkStatus(mergedLinks)
+			dlJSON, err := json.Marshal(mergedLinks)
+			if err != nil {
+				return changedEntry{}, err
+			}
+			inJSON, err := json.Marshal(entry.InfoLinks)
+			if err != nil {
+				return changedEntry{}, err
+			}
+			if images == nil {
+				images = []string{}
+			}
+			return changedEntry{entry: entry, dlJSON: dlJSON, linkStatus: linkStatus, inJSON: inJSON, images: images, modifiedAt: nextModAt}, nil
+		}
+
+		if !ok {
+			ce, err := buildChanged(nextImages)
+			if err != nil {
+				return nil, nil, 0, err
+			}
+			changed = append(changed, ce)
 			continue
 		}
 
@@ -271,8 +277,11 @@ func diffSharedEntries(
 			}
 		}
 
-		createdAt, _ := time.Parse(time.RFC3339Nano, entry.CreatedAt)
-		if !existing.createdAt.Equal(createdAt) ||
+		createdAt := db.ParseTimestamp(&entry.CreatedAt)
+		if createdAt == nil {
+			return nil, nil, 0, fmt.Errorf("sharing: invalid createdAt %q for message %s", entry.CreatedAt, entry.MessageID)
+		}
+		if db.NeedsCreatedAtUpdate(existing.createdAt, createdAt) ||
 			!work.PtrEqual(existing.authorName, entry.AuthorName) ||
 			existing.title != entry.Title ||
 			!work.PtrEqual(existing.event, entry.Event) ||
@@ -285,7 +294,11 @@ func diffSharedEntries(
 			!equalDownloadLinks(existing.downloadLinks, entry.DownloadLinks) ||
 			!slices.Equal(existing.infoLinks, entry.InfoLinks) ||
 			!slices.Equal(existing.images, nextImages) {
-			changed = append(changed, changedEntry{entry: entry, dlJSON: dlJSON, linkStatus: linkStatus, inJSON: inJSON, images: nextImages, modifiedAt: nextModAt})
+			ce, err := buildChanged(nextImages)
+			if err != nil {
+				return nil, nil, 0, err
+			}
+			changed = append(changed, ce)
 		} else if db.NeedsModifiedAtUpdate(existing.modifiedAt, nextModAt) {
 			modAtOnly = append(modAtOnly, db.TimestampUpdate{ID: existing.id, Time: *nextModAt})
 		}
@@ -305,21 +318,14 @@ func syncSharedBatch(ctx context.Context, pool *pgxpool.Pool, channel model.Shar
 		if err != nil {
 			return preparedRow{}, err
 		}
-		var artist []string
-		if item.entry.Artist != nil && *item.entry.Artist != "" {
-			artist = []string{*item.entry.Artist}
-		}
-		var event []string
-		if item.entry.Event != nil && *item.entry.Event != "" {
-			event = []string{*item.entry.Event}
-		}
-		var extra []string
-		for _, p := range []*string{item.entry.Catalog, item.entry.Genre, item.entry.Notes} {
-			if p != nil && *p != "" {
-				extra = append(extra, *p)
-			}
-		}
-		search, err := db.PrepareWeightedSearchVector4([]string{item.entry.Title}, artist, event, extra)
+		search, err := db.PrepareReleaseSearchVector(
+			item.entry.Title,
+			item.entry.Artist,
+			item.entry.Event,
+			item.entry.Catalog,
+			item.entry.Genre,
+			item.entry.Notes,
+		)
 		if err != nil {
 			return preparedRow{}, err
 		}

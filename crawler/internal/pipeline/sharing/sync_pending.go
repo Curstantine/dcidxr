@@ -2,7 +2,6 @@ package sharing
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -51,34 +50,13 @@ var updatePendingSharedSearchVectorSQL = fmt.Sprintf(`
 	WHERE s.id = v.id
 `, db.SearchVectorSQLExprPrefix4("v"))
 
-func prepareSharedSearchFields(title string, artist, event, catalog, genre, notes *string) (db.WeightedSearchFields, error) {
-	var artistSlice []string
-	if artist != nil && *artist != "" {
-		artistSlice = []string{*artist}
-	}
-	var eventSlice []string
-	if event != nil && *event != "" {
-		eventSlice = []string{*event}
-	}
-	var extra []string
-	for _, p := range []*string{catalog, genre, notes} {
-		if p != nil && *p != "" {
-			extra = append(extra, *p)
-		}
-	}
-	return db.PrepareWeightedSearchVector4([]string{title}, artistSlice, eventSlice, extra)
-}
-
 func loadPendingSharedRows(
 	ctx context.Context,
 	pool *pgxpool.Pool,
 	channels []model.ShareChannel,
 	opts SyncPendingOptions,
 ) ([]pendingSharedRow, error) {
-	chNames := make([]string, len(channels))
-	for i, ch := range channels {
-		chNames[i] = string(ch)
-	}
+	chNames := channelNames(channels)
 
 	if opts.ReleaseID > 0 {
 		rows, err := pool.Query(ctx, `
@@ -94,25 +72,27 @@ func loadPendingSharedRows(
 			return nil, err
 		}
 		collected, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (pendingSharedRow, error) {
-			var r pendingSharedRow
-			var ch, rawLinks, ls string
+			var (
+				r          pendingSharedRow
+				id         int32
+				ch         string
+				createdAt  time.Time
+				modifiedAt *time.Time
+				rawLinks   string
+				ls         string
+				reqAt      *time.Time
+			)
 			if err := row.Scan(
-				&r.linkRow.id, &ch, &r.title, &r.artist, &r.event, &r.catalog, &r.genre, &r.notes,
-				&r.linkRow.createdAt, &r.linkRow.modifiedAt, &rawLinks, &ls, &r.linkRow.pendingRequestedAt,
+				&id, &ch, &r.title, &r.artist, &r.event, &r.catalog, &r.genre, &r.notes,
+				&createdAt, &modifiedAt, &rawLinks, &ls, &reqAt,
 			); err != nil {
 				return r, err
 			}
-			r.linkRow.channel = model.ShareChannel(ch)
-			r.linkRow.linkStatus = model.ShareLinkStatus(ls)
-			r.linkRow.expectedDLJSON = rawLinks
-			if rawLinks != "" {
-				if err := json.Unmarshal([]byte(rawLinks), &r.linkRow.links); err != nil {
-					return r, err
-				}
+			linkRow, err := parseSharedLinkRow(id, ch, createdAt, modifiedAt, rawLinks, ls, reqAt)
+			if err != nil {
+				return r, err
 			}
-			if r.linkRow.links == nil {
-				r.linkRow.links = []model.SharedDownloadLinkEntry{}
-			}
+			r.linkRow = linkRow
 			return r, nil
 		})
 		if err != nil {
@@ -124,12 +104,11 @@ func loadPendingSharedRows(
 		return collected, nil
 	}
 
-	var (
-		rows pgx.Rows
-		err  error
-	)
-	if opts.Limit > 0 {
-		rows, err = pool.Query(ctx, `
+	return db.CollectPendingSyncRows(
+		ctx,
+		pool,
+		model.SyncEntitySharedRelease,
+		`
 			SELECT ps.entity_id, s.id, s.channel::text, s.title, s.artist, s.event, s.catalog, s.genre, s.notes,
 			       s.created_at, s.modified_at, s.download_links::text, s.link_status::text, ps.requested_at
 			FROM pending_sync ps
@@ -137,94 +116,51 @@ func loadPendingSharedRows(
 			WHERE ps.entity_type = 'shared_release'::sync_entity_type
 			  AND (s.id IS NULL OR s.channel = ANY($1::share_channel[]))
 			ORDER BY ps.requested_at ASC, ps.entity_id ASC
-			LIMIT $2
-		`, chNames, opts.Limit)
-	} else {
-		rows, err = pool.Query(ctx, `
-			SELECT ps.entity_id, s.id, s.channel::text, s.title, s.artist, s.event, s.catalog, s.genre, s.notes,
-			       s.created_at, s.modified_at, s.download_links::text, s.link_status::text, ps.requested_at
-			FROM pending_sync ps
-			LEFT JOIN shared_release s ON s.id = ps.entity_id
-			WHERE ps.entity_type = 'shared_release'::sync_entity_type
-			  AND (s.id IS NULL OR s.channel = ANY($1::share_channel[]))
-			ORDER BY ps.requested_at ASC, ps.entity_id ASC
-		`, chNames)
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	type joinedRow struct {
-		entityID    int32
-		rowID       *int32
-		ch          *string
-		title       *string
-		artist      *string
-		event       *string
-		catalog     *string
-		genre       *string
-		notes       *string
-		createdAt   *time.Time
-		modifiedAt  *time.Time
-		rawLinks    *string
-		ls          *string
-		requestedAt time.Time
-	}
-	joined, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (joinedRow, error) {
-		var r joinedRow
-		err := row.Scan(
-			&r.entityID, &r.rowID, &r.ch, &r.title, &r.artist, &r.event, &r.catalog, &r.genre, &r.notes,
-			&r.createdAt, &r.modifiedAt, &r.rawLinks, &r.ls, &r.requestedAt,
-		)
-		return r, err
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	var targets []pendingSharedRow
-	var orphanIDs []int32
-	for _, j := range joined {
-		if j.rowID == nil || j.ch == nil || j.title == nil || j.createdAt == nil || j.rawLinks == nil || j.ls == nil {
-			orphanIDs = append(orphanIDs, j.entityID)
-			continue
-		}
-		var links []model.SharedDownloadLinkEntry
-		if *j.rawLinks != "" {
-			if err := json.Unmarshal([]byte(*j.rawLinks), &links); err != nil {
-				return nil, err
+			LIMIT NULLIF($2, 0)
+		`,
+		[]any{chNames, max(0, opts.Limit)},
+		func(row pgx.CollectableRow) (int32, pendingSharedRow, bool, error) {
+			var (
+				entityID    int32
+				rowID       *int32
+				ch          *string
+				title       *string
+				artist      *string
+				event       *string
+				catalog     *string
+				genre       *string
+				notes       *string
+				createdAt   *time.Time
+				modifiedAt  *time.Time
+				rawLinks    *string
+				ls          *string
+				requestedAt time.Time
+			)
+			if err := row.Scan(
+				&entityID, &rowID, &ch, &title, &artist, &event, &catalog, &genre, &notes,
+				&createdAt, &modifiedAt, &rawLinks, &ls, &requestedAt,
+			); err != nil {
+				return 0, pendingSharedRow{}, false, err
 			}
-		}
-		if links == nil {
-			links = []model.SharedDownloadLinkEntry{}
-		}
-		reqAt := j.requestedAt
-		targets = append(targets, pendingSharedRow{
-			linkRow: sharedLinkRow{
-				id:                 *j.rowID,
-				channel:            model.ShareChannel(*j.ch),
-				createdAt:          *j.createdAt,
-				modifiedAt:         j.modifiedAt,
-				links:              links,
-				expectedDLJSON:     *j.rawLinks,
-				linkStatus:         model.ShareLinkStatus(*j.ls),
-				pendingRequestedAt: &reqAt,
-			},
-			title:   *j.title,
-			artist:  j.artist,
-			event:   j.event,
-			catalog: j.catalog,
-			genre:   j.genre,
-			notes:   j.notes,
-		})
-	}
-	if len(orphanIDs) > 0 {
-		slog.Info("cleaning up orphaned pending_sync shared_release rows", "count", len(orphanIDs))
-		if err := db.DeletePendingSyncIDs(ctx, pool, model.SyncEntitySharedRelease, orphanIDs, db.DefaultChunkSize); err != nil {
-			return nil, err
-		}
-	}
-	return targets, nil
+			if rowID == nil {
+				return entityID, pendingSharedRow{}, false, nil
+			}
+			reqAt := requestedAt
+			linkRow, err := parseSharedLinkRow(*rowID, *ch, *createdAt, modifiedAt, *rawLinks, *ls, &reqAt)
+			if err != nil {
+				return 0, pendingSharedRow{}, false, err
+			}
+			return entityID, pendingSharedRow{
+				linkRow: linkRow,
+				title:   *title,
+				artist:  artist,
+				event:   event,
+				catalog: catalog,
+				genre:   genre,
+				notes:   notes,
+			}, true, nil
+		},
+	)
 }
 
 // SyncPending rebuilds IPADIC 4-weight search vectors and runs incremental link checking
@@ -262,7 +198,7 @@ func SyncPending(
 
 		prepConcurrency := work.SubConcurrency(1)
 		prepared, err := work.Map(ctx, targets, prepConcurrency, func(_ context.Context, t pendingSharedRow) (preparedSearch, error) {
-			search, err := prepareSharedSearchFields(t.title, t.artist, t.event, t.catalog, t.genre, t.notes)
+			search, err := db.PrepareReleaseSearchVector(t.title, t.artist, t.event, t.catalog, t.genre, t.notes)
 			if err != nil {
 				return preparedSearch{}, err
 			}

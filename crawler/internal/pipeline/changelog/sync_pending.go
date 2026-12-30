@@ -50,18 +50,11 @@ var updatePendingChangeLogSQL = fmt.Sprintf(`
 `, db.SearchVectorSQLExprPrefix("v"))
 
 func prepareChangeLogSearchFields(circleName *string, releases []string, previousFormat, notes *string) (db.WeightedSearchFields, error) {
-	var a []string
-	if circleName != nil && *circleName != "" {
-		a = []string{*circleName}
-	}
-	var c []string
-	if previousFormat != nil && *previousFormat != "" {
-		c = append(c, *previousFormat)
-	}
-	if notes != nil && *notes != "" {
-		c = append(c, *notes)
-	}
-	return db.PrepareWeightedSearchVector(a, releases, c)
+	return db.PrepareWeightedSearchVector(
+		db.NonEmptyStrings(circleName),
+		releases,
+		db.NonEmptyStrings(previousFormat, notes),
+	)
 }
 
 func loadPendingChangeLog(ctx context.Context, pool *pgxpool.Pool, opts SyncPendingOptions) ([]pendingChangeLogRow, error) {
@@ -91,76 +84,47 @@ func loadPendingChangeLog(ctx context.Context, pool *pgxpool.Pool, opts SyncPend
 		return collected, nil
 	}
 
-	var (
-		rows pgx.Rows
-		err  error
-	)
+	query := `
+		SELECT ps.entity_id, cl.id, cl.circle_name, cl.circle_id, cl.releases, cl.previous_format, cl.notes, ps.requested_at
+		FROM pending_sync ps
+		LEFT JOIN change_log cl ON cl.id = ps.entity_id
+		WHERE ps.entity_type = 'change_log'::sync_entity_type
+		ORDER BY ps.requested_at ASC, ps.entity_id ASC
+	`
+	var args []any
 	if opts.Limit > 0 {
-		rows, err = pool.Query(ctx, `
-			SELECT ps.entity_id, cl.id, cl.circle_name, cl.circle_id, cl.releases, cl.previous_format, cl.notes, ps.requested_at
-			FROM pending_sync ps
-			LEFT JOIN change_log cl ON cl.id = ps.entity_id
-			WHERE ps.entity_type = 'change_log'::sync_entity_type
-			ORDER BY ps.requested_at ASC, ps.entity_id ASC
-			LIMIT $1
-		`, opts.Limit)
-	} else {
-		rows, err = pool.Query(ctx, `
-			SELECT ps.entity_id, cl.id, cl.circle_name, cl.circle_id, cl.releases, cl.previous_format, cl.notes, ps.requested_at
-			FROM pending_sync ps
-			LEFT JOIN change_log cl ON cl.id = ps.entity_id
-			WHERE ps.entity_type = 'change_log'::sync_entity_type
-			ORDER BY ps.requested_at ASC, ps.entity_id ASC
-		`)
-	}
-	if err != nil {
-		return nil, err
+		query += ` LIMIT $1`
+		args = []any{opts.Limit}
 	}
 
-	type joinedRow struct {
-		entityID       int32
-		rowID          *int32
-		circleName     *string
-		circleID       *int32
-		releases       []string
-		previousFormat *string
-		notes          *string
-		requestedAt    time.Time
-	}
-	joined, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (joinedRow, error) {
-		var r joinedRow
-		err := row.Scan(&r.entityID, &r.rowID, &r.circleName, &r.circleID, &r.releases, &r.previousFormat, &r.notes, &r.requestedAt)
-		return r, err
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	var targets []pendingChangeLogRow
-	var orphanIDs []int32
-	for _, j := range joined {
-		if j.rowID == nil {
-			orphanIDs = append(orphanIDs, j.entityID)
-			continue
+	return db.CollectPendingSyncRows(ctx, pool, model.SyncEntityChangeLog, query, args, func(row pgx.CollectableRow) (int32, pendingChangeLogRow, bool, error) {
+		var (
+			entityID       int32
+			rowID          *int32
+			circleName     *string
+			circleID       *int32
+			releases       []string
+			previousFormat *string
+			notes          *string
+			requestedAt    time.Time
+		)
+		if err := row.Scan(&entityID, &rowID, &circleName, &circleID, &releases, &previousFormat, &notes, &requestedAt); err != nil {
+			return 0, pendingChangeLogRow{}, false, err
 		}
-		reqAt := j.requestedAt
-		targets = append(targets, pendingChangeLogRow{
-			id:             *j.rowID,
-			circleName:     j.circleName,
-			circleID:       j.circleID,
-			releases:       j.releases,
-			previousFormat: j.previousFormat,
-			notes:          j.notes,
+		if rowID == nil {
+			return entityID, pendingChangeLogRow{}, false, nil
+		}
+		reqAt := requestedAt
+		return entityID, pendingChangeLogRow{
+			id:             *rowID,
+			circleName:     circleName,
+			circleID:       circleID,
+			releases:       releases,
+			previousFormat: previousFormat,
+			notes:          notes,
 			requestedAt:    &reqAt,
-		})
-	}
-	if len(orphanIDs) > 0 {
-		slog.Info("cleaning up orphaned pending_sync change_log rows", "count", len(orphanIDs))
-		if err := db.DeletePendingSyncIDs(ctx, pool, model.SyncEntityChangeLog, orphanIDs, db.DefaultChunkSize); err != nil {
-			return nil, err
-		}
-	}
-	return targets, nil
+		}, true, nil
+	})
 }
 
 // SyncPending resolves missing circle links, rebuilds IPADIC search vectors, and clears

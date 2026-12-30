@@ -67,8 +67,7 @@ var (
 	emojiShortcodeRe     = regexp.MustCompile(`:[A-Za-z0-9_]+:$`)
 	extraNotesPrefixRe   = regexp.MustCompile(`(?i)^(?:extra\s+|additional\s+)?notes?\s*[:：]`)
 	sentencePunctSpaceRe = regexp.MustCompile(`[.!?]\s`)
-	multiSpace2Re        = regexp.MustCompile(`[\s\p{Zs}]{2,}`)
-	httpProtocolRe       = regexp.MustCompile(`(?i)https?://`)
+	httpPrefixRe         = regexp.MustCompile(`(?i)^https?://`)
 	httpOnlyLabelRe      = regexp.MustCompile(`(?i)^https?$`)
 	linkKeywordRe        = regexp.MustCompile(`(?i)^links?$`)
 	linkOnlySeparatorRe  = regexp.MustCompile(`^[\s\p{Zs}|/•·,;#>*_` + "`" + `~—–()-]+$`)
@@ -82,15 +81,21 @@ var (
 	doubleBracketRe = regexp.MustCompile(`^\[([^\]]+)\]\s*\[([^\]]+)\]\s*(.*)$`)
 	singleBracketRe = regexp.MustCompile(`^\[([^\]]+)\]\s*(.*)$`)
 	dashSplitRe     = regexp.MustCompile(`^(.+?)\s+[—–-]\s+(.+)$`)
-	dlMirrorRe      = regexp.MustCompile(`(?i)^mirror\d*$`)
-	dlBackupRe      = regexp.MustCompile(`(?i)^back-?up(?:\s+link)?$`)
-	dlReuploadRe    = regexp.MustCompile(`(?i)^re-?upload$`)
-	dlMegaRe        = regexp.MustCompile(`(?i)^mega$`)
-	dlGdriveRe      = regexp.MustCompile(`(?i)^(?:gdrive|google\s*drive)$`)
-	dlPixeldrainRe  = regexp.MustCompile(`(?i)^pixeldrain$`)
-	dlMediafireRe   = regexp.MustCompile(`(?i)^mediafire$`)
-	dlGofileRe      = regexp.MustCompile(`(?i)^gofile$`)
 )
+
+var downloadLabelRules = []struct {
+	re    *regexp.Regexp
+	label string
+}{
+	{regexp.MustCompile(`(?i)^mirror\d*$`), "Mirror"},
+	{regexp.MustCompile(`(?i)^back-?up(?:\s+link)?$`), "Backup"},
+	{regexp.MustCompile(`(?i)^re-?upload$`), "Re-upload"},
+	{regexp.MustCompile(`(?i)^mega$`), "MEGA"},
+	{regexp.MustCompile(`(?i)^(?:gdrive|google\s*drive)$`), "Google Drive"},
+	{regexp.MustCompile(`(?i)^pixeldrain$`), "Pixeldrain"},
+	{regexp.MustCompile(`(?i)^mediafire$`), "MediaFire"},
+	{regexp.MustCompile(`(?i)^gofile$`), "GoFile"},
+}
 
 var infoLabelMap = map[string]string{
 	"xfd":              "XFD",
@@ -177,18 +182,20 @@ func cleanSharingNotesLines(notesLines []string) []string {
 			cleanedLines = append(cleanedLines, line)
 			continue
 		}
-		if matched, _ := notesPurePingLineRe2.MatchString(line); matched {
-			continue
-		}
 		cleaned := line
-		for {
-			next, err := notesInlinePingRe2.Replace(cleaned, "", -1, -1)
-			if err != nil || next == cleaned {
-				break
+		if strings.Contains(line, "@") {
+			if matched, _ := notesPurePingLineRe2.MatchString(line); matched {
+				continue
 			}
-			cleaned = next
+			for strings.Contains(cleaned, "@") {
+				next, err := notesInlinePingRe2.Replace(cleaned, "", -1, -1)
+				if err != nil || next == cleaned {
+					break
+				}
+				cleaned = next
+			}
 		}
-		cleaned = strings.TrimSpace(multiSpace2Re.ReplaceAllString(cleaned, " "))
+		cleaned = strings.TrimSpace(discord.MultiSpaceRe.ReplaceAllString(cleaned, " "))
 		if cleaned == "" || notesOnlyPunctRe.MatchString(cleaned) || notesPingsOnlyRe.MatchString(cleaned) {
 			continue
 		}
@@ -213,15 +220,18 @@ func isLinkLabelRemainder(text string) bool {
 	if downloadLabelRe.MatchString(cleaned) || infoLabelRe.MatchString(cleaned) {
 		return true
 	}
-	if !strings.HasSuffix(cleaned, ":") && !strings.HasSuffix(cleaned, "：") {
+	var beforeColon string
+	if s, ok := strings.CutSuffix(cleaned, ":"); ok {
+		beforeColon = s
+	} else if s, ok := strings.CutSuffix(cleaned, "："); ok {
+		beforeColon = s
+	} else {
 		return false
 	}
 	if emojiShortcodeRe.MatchString(cleaned) || extraNotesPrefixRe.MatchString(cleaned) {
 		return false
 	}
-	// Strip trailing colon rune (':' or '：')
-	runes := []rune(cleaned)
-	beforeColon := strings.TrimSpace(string(runes[:len(runes)-1]))
+	beforeColon = strings.TrimSpace(beforeColon)
 	if beforeColon == "" {
 		return true
 	}
@@ -250,26 +260,12 @@ func normalizeDownloadLabel(rawLabel string) *string {
 			return new(inner)
 		}
 	}
-	switch {
-	case dlMirrorRe.MatchString(cleaned):
-		return new("Mirror")
-	case dlBackupRe.MatchString(cleaned):
-		return new("Backup")
-	case dlReuploadRe.MatchString(cleaned):
-		return new("Re-upload")
-	case dlMegaRe.MatchString(cleaned):
-		return new("MEGA")
-	case dlGdriveRe.MatchString(cleaned):
-		return new("Google Drive")
-	case dlPixeldrainRe.MatchString(cleaned):
-		return new("Pixeldrain")
-	case dlMediafireRe.MatchString(cleaned):
-		return new("MediaFire")
-	case dlGofileRe.MatchString(cleaned):
-		return new("GoFile")
-	default:
-		return nil
+	for _, rule := range downloadLabelRules {
+		if rule.re.MatchString(cleaned) {
+			return new(rule.label)
+		}
 	}
+	return nil
 }
 
 func normalizeInfoLabel(rawLabel string) string {
@@ -329,12 +325,13 @@ func replaceURLSpans(line string, urls []discord.ExtractedURL, keepLabels bool) 
 	return discord.CollapseSpaces(res)
 }
 
-func stripURLsFromLine(line string, urls []discord.ExtractedURL) string {
-	return replaceURLSpans(line, urls, false)
-}
-
-func replaceURLsWithLabels(line string, urls []discord.ExtractedURL) string {
-	return replaceURLSpans(line, urls, true)
+func extractTrailingParenLabel(remainder string) *string {
+	if pm := parenOnlyRe.FindStringSubmatch(remainder); len(pm) > 1 {
+		if trimmed := strings.TrimSpace(pm[1]); trimmed != "" {
+			return new(trimmed)
+		}
+	}
+	return nil
 }
 
 func resolveAuthorName(author *model.DiscordAuthor) *string {
@@ -477,7 +474,7 @@ func extractImageAttachments(attachments []model.DiscordAttachment) []model.Shar
 	for _, a := range attachments {
 		id := strings.TrimSpace(a.ID)
 		rawURL := strings.TrimSpace(a.URL)
-		if id == "" || !httpProtocolRe.MatchString(rawURL) {
+		if id == "" || !httpPrefixRe.MatchString(rawURL) {
 			continue
 		}
 		if _, ok := seen[id]; ok {
@@ -570,15 +567,22 @@ func (p *sharingMessageParser) parseLabeledLine(line string) bool {
 	var labelCandidate, valueCandidate string
 	hasColonOrSpace := false
 
-	if m, err := colonLabelRe2.FindStringMatch(labelLine); err == nil && m != nil {
-		labelCandidate = strings.TrimSpace(m.GroupByNumber(1).String())
-		valueCandidate = strings.TrimSpace(m.GroupByNumber(2).String())
-		hasColonOrSpace = true
-	} else if m, err := spaceLabelRe2.FindStringMatch(labelLine); err == nil && m != nil {
-		labelCandidate = strings.TrimSpace(m.GroupByNumber(1).String())
-		valueCandidate = strings.TrimSpace(m.GroupByNumber(2).String())
-		hasColonOrSpace = true
-	} else if !httpProtocolRe.MatchString(labelLine) {
+	hasHTTP := discord.HTTPProtocolRe.MatchString(labelLine)
+	if strings.ContainsAny(labelLine, ":：") {
+		if m, err := colonLabelRe2.FindStringMatch(labelLine); err == nil && m != nil {
+			labelCandidate = strings.TrimSpace(m.GroupByNumber(1).String())
+			valueCandidate = strings.TrimSpace(m.GroupByNumber(2).String())
+			hasColonOrSpace = true
+		}
+	}
+	if !hasColonOrSpace && hasHTTP {
+		if m, err := spaceLabelRe2.FindStringMatch(labelLine); err == nil && m != nil {
+			labelCandidate = strings.TrimSpace(m.GroupByNumber(1).String())
+			valueCandidate = strings.TrimSpace(m.GroupByNumber(2).String())
+			hasColonOrSpace = true
+		}
+	}
+	if !hasColonOrSpace && !hasHTTP {
 		labelCandidate = labelLine
 		hasColonOrSpace = true
 	}
@@ -613,13 +617,8 @@ func (p *sharingMessageParser) parseLabeledLine(line string) bool {
 	}
 
 	p.pending = nil
-	remainder := stripURLsFromLine(valueCandidate, urls)
-	var trailingLabel *string
-	if pm := parenOnlyRe.FindStringSubmatch(remainder); len(pm) > 1 {
-		if trimmed := strings.TrimSpace(pm[1]); trimmed != "" {
-			trailingLabel = new(trimmed)
-		}
-	}
+	remainder := replaceURLSpans(valueCandidate, urls, false)
+	trailingLabel := extractTrailingParenLabel(remainder)
 
 	for _, ext := range urls {
 		if isDL {
@@ -652,13 +651,8 @@ func (p *sharingMessageParser) parseURLLine(line string) bool {
 		return false
 	}
 
-	remainder := stripURLsFromLine(line, urls)
-	var shortLabel *string
-	if pm := parenOnlyRe.FindStringSubmatch(remainder); len(pm) > 1 {
-		if trimmed := strings.TrimSpace(pm[1]); trimmed != "" {
-			shortLabel = new(trimmed)
-		}
-	}
+	remainder := replaceURLSpans(line, urls, false)
+	shortLabel := extractTrailingParenLabel(remainder)
 	isEmptyOrSep := remainder == "" || linkOnlySeparatorRe.MatchString(remainder)
 
 	if p.pending != nil && (isEmptyOrSep || shortLabel != nil) {
@@ -696,7 +690,7 @@ func (p *sharingMessageParser) parseURLLine(line string) bool {
 	}
 
 	if !isEmptyOrSep && shortLabel == nil && !isLinkLabelRemainder(remainder) {
-		textLine := replaceURLsWithLabels(line, urls)
+		textLine := replaceURLSpans(line, urls, true)
 		if cr := stripTrailingLinkLabels(textLine); cr != "" {
 			p.textLines = append(p.textLines, cr)
 		}
@@ -705,7 +699,7 @@ func (p *sharingMessageParser) parseURLLine(line string) bool {
 }
 
 func (p *sharingMessageParser) parseLine(rawLine string) {
-	line := strings.TrimSpace(discord.StripInvisible(rawLine))
+	line := strings.TrimSpace(rawLine)
 	if line == "" {
 		p.pending = nil
 		return
@@ -717,13 +711,13 @@ func (p *sharingMessageParser) parseLine(rawLine string) {
 	if gm := genreLabelRe.FindStringSubmatch(line); len(gm) > 1 {
 		p.pending = nil
 		urls := discord.ExtractURLsWithContext(gm[1])
-		if cg := replaceURLsWithLabels(gm[1], urls); cg != "" {
+		if cg := replaceURLSpans(gm[1], urls, true); cg != "" {
 			p.genre = new(cg)
 		}
 		return
 	}
 
-	if lm := legacyFieldRe.FindStringSubmatch(line); len(lm) > 2 && !httpProtocolRe.MatchString(lm[2]) {
+	if lm := legacyFieldRe.FindStringSubmatch(line); len(lm) > 2 && !discord.HTTPProtocolRe.MatchString(lm[2]) {
 		p.pending = nil
 		if val := strings.TrimSpace(lm[2]); val != "" {
 			switch strings.ToLower(lm[1]) {

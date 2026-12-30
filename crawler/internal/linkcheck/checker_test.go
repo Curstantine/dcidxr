@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -179,6 +180,83 @@ func TestCheckerPixeldrainMediaFireGoFile(t *testing.T) {
 	}
 	if gfAccounts.Load() != 1 {
 		t.Errorf("gofile /accounts calls = %d, want cached 1", gfAccounts.Load())
+	}
+}
+
+func TestCheckerGoFileConcurrentRefreshDedupe(t *testing.T) {
+	var accounts atomic.Int32
+	var forceErr atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/accounts":
+			if forceErr.Load() {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			n := accounts.Add(1)
+			if n == 1 {
+				_, _ = w.Write([]byte(`{"status":"ok","data":{"token":"stale"}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"ok","data":{"token":"fresh"}}`))
+		case "/contents/gf":
+			if r.Header.Get("Authorization") != "Bearer fresh" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+		case "/contents/gfrl":
+			if r.Header.Get("Authorization") != "Bearer fresh" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.WriteHeader(http.StatusTooManyRequests)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewChecker(CheckerOptions{HTTPClient: srv.Client(), GoFileAPIURL: srv.URL})
+	// Prime stale token.
+	tok, _, _, err := c.ensureGoFileToken(t.Context(), "")
+	if err != nil || tok != "stale" {
+		t.Fatalf("priming failed: tok=%q err=%v", tok, err)
+	}
+
+	var wg sync.WaitGroup
+	results := make([]Result, 6)
+	for i := range results {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			results[idx] = c.Check(t.Context(), "https://gofile.io/d/gf")
+		}(i)
+	}
+	wg.Wait()
+
+	for i, r := range results {
+		if r.Status != model.LinkStatusAlive {
+			t.Errorf("worker %d = %+v, want alive", i, r)
+		}
+	}
+	if got := accounts.Load(); got != 2 {
+		t.Errorf("/accounts calls = %d, want 2 (1 initial + 1 deduped refresh)", got)
+	}
+
+	// Retry 429 must be detected.
+	c.gofileMu.Lock()
+	c.gofileToken = "stale"
+	c.gofileMu.Unlock()
+	if r := c.Check(t.Context(), "https://gofile.io/d/gfrl"); r.Status != model.LinkStatusUnknown || !r.RateLimited {
+		t.Errorf("retry 429 = %+v, want unknown+RateLimited", r)
+	}
+
+	// Non-429 refresh error must be propagated.
+	forceErr.Store(true)
+	c.gofileMu.Lock()
+	c.gofileToken = "stale"
+	c.gofileMu.Unlock()
+	if r := c.Check(t.Context(), "https://gofile.io/d/gf"); r.Status != model.LinkStatusUnknown || !strings.Contains(r.Reason, "account HTTP 500") {
+		t.Errorf("refresh 500 = %+v, want account HTTP 500 reason", r)
 	}
 }
 

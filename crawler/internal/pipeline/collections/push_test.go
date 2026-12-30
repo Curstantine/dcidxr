@@ -350,3 +350,27 @@ func TestDiffReleasesCapturesDeletedNamesForNotificationFiltering(t *testing.T) 
 		t.Fatalf("FilterTrulyNewReleases = %v, want [[C105] Truly New Album]", trulyNew)
 	}
 }
+
+func TestPlanCircleSyncMegaLinksOrderInsensitive(t *testing.T) {
+	existing := existingCircleRow{
+		id:         5,
+		name:       "Circle Z",
+		megaLinks:  []string{"https://mega.nz/folder/a", "https://mega.nz/folder/b"},
+		status:     model.StatusIncomplete,
+		statusText: "Incomplete",
+	}
+	group := model.CrawledGroup{
+		GroupBase: model.GroupBase{
+			Circle: "Circle Z",
+			Links:  []string{"https://mega.nz/folder/b", "https://mega.nz/folder/a"},
+		},
+	}
+
+	plan, err := planCircleSync(group, existing, nil, nil, false)
+	if err != nil {
+		t.Fatalf("planCircleSync error: %v", err)
+	}
+	if plan != nil {
+		t.Fatalf("expected nil plan for reordered megaLinks, got %+v", plan)
+	}
+}

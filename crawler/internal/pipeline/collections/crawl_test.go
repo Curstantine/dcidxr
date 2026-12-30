@@ -18,7 +18,8 @@ func TestIsRetryableMegaLoadError(t *testing.T) {
 	}{
 		{"hashcash", mega.ErrHashcash, false},
 		{"canceled", context.Canceled, false},
-		{"eagain", &mega.APIError{Code: -3}, true},
+		{"eagain", &mega.APIError{Code: -3}, false},
+		{"etempunavail", &mega.APIError{Code: -18}, true},
 		{"enoent", &mega.APIError{Code: -9}, false},
 		{"http 502", &mega.HTTPError{StatusCode: 502}, true},
 		{"eof", io.EOF, true},

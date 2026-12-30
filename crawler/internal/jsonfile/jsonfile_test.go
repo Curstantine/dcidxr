@@ -62,3 +62,30 @@ func TestReadOptional(t *testing.T) {
 		t.Fatalf("expected invalid JSON error, got ok=%v, err=%v", ok, err)
 	}
 }
+
+func TestWriteFailureLeavesNoTempFile(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "keep.json")
+	if err := WriteBytesAtomic(target, []byte(`{"ok":true}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Write(target, make(chan int)); err == nil {
+		t.Fatal("expected error encoding unsupported chan type")
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "keep.json" {
+		t.Fatalf("expected only keep.json after failed Write, got %v", entries)
+	}
+	raw, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != `{"ok":true}` {
+		t.Fatalf("existing file mutated after failed Write: %s", raw)
+	}
+}

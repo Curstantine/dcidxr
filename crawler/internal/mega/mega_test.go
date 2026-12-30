@@ -40,6 +40,10 @@ func TestParseURL(t *testing.T) {
 		"https://example.com/folder/abc#key",
 		"https://mega.nz/folder/abc",
 		"https://mega.nz/#X!id!key",
+		"https://mega.nz/#!!key",
+		"https://mega.nz/#!id!",
+		"https://mega.nz/#F!!key",
+		"https://mega.nz/#F!id!",
 	}
 	for _, raw := range invalid {
 		if _, err := ParseURL(raw); err == nil {
@@ -174,5 +178,87 @@ func TestCheckPublicLink(t *testing.T) {
 	}
 	if err := client.CheckPublicLink(t.Context(), "https://mega.nz/folder/aliveFolder#"+folderKeyB64+"/file/missingChild"); !errors.Is(err, ErrNodeNotFound) {
 		t.Errorf("missing child err = %v, want ErrNodeNotFound", err)
+	}
+}
+
+func TestLoadPublicNodeErrBadKeyAndChildren(t *testing.T) {
+	fileKey := []byte("0123456789abcdef")
+	fileKeyB64 := base64.RawURLEncoding.EncodeToString(fileKey)
+	wrongKeyB64 := base64.RawURLEncoding.EncodeToString([]byte("fedcba9876543210"))
+	fileAT := encryptTestAttrs(t, fileKey, "Track.flac")
+
+	folderKey := []byte("foldersecretkey1")
+	folderKeyB64 := base64.RawURLEncoding.EncodeToString(folderKey)
+	nodeKey := []byte("nodekey123456789")
+	encNodeKey := encryptECBTest(t, folderKey, nodeKey)
+	rootAT := encryptTestAttrs(t, nodeKey, "Album Folder")
+	childKey := []byte("childkey12345678")
+	encChildKey := encryptECBTest(t, folderKey, childKey)
+	childAT := encryptTestAttrs(t, childKey, "01.flac")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var reqs []map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&reqs)
+		switch reqs[0]["a"] {
+		case "g":
+			_ = json.NewEncoder(w).Encode([]any{map[string]any{"s": 1024, "at": fileAT}})
+		case "f":
+			_ = json.NewEncoder(w).Encode([]any{map[string]any{
+				"f": []map[string]any{
+					{"h": "rootH", "p": "", "t": 1, "a": rootAT, "k": "rootH:" + encNodeKey},
+					{"h": "child1", "p": "rootH", "t": 0, "s": 512, "a": childAT, "k": "rootH:" + encChildKey},
+					{"h": "badChild", "p": "rootH", "t": 0, "s": 10, "a": "notvalid", "k": "rootH:badkey"},
+				},
+			}})
+		}
+	}))
+	defer srv.Close()
+
+	client := NewClientWithGateway(srv.Client(), srv.URL)
+
+	node, err := client.LoadPublicNode(t.Context(), "https://mega.nz/folder/aliveFolder#"+folderKeyB64)
+	if err != nil {
+		t.Fatalf("LoadPublicNode folder error: %v", err)
+	}
+	if node.Name != "Album Folder" || len(node.Children) != 2 {
+		t.Fatalf("unexpected root node: %+v (children=%d)", node, len(node.Children))
+	}
+	if node.Children[0].Name != "01.flac" {
+		t.Errorf("child[0].Name = %q, want 01.flac", node.Children[0].Name)
+	}
+
+	if _, err := client.LoadPublicNode(t.Context(), "https://mega.nz/file/aliveFile#"+wrongKeyB64); !errors.Is(err, ErrBadKey) {
+		t.Errorf("wrong file key err = %v, want ErrBadKey", err)
+	}
+	if _, err := client.LoadPublicNode(t.Context(), "https://mega.nz/folder/aliveFolder#"+wrongKeyB64); !errors.Is(err, ErrBadKey) {
+		t.Errorf("wrong folder key err = %v, want ErrBadKey", err)
+	}
+	shortKeyB64 := base64.RawURLEncoding.EncodeToString([]byte("short"))
+	if _, err := client.LoadPublicNode(t.Context(), "https://mega.nz/folder/aliveFolder#"+shortKeyB64); !errors.Is(err, ErrBadKey) {
+		t.Errorf("short folder key err = %v, want ErrBadKey", err)
+	}
+	if _, err := client.LoadPublicNode(t.Context(), "https://mega.nz/file/aliveFile#a"); !errors.Is(err, ErrBadKey) {
+		t.Errorf("bad base64 key err = %v, want ErrBadKey", err)
+	}
+	if _, err := client.LoadPublicNode(t.Context(), "https://mega.nz/file/aliveFile#"+fileKeyB64); err != nil {
+		t.Errorf("valid file LoadPublicNode err = %v", err)
+	}
+}
+
+func TestAPIRequestOversizedResponseRejected(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		chunk := bytes.Repeat([]byte(" "), 64<<10)
+		for written := 0; written <= maxRespBytes; written += len(chunk) {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+
+	client := NewClientWithGateway(srv.Client(), srv.URL)
+	if _, err := client.apiRequest(t.Context(), fileRequest{Action: "g", Public: "big"}, nil); err == nil {
+		t.Fatal("expected oversized MEGA response to return an error")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/ikawaha/kagome-dict/ipa"
 	"github.com/ikawaha/kagome/v2/tokenizer"
@@ -86,26 +87,26 @@ func toRomajiUnchecked(text string) (string, error) {
 	return kanaToRomaji(kanaBuilder.String()), nil
 }
 
-var kanaDigraphs = map[string]string{
-	"きゃ": "kya", "きゅ": "kyu", "きょ": "kyo",
-	"しゃ": "sha", "しゅ": "shu", "しょ": "sho",
-	"ちゃ": "cha", "ちゅ": "chu", "ちょ": "cho",
-	"にゃ": "nya", "にゅ": "nyu", "にょ": "nyo",
-	"ひゃ": "hya", "ひゅ": "hyu", "ひょ": "hyo",
-	"みゃ": "mya", "みゅ": "myu", "みょ": "myo",
-	"りゃ": "rya", "りゅ": "ryu", "りょ": "ryo",
-	"ぎゃ": "gya", "ぎゅ": "gyu", "ぎょ": "gyo",
-	"じゃ": "ja", "じゅ": "ju", "じょ": "jo",
-	"びゃ": "bya", "びゅ": "byu", "びょ": "byo",
-	"ぴゃ": "pya", "ぴゅ": "pyu", "ぴょ": "pyo",
-	"ふぁ": "fa", "ふぃ": "fi", "ふぇ": "fe", "ふぉ": "fo",
-	"てぃ": "ti", "でぃ": "di",
-	"うぃ": "wi", "うぇ": "we", "うぉ": "wo",
-	"ゔぁ": "va", "ゔぃ": "vi", "ゔぇ": "ve", "ゔぉ": "vo",
-	"しぇ": "she", "ちぇ": "che", "じぇ": "je",
-	"でゅ": "dyu", "とぅ": "tu", "どぅ": "du",
-	"つぁ": "tsa", "つぃ": "tsi", "つぇ": "tse", "つぉ": "tso",
-	"てゅ": "tyu", "ふゅ": "fyu",
+var kanaDigraphs = map[[2]rune]string{
+	{'き', 'ゃ'}: "kya", {'き', 'ゅ'}: "kyu", {'き', 'ょ'}: "kyo",
+	{'し', 'ゃ'}: "sha", {'し', 'ゅ'}: "shu", {'し', 'ょ'}: "sho",
+	{'ち', 'ゃ'}: "cha", {'ち', 'ゅ'}: "chu", {'ち', 'ょ'}: "cho",
+	{'に', 'ゃ'}: "nya", {'に', 'ゅ'}: "nyu", {'に', 'ょ'}: "nyo",
+	{'ひ', 'ゃ'}: "hya", {'ひ', 'ゅ'}: "hyu", {'ひ', 'ょ'}: "hyo",
+	{'み', 'ゃ'}: "mya", {'み', 'ゅ'}: "myu", {'み', 'ょ'}: "myo",
+	{'り', 'ゃ'}: "rya", {'り', 'ゅ'}: "ryu", {'り', 'ょ'}: "ryo",
+	{'ぎ', 'ゃ'}: "gya", {'ぎ', 'ゅ'}: "gyu", {'ぎ', 'ょ'}: "gyo",
+	{'じ', 'ゃ'}: "ja", {'じ', 'ゅ'}: "ju", {'じ', 'ょ'}: "jo",
+	{'び', 'ゃ'}: "bya", {'び', 'ゅ'}: "byu", {'び', 'ょ'}: "byo",
+	{'ぴ', 'ゃ'}: "pya", {'ぴ', 'ゅ'}: "pyu", {'ぴ', 'ょ'}: "pyo",
+	{'ふ', 'ぁ'}: "fa", {'ふ', 'ぃ'}: "fi", {'ふ', 'ぇ'}: "fe", {'ふ', 'ぉ'}: "fo",
+	{'て', 'ぃ'}: "ti", {'で', 'ぃ'}: "di",
+	{'う', 'ぃ'}: "wi", {'う', 'ぇ'}: "we", {'う', 'ぉ'}: "wo",
+	{'ゔ', 'ぁ'}: "va", {'ゔ', 'ぃ'}: "vi", {'ゔ', 'ぇ'}: "ve", {'ゔ', 'ぉ'}: "vo",
+	{'し', 'ぇ'}: "she", {'ち', 'ぇ'}: "che", {'じ', 'ぇ'}: "je",
+	{'で', 'ゅ'}: "dyu", {'と', 'ぅ'}: "tu", {'ど', 'ぅ'}: "du",
+	{'つ', 'ぁ'}: "tsa", {'つ', 'ぃ'}: "tsi", {'つ', 'ぇ'}: "tse", {'つ', 'ぉ'}: "tso",
+	{'て', 'ゅ'}: "tyu", {'ふ', 'ゅ'}: "fyu",
 }
 
 var kanaMonographs = map[rune]string{
@@ -130,7 +131,7 @@ var kanaMonographs = map[rune]string{
 }
 
 func katakanaToHiragana(s string) []rune {
-	runes := make([]rune, 0, len(s))
+	runes := make([]rune, 0, utf8.RuneCountInString(s))
 	for _, r := range s {
 		if r >= 0x30A1 && r <= 0x30F6 {
 			runes = append(runes, r-0x60)
@@ -156,7 +157,7 @@ func kanaToRomaji(text string) string {
 		if ch == 'っ' {
 			var nextRomaji string
 			if i+2 < len(hira) {
-				if dg, ok := kanaDigraphs[string(hira[i+1:i+3])]; ok {
+				if dg, ok := kanaDigraphs[[2]rune{hira[i+1], hira[i+2]}]; ok {
 					nextRomaji = dg
 				}
 			}
@@ -174,7 +175,7 @@ func kanaToRomaji(text string) string {
 		}
 
 		if i+1 < len(hira) {
-			if dg, ok := kanaDigraphs[string(hira[i:i+2])]; ok {
+			if dg, ok := kanaDigraphs[[2]rune{ch, hira[i+1]}]; ok {
 				out.WriteString(dg)
 				i++
 				continue

@@ -38,7 +38,6 @@ var (
 	boldExactRe      = regexp.MustCompile(`^\*\*(.+?)\*\*$`)
 	retaggedCircleRe = regexp.MustCompile(`(?i)^re-?tagged\s+existing\s+(.+?)(?:\s+rips?(?:/folders)?.*|\s*$)`)
 	quotedCircleRe   = regexp.MustCompile(`(?i)^(?:changed|moving\s+the)\s+['"` + "`" + `](.+?)['"` + "`" + `]`)
-	quotePrefixRe    = regexp.MustCompile(`^>\s*`)
 )
 
 func mergeOrphanParagraphs(paragraphs []string) []string {
@@ -120,23 +119,18 @@ func parseChangeLogBlock(block, messageID string, messageIndex int, createdAt st
 		collectionMessageID = new(m[1])
 	}
 
-	var lines []string
 	firstLine := ""
-	for l := range work.Lines(block) {
-		cleaned := strings.TrimSpace(discord.StripInvisible(l))
-		lines = append(lines, cleaned)
-		if firstLine == "" && cleaned != "" {
-			firstLine = cleaned
-		}
-	}
-
 	sawAddedHeading := false
 	var boldCircleName string
 	var previousFormat *string
 	releases := []string{}
 	var noteLines []string
 
-	for _, line := range lines {
+	for rawLine := range work.Lines(block) {
+		line := strings.TrimSpace(discord.StripInvisible(rawLine))
+		if firstLine == "" && line != "" {
+			firstLine = line
+		}
 		if line == "" || discord.IsClearedSlot(line) {
 			continue
 		}
@@ -166,16 +160,19 @@ func parseChangeLogBlock(block, messageID string, messageIndex int, createdAt st
 		}
 
 		if strings.HasPrefix(line, ">") {
-			quoted := strings.TrimSpace(quotePrefixRe.ReplaceAllString(line, ""))
+			quoted := strings.TrimSpace(strings.TrimPrefix(line, ">"))
 			if quoted == "" {
 				continue
 			}
 			if bm := boldExactRe.FindStringSubmatch(quoted); len(bm) > 1 {
 				candidate := strings.TrimSpace(bm[1])
-				if candidate != "" && !discord.IsClearedSlot(candidate) && boldCircleName == "" {
-					boldCircleName = candidate
+				if candidate == "" || discord.IsClearedSlot(candidate) {
+					continue
 				}
-				continue
+				if boldCircleName == "" {
+					boldCircleName = candidate
+					continue
+				}
 			}
 			if sawAddedHeading || strings.HasPrefix(quoted, "[") || strings.Contains(quoted, " — ") {
 				releases = append(releases, quoted)

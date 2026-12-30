@@ -125,13 +125,18 @@ func loadExistingChangeLogRows(ctx context.Context, pool *pgxpool.Pool) ([]exist
 	return existingRows, existingByKey, nil
 }
 
+type parsedChangeLogEntry struct {
+	entry     model.ChangeLogEntryItem
+	createdAt time.Time
+}
+
 func diffChangeLogEntries(
 	entries []model.ChangeLogEntryItem,
 	existingByKey map[string]existingChangeLogRow,
 	lookup *db.CircleLookup,
 	forceFull bool,
-) ([]model.ChangeLogEntryItem, []db.TimestampUpdate, []db.CircleLinkUpdate, int) {
-	var changed []model.ChangeLogEntryItem
+) ([]parsedChangeLogEntry, []db.TimestampUpdate, []db.CircleLinkUpdate, int, error) {
+	var changed []parsedChangeLogEntry
 	var modAtOnly []db.TimestampUpdate
 	var skippedLinks []db.CircleLinkUpdate
 	skipped := 0
@@ -151,29 +156,32 @@ func diffChangeLogEntries(
 			}
 			continue
 		}
+		createdAt, err := time.Parse(time.RFC3339Nano, entry.CreatedAt)
+		if err != nil {
+			return nil, nil, nil, 0, fmt.Errorf("changelog: invalid createdAt %q for %s:%d: %w", entry.CreatedAt, entry.MessageID, entry.MessageIndex, err)
+		}
 		if !ok {
-			changed = append(changed, entry)
+			changed = append(changed, parsedChangeLogEntry{entry: entry, createdAt: createdAt})
 			continue
 		}
-		createdAt, _ := time.Parse(time.RFC3339Nano, entry.CreatedAt)
 		resolvedCircleID := lookup.ResolvePtr(entry.CircleName)
 		if !work.PtrEqual(existing.collectionMessageID, entry.CollectionMessageID) ||
-			!existing.createdAt.Equal(createdAt) ||
+			!existing.createdAt.Truncate(time.Microsecond).Equal(createdAt.Truncate(time.Microsecond)) ||
 			existing.action != entry.Action ||
 			!work.PtrEqual(existing.circleName, entry.CircleName) ||
 			!work.PtrEqual(existing.circleID, resolvedCircleID) ||
 			!work.PtrEqual(existing.previousFormat, entry.PreviousFormat) ||
 			!work.PtrEqual(existing.notes, entry.Notes) ||
 			!slices.Equal(existing.releases, entry.Releases) {
-			changed = append(changed, entry)
+			changed = append(changed, parsedChangeLogEntry{entry: entry, createdAt: createdAt})
 		} else if nextModAt := db.ParseTimestamp(entry.ModifiedAt); db.NeedsModifiedAtUpdate(existing.modifiedAt, nextModAt) {
 			modAtOnly = append(modAtOnly, db.TimestampUpdate{ID: existing.id, Time: *nextModAt})
 		}
 	}
-	return changed, modAtOnly, skippedLinks, skipped
+	return changed, modAtOnly, skippedLinks, skipped, nil
 }
 
-func syncChangeLogBatch(ctx context.Context, pool *pgxpool.Pool, batch []model.ChangeLogEntryItem, lookup *db.CircleLookup, prepConcurrency int) error {
+func syncChangeLogBatch(ctx context.Context, pool *pgxpool.Pool, batch []parsedChangeLogEntry, lookup *db.CircleLookup, prepConcurrency int) error {
 	type preparedRow struct {
 		entry     model.ChangeLogEntryItem
 		createdAt time.Time
@@ -181,29 +189,19 @@ func syncChangeLogBatch(ctx context.Context, pool *pgxpool.Pool, batch []model.C
 		search    db.WeightedSearchFields
 	}
 
-	prepared, err := work.Map(ctx, batch, prepConcurrency, func(_ context.Context, e model.ChangeLogEntryItem) (preparedRow, error) {
-		createdAt, err := time.Parse(time.RFC3339Nano, e.CreatedAt)
-		if err != nil {
-			return preparedRow{}, err
-		}
-		var a []string
-		if e.CircleName != nil {
-			a = []string{*e.CircleName}
-		}
-		var c []string
-		if e.PreviousFormat != nil {
-			c = append(c, *e.PreviousFormat)
-		}
-		if e.Notes != nil {
-			c = append(c, *e.Notes)
-		}
-		search, err := db.PrepareWeightedSearchVector(a, e.Releases, c)
+	prepared, err := work.Map(ctx, batch, prepConcurrency, func(_ context.Context, item parsedChangeLogEntry) (preparedRow, error) {
+		e := item.entry
+		search, err := db.PrepareWeightedSearchVector(
+			db.NonEmptyStrings(e.CircleName),
+			e.Releases,
+			db.NonEmptyStrings(e.PreviousFormat, e.Notes),
+		)
 		if err != nil {
 			return preparedRow{}, err
 		}
 		return preparedRow{
 			entry:     e,
-			createdAt: createdAt,
+			createdAt: item.createdAt,
 			circleID:  lookup.ResolvePtr(e.CircleName),
 			search:    search,
 		}, nil
@@ -313,11 +311,18 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 			return err
 		}
 
-		changedEntries, modAtOnly, skippedLinks, skippedCount := diffChangeLogEntries(entries, existingByKey, lookup, cfg.ForceFull)
-		if err := db.BatchLinkCircleIDs(ctx, pool, "change_log", "id", skippedLinks, db.DefaultChunkSize); err != nil {
+		changedEntries, modAtOnly, skippedLinks, skippedCount, err := diffChangeLogEntries(entries, existingByKey, lookup, cfg.ForceFull)
+		if err != nil {
 			return err
 		}
-		if err := db.BatchUpdateModifiedAt(ctx, pool, "change_log", "id", modAtOnly, db.DefaultChunkSize); err != nil {
+		if err := work.Do(ctx, db.BatchRetryOptions, func(ctx context.Context) error {
+			return db.BatchLinkCircleIDs(ctx, pool, "change_log", "id", skippedLinks, db.DefaultChunkSize)
+		}); err != nil {
+			return err
+		}
+		if err := work.Do(ctx, db.BatchRetryOptions, func(ctx context.Context) error {
+			return db.BatchUpdateModifiedAt(ctx, pool, "change_log", "id", modAtOnly, db.DefaultChunkSize)
+		}); err != nil {
 			return err
 		}
 
@@ -325,7 +330,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 		prepConcurrency := work.SubConcurrency(min(db.SyncConcurrency, max(1, len(batches))))
 		var processed atomic.Int64
 
-		err = work.ForEach(ctx, batches, db.SyncConcurrency, func(ctx context.Context, batch []model.ChangeLogEntryItem) error {
+		err = work.ForEach(ctx, batches, db.SyncConcurrency, func(ctx context.Context, batch []parsedChangeLogEntry) error {
 			return work.Do(ctx, db.BatchRetryOptions, func(ctx context.Context) error {
 				if err := syncChangeLogBatch(ctx, pool, batch, lookup, prepConcurrency); err != nil {
 					return err

@@ -51,26 +51,31 @@ func TestHostLimiterCircuitBreaker(t *testing.T) {
 		t.Fatalf("family = %q, want pixeldrain", fam)
 	}
 
-	// 2 rate limits then a reset should not trip.
+	clearCooldown := func() {
+		b := lim.bucketFor("pixeldrain")
+		b.mu.Lock()
+		b.cooldownUntil = time.Time{}
+		b.mu.Unlock()
+	}
+
+	// 2 rate limits in separate waves then a reset should not trip.
 	if _, tripped := lim.RecordOutcome("pixeldrain", true, 0); tripped {
 		t.Fatal("unexpected trip on 1st rate limit")
 	}
+	clearCooldown()
 	if _, tripped := lim.RecordOutcome("pixeldrain", true, 0); tripped {
 		t.Fatal("unexpected trip on 2nd rate limit")
 	}
 	if _, tripped := lim.RecordOutcome("pixeldrain", false, 0); tripped {
 		t.Fatal("unexpected trip on reset")
 	}
+	clearCooldown()
 
-	// Clear cooldown applied by the test above so Acquire below doesn't sleep 4s.
-	b := lim.bucketFor("pixeldrain")
-	b.mu.Lock()
-	b.cooldownUntil = time.Time{}
-	b.mu.Unlock()
-
-	// 3 consecutive rate limits trips the breaker.
+	// 3 consecutive rate-limit waves trips the breaker.
 	lim.RecordOutcome("pixeldrain", true, 0)
+	clearCooldown()
 	lim.RecordOutcome("pixeldrain", true, 0)
+	clearCooldown()
 	if _, tripped := lim.RecordOutcome("pixeldrain", true, 0); !tripped {
 		t.Fatal("expected breaker to trip on 3rd consecutive rate limit")
 	}
@@ -148,9 +153,48 @@ func TestHostLimiterSharedCooldownAndAdaptiveRPS(t *testing.T) {
 		t.Errorf("currentRPS after recovery = %v, want 3", gotRPS)
 	}
 
-	// Long Retry-After (> maxRetryAfterWait) immediately trips the breaker.
-	_, tripped = lim.RecordOutcome("mediafire", true, 2*time.Minute)
-	if !tripped || !lim.IsOpen("mediafire.com") {
+	// Long Retry-After (> maxRetryAfterWait) immediately trips the breaker on first call only.
+	if _, tripped = lim.RecordOutcome("mediafire", true, 2*time.Minute); !tripped || !lim.IsOpen("mediafire.com") {
 		t.Fatal("expected immediate circuit breaker trip for long Retry-After")
+	}
+	if _, tripped = lim.RecordOutcome("mediafire", true, 2*time.Minute); tripped {
+		t.Fatal("expected tripped=false when breaker was already open")
+	}
+}
+
+func TestHostLimiterCoalescesConcurrent429WaveAndIsOpenNonMutating(t *testing.T) {
+	lim := &HostLimiter{
+		buckets:   make(map[string]*hostBucket),
+		threshold: 3,
+		overrides: map[string]hostLimitConfig{
+			"gofile": {concurrency: 4, rps: 8, burst: 4},
+		},
+	}
+
+	if lim.IsOpen("never-seen.example") {
+		t.Fatal("expected IsOpen false for unseen host")
+	}
+	lim.mu.RLock()
+	_, exists := lim.buckets["never-seen.example"]
+	lim.mu.RUnlock()
+	if exists {
+		t.Fatal("expected IsOpen not to insert bucket for unseen host")
+	}
+
+	// Simulate 5 concurrent 429 responses within the same cooldown wave.
+	for i := range 5 {
+		_, tripped := lim.RecordOutcome("gofile", true, 0)
+		if tripped {
+			t.Fatalf("wave 429 #%d unexpectedly tripped breaker", i+1)
+		}
+	}
+	b := lim.bucketFor("gofile")
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.consecutiveLimits != 1 {
+		t.Errorf("consecutiveLimits = %d, want 1 (coalesced)", b.consecutiveLimits)
+	}
+	if b.currentRPS != 4 {
+		t.Errorf("currentRPS = %v, want 4 (halved once)", b.currentRPS)
 	}
 }

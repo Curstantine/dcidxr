@@ -270,6 +270,28 @@ func TestBuildLinkCheckPlannerEphemeralAgeExpiryFlagsAndLimit(t *testing.T) {
 	if len(pForce.tasks) != 2 {
 		t.Errorf("Force tasks len = %d, want 2 pixeldrain tasks", len(pForce.tasks))
 	}
+
+	// Existing specific dead reasons must be preserved when rechecking expired links.
+	specificReason := "GoFile: error-notFound"
+	reasonRows := []sharedLinkRow{
+		{
+			id:         1,
+			channel:    model.ShareMisc,
+			createdAt:  older20d,
+			linkStatus: model.ReleaseLinksDead,
+			links: []model.SharedDownloadLinkEntry{
+				{URL: "https://gofile.io/d/specific", Host: "gofile.io", Status: model.LinkStatusDead, CheckedAt: &freshChecked, Reason: &specificReason},
+				{URL: "https://gofile.io/d/no-reason", Host: "gofile.io", Status: model.LinkStatusDead, CheckedAt: &freshChecked},
+			},
+		},
+	}
+	pReason := buildLinkCheckPlanner(reasonRows, now, forceOpts)
+	if got := pReason.rows[0].links[0].Reason; got == nil || *got != specificReason {
+		t.Errorf("specific dead reason = %v, want %q", got, specificReason)
+	}
+	if got := pReason.rows[0].links[1].Reason; got == nil || *got != "GoFile: link older than 15 days" {
+		t.Errorf("empty dead reason = %v, want %q", got, "GoFile: link older than 15 days")
+	}
 }
 
 func TestLinkCheckPlannerPendingClearanceLifecycle(t *testing.T) {
