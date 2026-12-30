@@ -64,12 +64,14 @@ export function ActiveFilterBanner({
 }
 
 export function AdminCardActions({
+	onCopyLinks,
 	onEdit,
 	editLabel,
 	onDelete,
 	deleteLabel,
 	triggerClassName,
 }: {
+	onCopyLinks?: () => void;
 	onEdit: () => void;
 	editLabel: string;
 	onDelete: () => void;
@@ -93,6 +95,12 @@ export function AdminCardActions({
 				<span className="iconify lucide--ellipsis-vertical" aria-hidden="true" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent>
+				{onCopyLinks && (
+					<DropdownMenuItem onClick={onCopyLinks} aria-label={m.common_copy_links()}>
+						<span className="iconify lucide--copy" aria-hidden="true" />
+						<span>{m.common_copy_links()}</span>
+					</DropdownMenuItem>
+				)}
 				<DropdownMenuItem onClick={onEdit} aria-label={editLabel}>
 					<span className="iconify lucide--pencil" aria-hidden="true" />
 					<span>{m.common_edit()}</span>

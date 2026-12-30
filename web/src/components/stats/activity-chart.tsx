@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { m } from "@/paraglide/messages";
 
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@/components/empty";
 import { StatsCard } from "@/components/stats/stat-cards";
 
 import { formatMonthLabel } from "@/utils/date";
@@ -113,9 +114,14 @@ export function MonthlyActivityChart({ data }: { data: readonly MonthlySharingPo
 			}
 		>
 			{visibleData.length === 0 ? (
-				<div className="py-8 text-center text-xs text-muted-foreground">
-					{m.stats_no_sharing_history()}
-				</div>
+				<Empty className="py-8 md:py-8">
+					<EmptyHeader>
+						<EmptyMedia variant="icon">
+							<span className="iconify lucide--bar-chart-3" aria-hidden="true" />
+						</EmptyMedia>
+						<EmptyDescription>{m.stats_no_sharing_history()}</EmptyDescription>
+					</EmptyHeader>
+				</Empty>
 			) : (
 				<>
 					<div className="flex flex-wrap items-center justify-between gap-2 text-xs">

@@ -5,6 +5,7 @@ import { m } from "@/paraglide/messages";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@/components/empty";
 import { StatsCard } from "@/components/stats/stat-cards";
 
 import { formatDateDisplay } from "@/utils/date";
@@ -136,9 +137,14 @@ export function UploaderLeaderboard({
 			</div>
 
 			{visibleEntries.length === 0 ? (
-				<div className="py-6 text-center text-xs text-muted-foreground">
-					{m.stats_leaderboard_empty()}
-				</div>
+				<Empty className="py-6 md:py-6">
+					<EmptyHeader>
+						<EmptyMedia variant="icon">
+							<span className="iconify lucide--trophy" aria-hidden="true" />
+						</EmptyMedia>
+						<EmptyDescription>{m.stats_leaderboard_empty()}</EmptyDescription>
+					</EmptyHeader>
+				</Empty>
 			) : (
 				<div
 					tabIndex={0}

@@ -7,6 +7,7 @@ import { requireAdmin } from "@/auth/func";
 import { m } from "@/paraglide/messages";
 
 import { Button } from "@/components/button";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/empty";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell } from "@/components/page-shell";
 import { ResultsFallback } from "@/components/results-list";
@@ -274,9 +275,14 @@ function UsersList({
 					))}
 				</ul>
 			) : (
-				<div className="flex justify-center py-6">
-					<span className="text-sm text-muted-foreground">{m.users_empty()}</span>
-				</div>
+				<Empty className="border border-dashed border-border py-10">
+					<EmptyHeader>
+						<EmptyMedia variant="icon">
+							<span className="iconify lucide--users" aria-hidden="true" />
+						</EmptyMedia>
+						<EmptyTitle>{m.users_empty()}</EmptyTitle>
+					</EmptyHeader>
+				</Empty>
 			)}
 		</section>
 	);

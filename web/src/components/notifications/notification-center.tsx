@@ -14,6 +14,14 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/dialog";
+import {
+	Empty,
+	EmptyContent,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyMedia,
+	EmptyTitle,
+} from "@/components/empty";
 import { Switch } from "@/components/switch";
 import { toast } from "@/components/toast";
 
@@ -263,25 +271,28 @@ function NotificationsInboxTab({
 
 	if (notifications.length === 0) {
 		return (
-			<div className="flex flex-col items-center gap-2 py-8 text-center">
-				<span
-					className="iconify size-6 text-muted-foreground lucide--bell-off"
-					aria-hidden="true"
-				/>
-				<p className="text-xs text-muted-foreground">{m.notifications_empty()}</p>
-				<p className="max-w-xs text-xs text-muted-foreground">
-					{m.notifications_empty_hint()}
-				</p>
-				<Button
-					type="button"
-					size="sm"
-					variant="outline"
-					className="mt-1 h-7 text-xs"
-					onClick={onOpenSettings}
-				>
-					{m.notifications_configure_push()}
-				</Button>
-			</div>
+			<Empty className="py-8 md:py-8">
+				<EmptyHeader>
+					<EmptyMedia variant="icon">
+						<span className="iconify lucide--bell-off" aria-hidden="true" />
+					</EmptyMedia>
+					<EmptyTitle className="text-xs">{m.notifications_empty()}</EmptyTitle>
+					<EmptyDescription className="max-w-xs">
+						{m.notifications_empty_hint()}
+					</EmptyDescription>
+				</EmptyHeader>
+				<EmptyContent>
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						className="h-7 text-xs"
+						onClick={onOpenSettings}
+					>
+						{m.notifications_configure_push()}
+					</Button>
+				</EmptyContent>
+			</Empty>
 		);
 	}
 

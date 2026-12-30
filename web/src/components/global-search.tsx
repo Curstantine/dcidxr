@@ -27,6 +27,13 @@ import {
 	DialogTitle,
 } from "@/components/dialog";
 import {
+	Empty,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyMedia,
+	EmptyTitle,
+} from "@/components/empty";
+import {
 	InputGroup,
 	InputGroupAddon,
 	InputGroupButton,
@@ -407,18 +414,19 @@ function GlobalSearchDialog({
 
 				<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
 					{!hasQuery && (
-						<div className="flex flex-col items-center gap-1.5 py-8 text-center">
-							<span
-								className="iconify size-6 text-muted-foreground lucide--search"
-								aria-hidden="true"
-							/>
-							<p className="text-xs font-medium text-foreground">
-								{m.global_search_idle_title()}
-							</p>
-							<p className="max-w-md text-xs text-muted-foreground">
-								{m.global_search_idle_hint()}
-							</p>
-						</div>
+						<Empty className="py-8 md:py-8">
+							<EmptyHeader>
+								<EmptyMedia variant="icon">
+									<span className="iconify lucide--search" aria-hidden="true" />
+								</EmptyMedia>
+								<EmptyTitle className="text-xs">
+									{m.global_search_idle_title()}
+								</EmptyTitle>
+								<EmptyDescription className="max-w-md">
+									{m.global_search_idle_hint()}
+								</EmptyDescription>
+							</EmptyHeader>
+						</Empty>
 					)}
 
 					{isInitialLoading && (
@@ -450,15 +458,16 @@ function GlobalSearchDialog({
 					)}
 
 					{isEmptyResult && (
-						<div className="flex flex-col items-center gap-1.5 py-8 text-center">
-							<span
-								className="iconify size-6 text-muted-foreground lucide--search-x"
-								aria-hidden="true"
-							/>
-							<p className="text-xs text-muted-foreground">
-								{m.global_search_empty({ query: activeQuery })}
-							</p>
-						</div>
+						<Empty className="py-8 md:py-8">
+							<EmptyHeader>
+								<EmptyMedia variant="icon">
+									<span className="iconify lucide--search-x" aria-hidden="true" />
+								</EmptyMedia>
+								<EmptyDescription>
+									{m.global_search_empty({ query: activeQuery })}
+								</EmptyDescription>
+							</EmptyHeader>
+						</Empty>
 					)}
 
 					{(showCirclesSection || showSharingSection) && (

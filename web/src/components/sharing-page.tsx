@@ -6,6 +6,7 @@ import { m } from "@/paraglide/messages";
 
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
+import { Empty, EmptyMedia } from "@/components/empty";
 import { FilterSelect } from "@/components/filter-select";
 import { PageShell, ServerMetaFooter } from "@/components/page-shell";
 import { InfiniteResultsSection, ResultsFallback } from "@/components/results-list";
@@ -29,6 +30,7 @@ import { META_KEY_BY_CHANNEL, serverMetaQueryOptions } from "@/queries/meta";
 import { resolveEffectiveSort } from "@/queries/search-helpers";
 import { type FetchSharingShape, sharingInfiniteQueryOptions } from "@/queries/sharing";
 
+import { copyToClipboard } from "@/utils/clipboard";
 import { formatDateDisplay } from "@/utils/date";
 import {
 	getShareChannelHeading,
@@ -627,6 +629,36 @@ function SharedReleaseGridCard({
 }) {
 	const created = formatDateDisplay(item.createdAt);
 	const displayTitle = formatReleaseDisplayTitle(item);
+	const liveUrls = item.downloadLinks.filter((l) => l.status !== "dead").map((l) => l.url);
+	const copyUrls = liveUrls.length > 0 ? liveUrls : item.downloadLinks.map((l) => l.url);
+	const handleCopyLinks = () =>
+		void copyToClipboard(copyUrls.join("\n"), m.common_copied_links());
+	const overlayTriggerClass =
+		"bg-background/85 backdrop-blur-xs hover:bg-muted dark:bg-background/85 dark:hover:bg-muted";
+
+	const cardAction = (overCover: boolean) =>
+		isAdmin ? (
+			<AdminCardActions
+				onCopyLinks={handleCopyLinks}
+				onEdit={() => onEdit(item)}
+				editLabel={m.common_edit_item({ name: displayTitle })}
+				onDelete={() => onDelete(item)}
+				deleteLabel={m.common_delete_item({ name: displayTitle })}
+				triggerClassName={overCover ? overlayTriggerClass : undefined}
+			/>
+		) : (
+			<Button
+				type="button"
+				variant="outline"
+				size="icon-sm"
+				aria-label={m.common_copy_links()}
+				title={m.common_copy_links()}
+				className={overCover ? overlayTriggerClass : undefined}
+				onClick={handleCopyLinks}
+			>
+				<span className="iconify lucide--copy" aria-hidden="true" />
+			</Button>
+		);
 
 	return (
 		<li
@@ -635,7 +667,7 @@ function SharedReleaseGridCard({
 				deferred && "sharing-grid-item-deferred",
 			)}
 		>
-			<article className="flex h-full flex-col">
+			<article className="group/card flex h-full flex-col">
 				{showCovers && (
 					<div className="relative">
 						{item.images.length > 0 ? (
@@ -647,27 +679,21 @@ function SharedReleaseGridCard({
 								onOpenLightbox={onOpenLightbox}
 							/>
 						) : (
-							<div
+							<Empty
 								aria-hidden="true"
-								className="flex aspect-square w-full shrink-0 items-center justify-center border-b border-border bg-muted/50 text-muted-foreground/50"
+								className="aspect-square w-full shrink-0 gap-0 rounded-none border-b border-border bg-muted/50 p-0 md:p-0"
 							>
-								<span
-									className="iconify size-10 lucide--disc-3"
-									aria-hidden="true"
-								/>
-							</div>
+								<EmptyMedia className="mb-0">
+									<span
+										className="iconify size-10 text-muted-foreground/50 lucide--disc-3"
+										aria-hidden="true"
+									/>
+								</EmptyMedia>
+							</Empty>
 						)}
-						{isAdmin && (
-							<div className="absolute top-1.5 right-1.5 z-10">
-								<AdminCardActions
-									onEdit={() => onEdit(item)}
-									editLabel={m.common_edit_item({ name: displayTitle })}
-									onDelete={() => onDelete(item)}
-									deleteLabel={m.common_delete_item({ name: displayTitle })}
-									triggerClassName="bg-background/85 backdrop-blur-xs hover:bg-muted dark:bg-background/85 dark:hover:bg-muted"
-								/>
-							</div>
-						)}
+						<div className="absolute top-1.5 right-1.5 z-10 opacity-0 transition-opacity duration-150 group-hover/card:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:opacity-100">
+							{cardAction(true)}
+						</div>
 					</div>
 				)}
 
@@ -680,16 +706,7 @@ function SharedReleaseGridCard({
 								)}
 								{displayTitle}
 							</h2>
-							{isAdmin && !showCovers && (
-								<div className="shrink-0">
-									<AdminCardActions
-										onEdit={() => onEdit(item)}
-										editLabel={m.common_edit_item({ name: displayTitle })}
-										onDelete={() => onDelete(item)}
-										deleteLabel={m.common_delete_item({ name: displayTitle })}
-									/>
-								</div>
-							)}
+							{!showCovers && <div className="shrink-0">{cardAction(false)}</div>}
 						</div>
 
 						{(item.event ||
