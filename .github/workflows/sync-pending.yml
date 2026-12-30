@@ -68,7 +68,8 @@ jobs:
           FORCE: ${{ inputs.force }}
           RECHECK_DEAD: ${{ inputs.recheck_dead }}
         run: |
-          args=(sync-pending)
+          # Temporary: skip cover downloads/uploads until initial collections cover backfill is done.
+          args=(sync-pending --skip-images)
           if [ -n "$ENTITY" ] && [ "$ENTITY" != "all" ]; then
             args+=(--entity "$ENTITY")
           fi
