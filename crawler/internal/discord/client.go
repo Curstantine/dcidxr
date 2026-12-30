@@ -358,6 +358,8 @@ func (c *Client) FetchChannelMessages(ctx context.Context, baseDir string, group
 
 		if totalFetched%1000 == 0 || len(batch) < pageLimit {
 			slog.Info("fetched Discord messages", "group", group, "count", totalFetched)
+		} else {
+			slog.Debug("fetched Discord messages", "group", group, "count", totalFetched)
 		}
 
 		if len(batch) < pageLimit {

@@ -22,6 +22,7 @@ import (
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/missing"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/sharing"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/syncpending"
+	"github.com/Curstantine/dcidxr/crawler/internal/tui"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
 )
@@ -343,7 +344,57 @@ func runAllDAG(ctx context.Context, cfg config.Config, includeCollections bool) 
 	})
 }
 
-func run(ctx context.Context, args []string) error {
+func commandLabel(subcommand, action string, opts cliOptions) string {
+	switch subcommand {
+	case "all":
+		if opts.includeCollections {
+			return "all --include-collections"
+		}
+		return "all"
+	case "sync-pending":
+		if opts.entity != "" && opts.entity != syncpending.EntityAll {
+			return "sync-pending (" + opts.entity + ")"
+		}
+		return "sync-pending"
+	case "check-links":
+		return "check-links"
+	default:
+		if action != "" {
+			return subcommand + " " + action
+		}
+		return subcommand
+	}
+}
+
+func seedRowsForCommand(subcommand, action string, opts cliOptions, cfg config.Config) []string {
+	switch subcommand {
+	case "all":
+		rows := []string{"db"}
+		for _, g := range allGroupsForRun(opts.includeCollections) {
+			rows = append(rows, string(g))
+		}
+		if !cfg.SkipLinkCheck {
+			rows = append(rows, "links")
+		}
+		return rows
+	case "check-links":
+		return []string{"db", "links"}
+	default:
+		if action == "all" {
+			rows := []string{"db", subcommand}
+			switch model.ChannelGroup(subcommand) {
+			case model.GroupMisc, model.GroupOST, model.GroupUpload:
+				if !cfg.SkipLinkCheck {
+					rows = append(rows, "links")
+				}
+			}
+			return rows
+		}
+		return nil
+	}
+}
+
+func run(ctx context.Context, args []string) (runErr error) {
 	opts, err := parseCLIArgs(args)
 	if err != nil {
 		printUsage(os.Stderr)
@@ -391,6 +442,9 @@ func run(ctx context.Context, args []string) error {
 			printUsage(os.Stderr)
 			return nil
 		}
+		dash, finish := tui.Start(opts.baseDir, commandLabel(subcommand, action, opts), os.Stderr)
+		dash.Seed(seedRowsForCommand(subcommand, action, opts, cfg))
+		defer func() { finish(runErr) }()
 		return runAllDAG(ctx, cfg, opts.includeCollections)
 	}
 
@@ -399,6 +453,16 @@ func run(ctx context.Context, args []string) error {
 			printUsage(os.Stderr)
 			return nil
 		}
+		if opts.id < 0 || (opts.id > 0 && opts.entity == syncpending.EntityAll) {
+			return syncpending.Run(ctx, cfg, syncpending.Options{
+				Entity: opts.entity,
+				ID:     int32(opts.id),
+				Limit:  opts.limit,
+			}, nil)
+		}
+		dash, finish := tui.Start(opts.baseDir, commandLabel(subcommand, action, opts), os.Stderr)
+		dash.Seed(seedRowsForCommand(subcommand, action, opts, cfg))
+		defer func() { finish(runErr) }()
 		return syncpending.Run(ctx, cfg, syncpending.Options{
 			Entity: opts.entity,
 			ID:     int32(opts.id),
@@ -411,6 +475,9 @@ func run(ctx context.Context, args []string) error {
 			printUsage(os.Stderr)
 			return nil
 		}
+		dash, finish := tui.Start(opts.baseDir, commandLabel(subcommand, action, opts), os.Stderr)
+		dash.Seed(seedRowsForCommand(subcommand, action, opts, cfg))
+		defer func() { finish(runErr) }()
 		linkOpts := cfg.LinkCheck
 		linkOpts.Force = cfg.ForceFull
 		return sharing.CheckLinks(ctx, cfg, model.ShareChannels(), nil, linkOpts)
@@ -431,8 +498,14 @@ func run(ctx context.Context, args []string) error {
 	if isValidGroup {
 		switch action {
 		case "all":
+			dash, finish := tui.Start(opts.baseDir, commandLabel(subcommand, action, opts), os.Stderr)
+			dash.Seed(seedRowsForCommand(subcommand, action, opts, cfg))
+			defer func() { finish(runErr) }()
 			return runGroupAll(ctx, cfg, group)
 		case "fetch":
+			dash, finish := tui.Start(opts.baseDir, commandLabel(subcommand, action, opts), os.Stderr)
+			dash.Seed([]string{subcommand})
+			defer func() { finish(runErr) }()
 			return discord.NewClient(cfg.DiscordBotToken).FetchChannelMessages(ctx, cfg.BaseDir, group, inputArg, outputArg)
 		}
 	}
@@ -443,8 +516,14 @@ func run(ctx context.Context, args []string) error {
 		case "transform":
 			return collections.Transform(ctx, cfg, inputArg, outputArg)
 		case "crawl":
+			dash, finish := tui.Start(opts.baseDir, commandLabel(subcommand, action, opts), os.Stderr)
+			dash.Seed([]string{"db", subcommand})
+			defer func() { finish(runErr) }()
 			return collections.Crawl(ctx, cfg, inputArg, outputArg, nil)
 		case "push":
+			dash, finish := tui.Start(opts.baseDir, commandLabel(subcommand, action, opts), os.Stderr)
+			dash.Seed([]string{"db", subcommand})
+			defer func() { finish(runErr) }()
 			return collections.Push(ctx, cfg, inputArg, nil)
 		}
 	case model.GroupMissing:
@@ -452,6 +531,9 @@ func run(ctx context.Context, args []string) error {
 		case "transform":
 			return missing.Transform(ctx, cfg, inputArg, outputArg)
 		case "push":
+			dash, finish := tui.Start(opts.baseDir, commandLabel(subcommand, action, opts), os.Stderr)
+			dash.Seed([]string{"db", subcommand})
+			defer func() { finish(runErr) }()
 			return missing.Push(ctx, cfg, inputArg, outputArg, nil)
 		}
 	case model.GroupMisc, model.GroupOST, model.GroupUpload:
@@ -460,15 +542,30 @@ func run(ctx context.Context, args []string) error {
 		case "transform":
 			return sharing.Transform(ctx, cfg, ch, inputArg, outputArg)
 		case "download-images":
+			dash, finish := tui.Start(opts.baseDir, commandLabel(subcommand, action, opts), os.Stderr)
+			dash.Seed([]string{subcommand})
+			defer func() { finish(runErr) }()
 			_, err := sharing.DownloadImages(ctx, cfg, ch, inputArg, outputArg)
 			return err
 		case "upload-images":
+			dash, finish := tui.Start(opts.baseDir, commandLabel(subcommand, action, opts), os.Stderr)
+			dash.Seed([]string{subcommand})
+			defer func() { finish(runErr) }()
 			return sharing.UploadImages(ctx, cfg, ch, inputArg, outputArg, "")
 		case "images":
+			dash, finish := tui.Start(opts.baseDir, commandLabel(subcommand, action, opts), os.Stderr)
+			dash.Seed([]string{subcommand})
+			defer func() { finish(runErr) }()
 			return runSharingImages(ctx, cfg, ch, inputArg, outputArg)
 		case "push":
+			dash, finish := tui.Start(opts.baseDir, commandLabel(subcommand, action, opts), os.Stderr)
+			dash.Seed([]string{"db", subcommand})
+			defer func() { finish(runErr) }()
 			return sharing.Push(ctx, cfg, ch, inputArg, nil)
 		case "check-links":
+			dash, finish := tui.Start(opts.baseDir, commandLabel(subcommand, action, opts), os.Stderr)
+			dash.Seed([]string{"db", "links"})
+			defer func() { finish(runErr) }()
 			linkOpts := cfg.LinkCheck
 			linkOpts.Force = cfg.ForceFull
 			return sharing.CheckLinks(ctx, cfg, []model.ShareChannel{ch}, nil, linkOpts)
@@ -478,6 +575,9 @@ func run(ctx context.Context, args []string) error {
 		case "transform":
 			return changelog.Transform(ctx, cfg, inputArg, outputArg)
 		case "push":
+			dash, finish := tui.Start(opts.baseDir, commandLabel(subcommand, action, opts), os.Stderr)
+			dash.Seed([]string{"db", subcommand})
+			defer func() { finish(runErr) }()
 			return changelog.Push(ctx, cfg, inputArg, nil)
 		}
 	}
