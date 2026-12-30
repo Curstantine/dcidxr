@@ -27,14 +27,14 @@
 		"check": "oxlint && oxfmt --check && tsc --noEmit"
 	},
 	"dependencies": {
-		"dotenv": "^18.0.10",
+		"dotenv": "catalog:",
 		"drizzle-kit": "1.0.0-rc.4",
-		"drizzle-orm": "1.0.0-rc.4"
+		"drizzle-orm": "catalog:"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.12",
-		"oxfmt": "^0.84.0",
-		"oxlint": "^1.99.0",
-		"typescript": "^6.0.3"
+		"@types/node": "catalog:",
+		"oxfmt": "catalog:",
+		"oxlint": "catalog:",
+		"typescript": "catalog:"
 	}
 }
