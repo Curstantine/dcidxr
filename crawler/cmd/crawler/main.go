@@ -238,89 +238,105 @@ func allGroupsForRun(includeCollections bool) []model.ChannelGroup {
 	return groups
 }
 
+func waitForCollectionsPush(ctx context.Context, ready <-chan struct{}, group model.ChannelGroup) error {
+	select {
+	case <-ready:
+		return nil
+	default:
+	}
+	slog.Info("waiting for collections push", "group", group)
+	select {
+	case <-ready:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func runAllDAG(ctx context.Context, cfg config.Config, includeCollections bool) error {
 	dc := discord.NewClient(cfg.DiscordBotToken)
 
 	return db.WithPool(ctx, nil, cfg.DatabaseURL, func(pool *pgxpool.Pool) error {
 		groups := allGroupsForRun(includeCollections)
-		// Phase 1: Concurrent Fetch + Transform across selected channels.
-		slog.Info("phase 1: fetch and transform", "channels", len(groups), "includeCollections", includeCollections)
-		g1, ctx1 := errgroup.WithContext(ctx)
-		for _, group := range groups {
-			g1.Go(func() error {
-				if err := fetchIfConfigured(ctx1, cfg, dc, group); err != nil {
-					return fmt.Errorf("%s fetch: %w", group, err)
-				}
+		slog.Info("running channel pipelines concurrently", "channels", len(groups), "includeCollections", includeCollections)
 
-				switch group {
-				case model.GroupCollections:
-					return collections.Transform(ctx1, cfg, "", "")
-				case model.GroupMissing:
-					return missing.Transform(ctx1, cfg, "", "")
-				case model.GroupMisc, model.GroupOST, model.GroupUpload:
-					return sharing.Transform(ctx1, cfg, model.ShareChannel(group), "", "")
-				case model.GroupChangeLog:
-					return changelog.Transform(ctx1, cfg, "", "")
+		g, gctx := errgroup.WithContext(ctx)
+		collectionsPushed := make(chan struct{})
+
+		if includeCollections {
+			g.Go(func() error {
+				if err := fetchIfConfigured(gctx, cfg, dc, model.GroupCollections); err != nil {
+					return fmt.Errorf("%s fetch: %w", model.GroupCollections, err)
 				}
+				if err := collections.Transform(gctx, cfg, "", ""); err != nil {
+					return err
+				}
+				if err := collections.Crawl(gctx, cfg, "", "", pool); err != nil {
+					return err
+				}
+				if err := collections.Push(gctx, cfg, "", pool); err != nil {
+					return err
+				}
+				close(collectionsPushed)
 				return nil
 			})
-		}
-		if err := g1.Wait(); err != nil {
-			return err
-		}
 
-		// Phase 2: Concurrent MEGA crawl (optional) + sharing image download/upload pipelines.
-		if includeCollections {
-			slog.Info("phase 2: MEGA crawl and sharing image pipelines")
-		} else {
-			slog.Info("phase 2: sharing image pipelines")
-		}
-		g2, ctx2 := errgroup.WithContext(ctx)
-		if includeCollections {
-			g2.Go(func() error {
-				return collections.Crawl(ctx2, cfg, "", "", pool)
-			})
-		}
-		for _, channel := range model.ShareChannels() {
-			g2.Go(func() error {
-				if !cfg.R2.Configured() {
-					slog.Info("skipping image download/upload (R2 env vars not configured)", "channel", channel)
-					return nil
+			g.Go(func() error {
+				if err := fetchIfConfigured(gctx, cfg, dc, model.GroupMissing); err != nil {
+					return fmt.Errorf("%s fetch: %w", model.GroupMissing, err)
 				}
-				return runSharingImages(ctx2, cfg, channel, "", "")
+				if err := missing.Transform(gctx, cfg, "", ""); err != nil {
+					return err
+				}
+				if err := waitForCollectionsPush(gctx, collectionsPushed, model.GroupMissing); err != nil {
+					return err
+				}
+				return missing.Push(gctx, cfg, "", "", pool)
+			})
+
+			g.Go(func() error {
+				if err := fetchIfConfigured(gctx, cfg, dc, model.GroupChangeLog); err != nil {
+					return fmt.Errorf("%s fetch: %w", model.GroupChangeLog, err)
+				}
+				if err := changelog.Transform(gctx, cfg, "", ""); err != nil {
+					return err
+				}
+				if err := waitForCollectionsPush(gctx, collectionsPushed, model.GroupChangeLog); err != nil {
+					return err
+				}
+				return changelog.Push(gctx, cfg, "", pool)
 			})
 		}
-		if err := g2.Wait(); err != nil {
-			return err
-		}
 
-		// Phase 3: Push collections first (when included, so circle_id lookup is fresh), then all downstream tables concurrently.
-		slog.Info("phase 3: database sync", "includeCollections", includeCollections)
-		if includeCollections {
-			if err := collections.Push(ctx, cfg, "", pool); err != nil {
-				return err
-			}
-		}
-
-		g3, ctx3 := errgroup.WithContext(ctx)
-		if includeCollections {
-			g3.Go(func() error { return missing.Push(ctx3, cfg, "", "", pool) })
-		}
 		for _, ch := range model.ShareChannels() {
-			g3.Go(func() error { return sharing.Push(ctx3, cfg, ch, "", pool) })
+			g.Go(func() error {
+				group := model.ChannelGroup(ch)
+				if err := fetchIfConfigured(gctx, cfg, dc, group); err != nil {
+					return fmt.Errorf("%s fetch: %w", group, err)
+				}
+				if err := sharing.Transform(gctx, cfg, ch, "", ""); err != nil {
+					return err
+				}
+				if cfg.R2.Configured() {
+					if err := runSharingImages(gctx, cfg, ch, "", ""); err != nil {
+						return err
+					}
+				} else {
+					slog.Info("skipping image download/upload (R2 env vars not configured)", "channel", ch)
+				}
+				return sharing.Push(gctx, cfg, ch, "", pool)
+			})
 		}
-		if includeCollections {
-			g3.Go(func() error { return changelog.Push(ctx3, cfg, "", pool) })
-		}
-		if err := g3.Wait(); err != nil {
+
+		if err := g.Wait(); err != nil {
 			return err
 		}
 
 		if cfg.SkipLinkCheck {
-			slog.Info("skipping phase 4 sharing link check (--skip-link-check)")
+			slog.Info("skipping sharing link check (--skip-link-check)")
 			return nil
 		}
-		slog.Info("phase 4: sharing download link verification")
+		slog.Info("running sharing download link verification")
 		linkOpts := cfg.LinkCheck
 		linkOpts.Force = false
 		return sharing.CheckLinks(ctx, cfg, model.ShareChannels(), pool, linkOpts)

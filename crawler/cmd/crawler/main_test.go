@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -118,5 +120,28 @@ func TestAllGroupsForRun(t *testing.T) {
 	wantFull := model.AllGroups()
 	if !slices.Equal(fullGroups, wantFull) {
 		t.Fatalf("allGroupsForRun(true) = %v, want %v", fullGroups, wantFull)
+	}
+}
+
+func TestWaitForCollectionsPush(t *testing.T) {
+	closed := make(chan struct{})
+	close(closed)
+	if err := waitForCollectionsPush(t.Context(), closed, model.GroupMissing); err != nil {
+		t.Fatalf("closed channel returned error = %v", err)
+	}
+
+	delayed := make(chan struct{})
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		close(delayed)
+	}()
+	if err := waitForCollectionsPush(t.Context(), delayed, model.GroupChangeLog); err != nil {
+		t.Fatalf("delayed channel returned error = %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := waitForCollectionsPush(ctx, make(chan struct{}), model.GroupMissing); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled context error = %v, want %v", err, context.Canceled)
 	}
 }
