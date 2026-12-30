@@ -54,7 +54,7 @@ func isRetryableMegaLoadError(err error) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
 }
 
-func fetchReleasesFromLink(ctx context.Context, client *mega.Client, link string, maxCovers int) ([]model.Release, error) {
+func fetchReleasesFromLink(ctx context.Context, client *mega.Client, link string) ([]model.Release, error) {
 	attempts := 0
 	root, err := work.DoValue(ctx, work.RetryOptions{
 		MaxAttempts: megaLoadMaxAttempts,
@@ -76,7 +76,7 @@ func fetchReleasesFromLink(ctx context.Context, client *mega.Client, link string
 		return nil, fmt.Errorf("failed to load MEGA folder after %d attempt%s (%s): %w", attempts, plural, link, err)
 	}
 
-	return extractReleasesFromNodeWithMaxCovers(root, link, maxCovers), nil
+	return extractReleasesFromNode(root, link), nil
 }
 
 type linkTask struct {
@@ -189,10 +189,6 @@ func Crawl(ctx context.Context, cfg config.Config, inputArg, outputArg string, e
 	accums := make([]accum, len(input.Groups))
 
 	if totalLinks > 0 {
-		maxCovers := cfg.MaxCovers
-		if maxCovers <= 0 {
-			maxCovers = DefaultMaxCoversPerRelease
-		}
 		client := mega.NewClient()
 		var processed atomic.Int64
 
@@ -200,7 +196,7 @@ func Crawl(ctx context.Context, cfg config.Config, inputArg, outputArg string, e
 			n := processed.Add(1)
 			slog.Info("crawling MEGA link", "progress", n, "total", totalLinks, "circle", task.circle, "link", task.link)
 
-			releases, err := fetchReleasesFromLink(ctx, client, task.link, maxCovers)
+			releases, err := fetchReleasesFromLink(ctx, client, task.link)
 			if err != nil {
 				return linkResult{
 					groupIndex: task.groupIndex,

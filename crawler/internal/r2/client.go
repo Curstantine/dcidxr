@@ -5,9 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
-	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -19,8 +17,6 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"github.com/aws/smithy-go"
 )
 
 const CoversPrefix = "covers/"
@@ -97,45 +93,6 @@ func (c *Client) ListKeysByPrefix(ctx context.Context, prefix string) (map[strin
 	}
 
 	return keys, nil
-}
-
-func isS3NotFound(err error) bool {
-	if err == nil {
-		return false
-	}
-	if _, ok := errors.AsType[*s3types.NotFound](err); ok {
-		return true
-	}
-	if _, ok := errors.AsType[*s3types.NoSuchKey](err); ok {
-		return true
-	}
-	if apiErr, ok := errors.AsType[smithy.APIError](err); ok {
-		switch apiErr.ErrorCode() {
-		case "NotFound", "NoSuchKey":
-			return true
-		}
-	}
-	if respErr, ok := errors.AsType[interface {
-		error
-		HTTPStatusCode() int
-	}](err); ok {
-		return respErr.HTTPStatusCode() == http.StatusNotFound
-	}
-	return false
-}
-
-func (c *Client) HeadObjectExists(ctx context.Context, key string) (bool, error) {
-	_, err := c.s3.HeadObject(ctx, &s3.HeadObjectInput{
-		Bucket: aws.String(c.Bucket),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		if isS3NotFound(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
 }
 
 func (c *Client) UploadObject(ctx context.Context, key string, body []byte, contentType string) error {

@@ -100,9 +100,9 @@ const (
 type ServerMetaKey string
 
 const (
-	MetaLastCrawled          ServerMetaKey = "last_crawled"
-	MetaLastIndexed          ServerMetaKey = "last_indexed"
-	MetaLastMissingIndexed   ServerMetaKey = "last_missing_indexed"
+	MetaLastCrawled            ServerMetaKey = "last_crawled"
+	MetaLastIndexed            ServerMetaKey = "last_indexed"
+	MetaLastMissingIndexed     ServerMetaKey = "last_missing_indexed"
 	MetaLastMiscIndexed        ServerMetaKey = "last_misc_indexed"
 	MetaLastOSTIndexed         ServerMetaKey = "last_ost_indexed"
 	MetaLastUploadIndexed      ServerMetaKey = "last_upload_indexed"
@@ -110,7 +110,7 @@ const (
 	MetaLastOSTLinksChecked    ServerMetaKey = "last_ost_links_checked"
 	MetaLastUploadLinksChecked ServerMetaKey = "last_upload_links_checked"
 	MetaLastChangeLogIndexed   ServerMetaKey = "last_change_log_indexed"
-	MetaStatusAnnouncement   ServerMetaKey = "status_announcement"
+	MetaStatusAnnouncement     ServerMetaKey = "status_announcement"
 )
 
 type SyncEntityType string
@@ -196,21 +196,12 @@ type ReleaseFile struct {
 	SizeBytes int64  `json:"sizeBytes"`
 }
 
-type CoverCandidate struct {
-	FolderID  string `json:"folderId"`
-	Handle    string `json:"handle"`
-	FileName  string `json:"fileName"`
-	SizeBytes int64  `json:"sizeBytes"`
-	Key       string `json:"key"`
-}
-
 type Release struct {
-	Name      string           `json:"name"`
-	Link      string           `json:"link"`
-	Directory bool             `json:"directory"`
-	SizeBytes int64            `json:"sizeBytes"`
-	Files     []ReleaseFile    `json:"files"`
-	Covers    []CoverCandidate `json:"covers,omitempty"`
+	Name      string        `json:"name"`
+	Link      string        `json:"link"`
+	Directory bool          `json:"directory"`
+	SizeBytes int64         `json:"sizeBytes"`
+	Files     []ReleaseFile `json:"files"`
 }
 
 type CrawledGroup struct {
@@ -335,15 +326,6 @@ type DownloadedImageRecord struct {
 	LocalPath         string `json:"localPath"`
 	SizeBytes         int64  `json:"sizeBytes"`
 	OriginalSizeBytes int64  `json:"originalSizeBytes"`
-}
-
-type CollectionCoversManifestPayload struct {
-	Images map[string]DownloadedImageRecord    `json:"images"`
-	Errors map[string]ImageDownloadErrorRecord `json:"errors"`
-}
-
-type CollectionCoversIndexPayload struct {
-	CoversByReleaseLink map[string][]string `json:"coversByReleaseLink"`
 }
 
 type ImageDownloadErrorRecord struct {

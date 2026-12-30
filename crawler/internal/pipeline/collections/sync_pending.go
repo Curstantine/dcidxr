@@ -6,16 +6,13 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
 	"github.com/Curstantine/dcidxr/crawler/internal/db"
-	"github.com/Curstantine/dcidxr/crawler/internal/imaging"
 	"github.com/Curstantine/dcidxr/crawler/internal/mega"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
-	"github.com/Curstantine/dcidxr/crawler/internal/r2"
 	"github.com/Curstantine/dcidxr/crawler/internal/work"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,199 +25,6 @@ import (
 type SyncPendingOptions struct {
 	CircleID int32
 	Limit    int
-}
-
-func selectReleasesForCoverSync(
-	releases []model.Release,
-	existing []existingReleaseRow,
-	forceFull bool,
-) (toFetch []model.Release, preservedByLink map[string][]string) {
-	existingByLink := make(map[string]existingReleaseRow, len(existing))
-	for _, r := range existing {
-		existingByLink[r.MegaLink] = r
-	}
-	preservedByLink = make(map[string][]string, len(existing))
-
-	for _, rel := range releases {
-		prev, exists := existingByLink[rel.Link]
-		if exists && len(prev.Images) > 0 && !forceFull {
-			preservedByLink[rel.Link] = prev.Images
-			continue
-		}
-		if exists && len(prev.Images) > 0 {
-			preservedByLink[rel.Link] = prev.Images
-		}
-		if len(rel.Covers) > 0 {
-			toFetch = append(toFetch, rel)
-		}
-	}
-	return toFetch, preservedByLink
-}
-
-func buildSyncedCoversMap(
-	toFetch []model.Release,
-	preservedByLink map[string][]string,
-	uploadedByTaskKey map[string]string,
-) map[string][]string {
-	out := make(map[string][]string, len(preservedByLink)+len(toFetch))
-	for link, imgs := range preservedByLink {
-		out[link] = imgs
-	}
-	for _, rel := range toFetch {
-		var keys []string
-		for _, c := range rel.Covers {
-			key, ok := uploadedByTaskKey[coverTaskKey(c.FolderID, c.Handle)]
-			if !ok || key == "" {
-				continue
-			}
-			if !slices.Contains(keys, key) {
-				keys = append(keys, key)
-			}
-		}
-		if len(keys) > 0 {
-			out[rel.Link] = keys
-		}
-	}
-	return out
-}
-
-func syncCoversForPendingReleases(
-	ctx context.Context,
-	cfg config.Config,
-	megaClient *mega.Client,
-	releases []model.Release,
-	existing []existingReleaseRow,
-) (hasCoversIndex bool, coversByReleaseLink map[string][]string) {
-	if cfg.SkipCovers || !cfg.R2.Configured() {
-		return false, nil
-	}
-
-	toFetch, preservedByLink := selectReleasesForCoverSync(releases, existing, cfg.ForceFull)
-	if len(toFetch) == 0 {
-		return true, preservedByLink
-	}
-
-	r2Client, err := r2.NewClient(ctx, cfg.R2)
-	if err != nil {
-		slog.Warn("failed initializing R2 client for pending cover sync; preserving existing images", "err", err)
-		return false, nil
-	}
-
-	var tasks []coverDownloadTask
-	seenTasks := make(map[string]struct{})
-	for _, rel := range toFetch {
-		for _, c := range rel.Covers {
-			tk := coverTaskKey(c.FolderID, c.Handle)
-			if _, dup := seenTasks[tk]; dup {
-				continue
-			}
-			seenTasks[tk] = struct{}{}
-			tasks = append(tasks, coverDownloadTask{
-				taskKey:   tk,
-				candidate: c,
-			})
-		}
-	}
-	if len(tasks) == 0 {
-		return true, preservedByLink
-	}
-
-	var (
-		mu                sync.Mutex
-		uploadedByTaskKey = make(map[string]string, len(tasks))
-		knownR2Keys       = make(map[string]struct{})
-		quotaHit          atomic.Bool
-		uploadedCount     atomic.Int64
-		reusedCount       atomic.Int64
-		failedCount       atomic.Int64
-	)
-
-	dlCtx, cancelDL := context.WithCancel(ctx)
-	defer cancelDL()
-
-	_ = work.ForEach(dlCtx, tasks, coverDownloadConcurrency, func(wctx context.Context, t coverDownloadTask) error {
-		if quotaHit.Load() || wctx.Err() != nil {
-			return nil
-		}
-
-		rawKey, err := mega.DecodeBase64(t.candidate.Key)
-		if err != nil {
-			failedCount.Add(1)
-			slog.Warn("pending cover sync: invalid cover key", "cover", t.taskKey, "err", err)
-			return nil
-		}
-
-		rawBytes, err := megaClient.DownloadFolderFile(wctx, t.candidate.FolderID, t.candidate.Handle, rawKey, maxCoverDownloadBytes)
-		if err != nil {
-			if errors.Is(err, mega.ErrBandwidthQuota) || errors.Is(err, mega.ErrHashcash) {
-				if quotaHit.CompareAndSwap(false, true) {
-					slog.Warn("pending cover sync: stopping due to MEGA quota/challenge; preserving partial results", "err", err)
-					cancelDL()
-				}
-				return nil
-			}
-			if wctx.Err() != nil {
-				return nil
-			}
-			failedCount.Add(1)
-			slog.Warn("pending cover sync: download failed", "cover", t.taskKey, "file", t.candidate.FileName, "err", err)
-			return nil
-		}
-
-		optimized, err := imaging.OptimizeToWebP(rawBytes)
-		if err != nil {
-			failedCount.Add(1)
-			slog.Warn("pending cover sync: optimize failed", "cover", t.taskKey, "file", t.candidate.FileName, "err", err)
-			return nil
-		}
-
-		sha := r2.HashBytesSHA256(optimized)
-		r2Key := r2.BuildContentAddressedKey(sha)
-
-		mu.Lock()
-		_, alreadyKnown := knownR2Keys[r2Key]
-		mu.Unlock()
-
-		if !alreadyKnown {
-			exists, headErr := r2Client.HeadObjectExists(wctx, r2Key)
-			if headErr != nil {
-				failedCount.Add(1)
-				slog.Warn("pending cover sync: R2 head failed", "key", r2Key, "err", headErr)
-				return nil
-			}
-			if !exists {
-				if putErr := r2Client.UploadObject(wctx, r2Key, optimized, "image/webp"); putErr != nil {
-					failedCount.Add(1)
-					slog.Warn("pending cover sync: R2 upload failed", "key", r2Key, "err", putErr)
-					return nil
-				}
-				uploadedCount.Add(1)
-			} else {
-				reusedCount.Add(1)
-			}
-			mu.Lock()
-			knownR2Keys[r2Key] = struct{}{}
-			mu.Unlock()
-		} else {
-			reusedCount.Add(1)
-		}
-
-		mu.Lock()
-		uploadedByTaskKey[t.taskKey] = r2Key
-		mu.Unlock()
-		return nil
-	})
-
-	slog.Info("synced covers for pending collections",
-		"releases", len(toFetch),
-		"candidates", len(tasks),
-		"uploaded", uploadedCount.Load(),
-		"reused", reusedCount.Load(),
-		"failed", failedCount.Load(),
-		"quotaStopped", quotaHit.Load(),
-	)
-
-	return true, buildSyncedCoversMap(toFetch, preservedByLink, uploadedByTaskKey)
 }
 
 type pendingCircleRow struct {
@@ -459,10 +263,6 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 		}
 
 		if len(tasks) > 0 {
-			maxCovers := cfg.MaxCovers
-			if maxCovers <= 0 {
-				maxCovers = DefaultMaxCoversPerRelease
-			}
 			client := mega.NewClient()
 			totalLinks := len(tasks)
 			var processed atomic.Int64
@@ -478,7 +278,7 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 				n := processed.Add(1)
 				slog.Info("crawling targeted MEGA link", "progress", n, "total", totalLinks, "circle", task.circle, "link", task.link)
 
-				releases, err := fetchReleasesFromLink(ctx, client, task.link, maxCovers)
+				releases, err := fetchReleasesFromLink(ctx, client, task.link)
 				return targetedLinkResult{
 					groupIndex: task.groupIndex,
 					link:       task.link,
@@ -595,28 +395,6 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 			syncErrs = append(syncErrs, fmt.Errorf("circle %d (%s): %w", a.row.id, a.row.name, joined))
 		}
 
-		// Sync covers for newly added / coverless releases (or all when --force-full) if R2 is configured.
-		var (
-			hasCoversIndex      bool
-			coversByReleaseLink map[string][]string
-		)
-		if len(succeededIndices) > 0 && !cfg.SkipCovers && cfg.R2.Configured() {
-			var coverReleases []model.Release
-			var coverExisting []existingReleaseRow
-			for _, idx := range succeededIndices {
-				a := &accums[idx]
-				coverReleases = append(coverReleases, a.releases...)
-				coverExisting = append(coverExisting, releasesByCircle[a.row.id]...)
-			}
-			hasCoversIndex, coversByReleaseLink = syncCoversForPendingReleases(
-				ctx,
-				cfg,
-				mega.NewClient(),
-				coverReleases,
-				coverExisting,
-			)
-		}
-
 		// Diff and tokenize succeeded circles concurrently before applying DB transactions.
 		type preparedSucceeded struct {
 			idx    int
@@ -626,7 +404,7 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 		}
 		succeededPrepared, err := work.Map(ctx, succeededIndices, prepConcurrency, func(_ context.Context, idx int) (preparedSucceeded, error) {
 			a := &accums[idx]
-			diff := diffReleasesAndTracks(a.row.id, a.releases, releasesByCircle[a.row.id], tracksByRelease, hasCoversIndex, coversByReleaseLink)
+			diff := diffReleasesAndTracks(a.row.id, a.releases, releasesByCircle[a.row.id], tracksByRelease)
 			releaseNames := make([]string, len(a.releases))
 			var trackNames []string
 			for i, r := range a.releases {

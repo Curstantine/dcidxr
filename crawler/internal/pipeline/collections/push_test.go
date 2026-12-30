@@ -51,7 +51,7 @@ func TestPlanCircleSyncSkipsUnnecessaryTrackAndSearchRebuilds(t *testing.T) {
 		},
 	}
 
-	plan, err := planCircleSync(group, existingCircle, existingReleases, tracksByRelease, false, false, nil)
+	plan, err := planCircleSync(group, existingCircle, existingReleases, tracksByRelease, false)
 	if err != nil {
 		t.Fatalf("planCircleSync error: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestPlanCircleSyncSkipsUnnecessaryTrackAndSearchRebuilds(t *testing.T) {
 			},
 		},
 	}
-	planRenamed, err := planCircleSync(groupRenamed, existingCircle, existingReleases, tracksByRelease, false, false, nil)
+	planRenamed, err := planCircleSync(groupRenamed, existingCircle, existingReleases, tracksByRelease, false)
 	if err != nil {
 		t.Fatalf("planCircleSync renamed error: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestModifiedAtBackfill(t *testing.T) {
 		},
 	}
 
-	plan, err := planCircleSync(group, existing, nil, nil, false, false, nil)
+	plan, err := planCircleSync(group, existing, nil, nil, false)
 	if err != nil {
 		t.Fatalf("planCircleSync backfill error: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestModifiedAtBackfill(t *testing.T) {
 	parsedModAt := time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)
 	existing.modifiedAt = &parsedModAt
 	existing.createdAt = parsedModAt
-	plan, err = planCircleSync(group, existing, nil, nil, false, false, nil)
+	plan, err = planCircleSync(group, existing, nil, nil, false)
 	if err != nil {
 		t.Fatalf("planCircleSync unchanged error: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestModifiedAtBackfill(t *testing.T) {
 		t.Fatalf("expected nil plan when modifiedAt already matches, got %+v", plan)
 	}
 
-	plan, err = planCircleSync(group, existing, nil, nil, true, false, nil)
+	plan, err = planCircleSync(group, existing, nil, nil, true)
 	if err != nil {
 		t.Fatalf("planCircleSync isNew error: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestPlanCircleSyncEmptyLinksAndReleases(t *testing.T) {
 		t.Fatalf("normalizeCircle error: %v", err)
 	}
 
-	plan, err := planCircleSync(norm, existingCircleRow{}, nil, nil, true, false, nil)
+	plan, err := planCircleSync(norm, existingCircleRow{}, nil, nil, true)
 	if err != nil {
 		t.Fatalf("planCircleSync isNew error: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestPlanCircleSyncEmptyLinksAndReleases(t *testing.T) {
 		},
 	}
 
-	plan, err = planCircleSync(norm, existing, existingRels, map[int32][]string{}, false, false, nil)
+	plan, err = planCircleSync(norm, existing, existingRels, map[int32][]string{}, false)
 	if err != nil {
 		t.Fatalf("planCircleSync transition error: %v", err)
 	}
@@ -295,7 +295,7 @@ func TestMatchExistingCirclesAndRenamePlan(t *testing.T) {
 	if !ok || row16.id != 10 {
 		t.Fatalf("expected 16次元レコード rename match id=10, got ok=%v row=%+v", ok, row16)
 	}
-	plan, err := planCircleSync(circles[0], row16, nil, nil, false, false, nil)
+	plan, err := planCircleSync(circles[0], row16, nil, nil, false)
 	if err != nil {
 		t.Fatalf("planCircleSync rename error: %v", err)
 	}
@@ -336,7 +336,7 @@ func TestDiffReleasesCapturesDeletedNamesForNotificationFiltering(t *testing.T) 
 		{Name: "[C105] Truly New Album", Link: "https://mega.nz/folder/new#2/folder/c"},
 	}
 
-	diff := diffReleasesAndTracks(7, incoming, existing, map[int32][]string{}, false, nil)
+	diff := diffReleasesAndTracks(7, incoming, existing, map[int32][]string{})
 	if !slices.Equal(diff.toDeleteNames, []string{"[C103] Existing Album"}) {
 		t.Fatalf("toDeleteNames = %v, want [[C103] Existing Album]", diff.toDeleteNames)
 	}
@@ -366,7 +366,7 @@ func TestPlanCircleSyncMegaLinksOrderInsensitive(t *testing.T) {
 		},
 	}
 
-	plan, err := planCircleSync(group, existing, nil, nil, false, false, nil)
+	plan, err := planCircleSync(group, existing, nil, nil, false)
 	if err != nil {
 		t.Fatalf("planCircleSync error: %v", err)
 	}

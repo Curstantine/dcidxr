@@ -33,16 +33,13 @@ func isHelpToken(s string) bool {
 
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, `Usage:
-  crawler [--dir <path>] [--include-collections] [--force-full] [--skip-link-check] [--skip-images] [--max-images <n>] [--skip-notifications] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] all
+  crawler [--dir <path>] [--include-collections] [--force-full] [--skip-link-check] [--skip-notifications] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] all
   crawler [--dir <path>] [--entity <all|collections|missing|change-log|sharing|misc|ost|upload|requests>] [--id <id>] [--force-full] [--skip-link-check] [--skip-notifications] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] sync-pending
   crawler [--dir <path>] [--force-full] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] check-links
-  crawler [--dir <path>] [--force-full] [--skip-images] [--max-images <n>] [--skip-notifications] collections all
+  crawler [--dir <path>] [--force-full] [--skip-notifications] collections all
   crawler [--dir <path>] collections fetch [outputPath] [channelId]
   crawler [--dir <path>] collections transform [inputPath] [outputPath]
-  crawler [--dir <path>] [--force-full] [--max-images <n>] collections crawl [inputPath] [outputPath]
-  crawler [--dir <path>] collections download-images [inputPath] [manifestPath]
-  crawler [--dir <path>] collections upload-images [inputPath] [outputPath]
-  crawler [--dir <path>] collections images [inputPath] [outputPath]
+  crawler [--dir <path>] [--force-full] collections crawl [inputPath] [outputPath]
   crawler [--dir <path>] [--force-full] [--skip-notifications] collections push [inputPath]
   crawler [--dir <path>] [--force-full] missing all
   crawler [--dir <path>] missing fetch [outputPath] [channelId]
@@ -68,16 +65,14 @@ type cliOptions struct {
 	forceFull          bool
 	skipLinkCheck      bool
 	skipNotifications  bool
-	skipCovers         bool
-	maxCovers          int
 	recheckDead        bool
-	aliveTTL          time.Duration
-	unknownTTL        time.Duration
-	limit             int
-	entity            string
-	id                int
-	positional        []string
-	showHelp          bool
+	aliveTTL           time.Duration
+	unknownTTL         time.Duration
+	limit              int
+	entity             string
+	id                 int
+	positional         []string
+	showHelp           bool
 }
 
 func parseCLIArgs(args []string) (cliOptions, error) {
@@ -96,8 +91,6 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 	forceFullFlag := fs.Bool("force-full", false, "ignore modified_at timestamps and perform a full sync")
 	skipLinkCheckFlag := fs.Bool("skip-link-check", false, "skip incremental link checking in 'all' or 'sync-pending' runs")
 	skipNotificationsFlag := fs.Bool("skip-notifications", false, "skip inserting and dispatching release notifications")
-	skipCoversFlag := fs.Bool("skip-images", false, "skip collection image download/upload in 'all' or 'collections all' runs")
-	maxCoversFlag := fs.Int("max-images", collections.DefaultMaxCoversPerRelease, "maximum number of cover images extracted per collection release")
 	recheckDeadFlag := fs.Bool("recheck-dead", false, "re-check links previously marked dead")
 	aliveTTLFlag := fs.Duration("alive-ttl", linkcheck.DefaultAliveTTL, "TTL before re-checking alive links")
 	unknownTTLFlag := fs.Duration("unknown-ttl", linkcheck.DefaultUnknownTTL, "TTL before re-checking unknown links")
@@ -130,8 +123,6 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 		forceFull:          *forceFullFlag,
 		skipLinkCheck:      *skipLinkCheckFlag,
 		skipNotifications:  *skipNotificationsFlag,
-		skipCovers:         *skipCoversFlag,
-		maxCovers:          *maxCoversFlag,
 		recheckDead:        *recheckDeadFlag,
 		aliveTTL:           *aliveTTLFlag,
 		unknownTTL:         *unknownTTLFlag,
@@ -159,14 +150,6 @@ func runSharingImages(ctx context.Context, cfg config.Config, ch model.ShareChan
 	return sharing.UploadImages(ctx, cfg, ch, inputArg, outputArg, manifestPath)
 }
 
-func runCollectionCovers(ctx context.Context, cfg config.Config, inputArg, outputArg string) error {
-	manifestPath, err := collections.DownloadCovers(ctx, cfg, inputArg, "")
-	if err != nil {
-		return err
-	}
-	return collections.UploadCovers(ctx, cfg, inputArg, outputArg, manifestPath)
-}
-
 func runGroupAll(ctx context.Context, cfg config.Config, group model.ChannelGroup) error {
 	dc := discord.NewClient(cfg.DiscordBotToken)
 
@@ -184,16 +167,6 @@ func runGroupAll(ctx context.Context, cfg config.Config, group model.ChannelGrou
 			slog.Info("running collections crawl")
 			if err := collections.Crawl(ctx, cfg, "", "", pool); err != nil {
 				return err
-			}
-			if cfg.R2.Configured() && !cfg.SkipCovers {
-				slog.Info("running collections images")
-				if err := runCollectionCovers(ctx, cfg, "", ""); err != nil {
-					return err
-				}
-			} else if cfg.SkipCovers {
-				slog.Info("skipping collection image download/upload (--skip-images)")
-			} else {
-				slog.Info("skipping collection image download/upload (R2 env vars not configured)")
 			}
 			slog.Info("running collections push")
 			return collections.Push(ctx, cfg, "", pool)
@@ -291,15 +264,6 @@ func runAllDAG(ctx context.Context, cfg config.Config, includeCollections bool) 
 				}
 				if err := collections.Crawl(gctx, cfg, "", "", pool); err != nil {
 					return err
-				}
-				if cfg.R2.Configured() && !cfg.SkipCovers {
-					if err := runCollectionCovers(gctx, cfg, "", ""); err != nil {
-						return err
-					}
-				} else if cfg.SkipCovers {
-					slog.Info("skipping collection image download/upload (--skip-images)")
-				} else {
-					slog.Info("skipping collection image download/upload (R2 env vars not configured)")
 				}
 				if err := collections.Push(gctx, cfg, "", pool); err != nil {
 					return err
@@ -442,8 +406,6 @@ func run(ctx context.Context, args []string) error {
 	cfg.ForceFull = opts.forceFull
 	cfg.SkipLinkCheck = opts.skipLinkCheck
 	cfg.SkipNotifications = opts.skipNotifications
-	cfg.SkipCovers = opts.skipCovers
-	cfg.MaxCovers = opts.maxCovers
 	cfg.LinkCheck.RecheckDead = opts.recheckDead
 	cfg.LinkCheck.AliveTTL = opts.aliveTTL
 	cfg.LinkCheck.UnknownTTL = opts.unknownTTL
@@ -530,19 +492,6 @@ func run(ctx context.Context, args []string) error {
 		case "crawl":
 			return withDashboard(opts.baseDir, label, []string{"db", subcommand}, func() error {
 				return collections.Crawl(ctx, cfg, inputArg, outputArg, nil)
-			})
-		case "download-images":
-			return withDashboard(opts.baseDir, label, []string{subcommand}, func() error {
-				_, err := collections.DownloadCovers(ctx, cfg, inputArg, outputArg)
-				return err
-			})
-		case "upload-images":
-			return withDashboard(opts.baseDir, label, []string{subcommand}, func() error {
-				return collections.UploadCovers(ctx, cfg, inputArg, outputArg, "")
-			})
-		case "images":
-			return withDashboard(opts.baseDir, label, []string{subcommand}, func() error {
-				return runCollectionCovers(ctx, cfg, inputArg, outputArg)
 			})
 		case "push":
 			return withDashboard(opts.baseDir, label, []string{"db", subcommand}, func() error {

@@ -268,9 +268,6 @@ func TestLoadPublicNodeErrBadKeyAndChildren(t *testing.T) {
 	if node.Children[0].Name != "01.flac" {
 		t.Errorf("child[0].Name = %q, want 01.flac", node.Children[0].Name)
 	}
-	if !bytes.Equal(node.Children[0].Key, childKey) {
-		t.Errorf("child[0].Key = %x, want %x", node.Children[0].Key, childKey)
-	}
 
 	if _, err := client.LoadPublicNode(t.Context(), "https://mega.nz/file/aliveFile#"+wrongKeyB64); !errors.Is(err, ErrBadKey) {
 		t.Errorf("wrong file key err = %v, want ErrBadKey", err)
@@ -305,69 +302,5 @@ func TestAPIRequestOversizedResponseRejected(t *testing.T) {
 	client := NewClientWithGateway(srv.Client(), srv.URL)
 	if _, err := client.apiRequest(t.Context(), fileRequest{Action: "g", Public: "big"}, nil); err == nil {
 		t.Fatal("expected oversized MEGA response to return an error")
-	}
-}
-
-func TestDownloadFolderFile(t *testing.T) {
-	// 32-byte MEGA file key: first 16 XOR second 16 = AES-128 key; bytes 16..24 = CTR nonce.
-	rawKey := []byte("0123456789abcdefNONCE123MAC12345")
-	aesKey, err := unmergeKeyMac(rawKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plaintext := []byte("fake-cover-image-bytes-for-ctr-round-trip-1234567890")
-	block, err := aes.NewCipher(aesKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var iv [aes.BlockSize]byte
-	copy(iv[:8], rawKey[16:24])
-	ciphertext := make([]byte, len(plaintext))
-	cipher.NewCTR(block, iv[:]).XORKeyStream(ciphertext, plaintext)
-
-	var srvURL string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/cs":
-			var reqs []map[string]any
-			_ = json.NewDecoder(r.Body).Decode(&reqs)
-			handle, _ := reqs[0]["n"].(string)
-			switch handle {
-			case "ok":
-				_ = json.NewEncoder(w).Encode([]any{map[string]any{"s": len(ciphertext), "g": srvURL + "/dl/ok"}})
-			case "quota":
-				_ = json.NewEncoder(w).Encode([]any{map[string]any{"s": len(ciphertext), "g": srvURL + "/dl/quota"}})
-			case "apiQuota":
-				_ = json.NewEncoder(w).Encode([]any{-17})
-			case "big":
-				_ = json.NewEncoder(w).Encode([]any{map[string]any{"s": 1000, "g": srvURL + "/dl/ok"}})
-			}
-		case "/dl/ok":
-			_, _ = w.Write(ciphertext)
-		case "/dl/quota":
-			w.WriteHeader(509)
-		}
-	}))
-	srvURL = srv.URL
-	defer srv.Close()
-
-	client := NewClientWithGateway(srv.Client(), srv.URL)
-
-	got, err := client.DownloadFolderFile(t.Context(), "FOLDER1", "ok", rawKey, 1024)
-	if err != nil {
-		t.Fatalf("DownloadFolderFile failed: %v", err)
-	}
-	if !bytes.Equal(got, plaintext) {
-		t.Fatalf("got %q, want %q", got, plaintext)
-	}
-
-	if _, err := client.DownloadFolderFile(t.Context(), "FOLDER1", "quota", rawKey, 1024); !errors.Is(err, ErrBandwidthQuota) {
-		t.Errorf("HTTP 509 err = %v, want ErrBandwidthQuota", err)
-	}
-	if _, err := client.DownloadFolderFile(t.Context(), "FOLDER1", "apiQuota", rawKey, 1024); !errors.Is(err, ErrBandwidthQuota) {
-		t.Errorf("API -17 err = %v, want ErrBandwidthQuota", err)
-	}
-	if _, err := client.DownloadFolderFile(t.Context(), "FOLDER1", "big", rawKey, 500); err == nil {
-		t.Error("expected oversized file rejection")
 	}
 }

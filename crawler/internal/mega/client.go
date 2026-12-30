@@ -38,9 +38,6 @@ var ErrBadKey = errors.New("mega: invalid or mismatched decryption key")
 // ErrNodeNotFound indicates a referenced child node was not found inside the public folder.
 var ErrNodeNotFound = errors.New("mega: node (file or folder) not found in folder")
 
-// ErrBandwidthQuota indicates MEGA rejected a download due to bandwidth quota exhaustion.
-var ErrBandwidthQuota = errors.New("mega: bandwidth quota exceeded")
-
 // ErrEmptyFolder indicates a public MEGA folder contains no files.
 var ErrEmptyFolder = errors.New("mega: folder contains no files")
 
@@ -97,20 +94,12 @@ type Node struct {
 	Name       string
 	Size       int64
 	Directory  bool
-	Key        []byte
 	Children   []*Node
 }
 
 type fileRequest struct {
 	Action string `json:"a"`
 	Public string `json:"p"`
-}
-
-type fileDownloadRequest struct {
-	Action string `json:"a"`
-	G      int    `json:"g"`
-	Node   string `json:"n,omitempty"`
-	Public string `json:"p,omitempty"`
 }
 
 type folderRequest struct {
@@ -136,7 +125,6 @@ type folderResponse struct {
 type fileResponse struct {
 	S  int64  `json:"s"`
 	AT string `json:"at"`
-	G  string `json:"g"`
 }
 
 type Client struct {
@@ -245,11 +233,7 @@ func (c *Client) apiRequest(ctx context.Context, payload any, qs map[string]stri
 			if msg == "" {
 				msg = fmt.Sprintf("MEGA API error (%d)", errCode)
 			}
-			apiErr := &APIError{Code: errCode, Message: msg}
-			if errCode == -17 || errCode == -24 || errCode == -401 {
-				return nil, fmt.Errorf("%w: %w", ErrBandwidthQuota, apiErr)
-			}
-			return nil, apiErr
+			return nil, &APIError{Code: errCode, Message: msg}
 		}
 
 		return trimmed, nil
@@ -274,9 +258,9 @@ func decryptNodeAttributes(rawKey []byte, rawAttr string) (string, bool) {
 	return unpackAttributes(buf)
 }
 
-func decryptNodeNameWithBlock(folderBlock cipher.Block, rawKeys, rawAttr string) (string, []byte, bool) {
+func decryptNodeNameWithBlock(folderBlock cipher.Block, rawKeys, rawAttr string) (string, bool) {
 	if rawKeys == "" {
-		return "", nil, false
+		return "", false
 	}
 	for alt := range strings.SplitSeq(rawKeys, "/") {
 		encodedKey := alt
@@ -291,10 +275,10 @@ func decryptNodeNameWithBlock(folderBlock cipher.Block, rawKeys, rawAttr string)
 			continue
 		}
 		if name, ok := decryptNodeAttributes(nodeKey, rawAttr); ok {
-			return name, bytes.Clone(nodeKey), true
+			return name, true
 		}
 	}
-	return "", nil, false
+	return "", false
 }
 
 func decryptNodeName(folderAESKey []byte, rawKeys, rawAttr string) (string, bool) {
@@ -305,8 +289,7 @@ func decryptNodeName(folderAESKey []byte, rawKeys, rawAttr string) (string, bool
 	if err != nil {
 		return "", false
 	}
-	name, _, ok := decryptNodeNameWithBlock(block, rawKeys, rawAttr)
-	return name, ok
+	return decryptNodeNameWithBlock(block, rawKeys, rawAttr)
 }
 
 func parsePublicLink(rawLink string) (ParsedURL, []byte, error) {
@@ -398,7 +381,7 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 		return nil, err
 	}
 
-	rootName, rootNodeKey, ok := decryptNodeNameWithBlock(folderBlock, rootFolder.K, rootFolder.A)
+	rootName, ok := decryptNodeNameWithBlock(folderBlock, rootFolder.K, rootFolder.A)
 	if !ok {
 		return nil, ErrBadKey
 	}
@@ -409,7 +392,6 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 		Name:       rootName,
 		Size:       rootFolder.S,
 		Directory:  true,
-		Key:        rootNodeKey,
 	}
 
 	nodesByHandle := make(map[string]*Node, len(fr.F))
@@ -420,7 +402,7 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 		if f == rootFolder {
 			continue
 		}
-		name, nodeKey, ok := decryptNodeNameWithBlock(folderBlock, f.K, f.A)
+		name, ok := decryptNodeNameWithBlock(folderBlock, f.K, f.A)
 		if !ok {
 			slog.Debug("mega: failed to decrypt child node name", "folderId", parsed.DownloadID, "handle", f.H)
 		}
@@ -430,7 +412,6 @@ func (c *Client) LoadPublicNode(ctx context.Context, rawLink string) (*Node, err
 			Name:       name,
 			Size:       f.S,
 			Directory:  f.T != 0,
-			Key:        nodeKey,
 		}
 	}
 
@@ -500,76 +481,6 @@ func folderHasFile(nodes []apiNode, rootHandle string) bool {
 		}
 	}
 	return false
-}
-
-// DownloadFolderFile requests a temporary download URL for a file inside a public MEGA folder,
-// fetches the encrypted body up to maxBytes, and decrypts it using AES-128-CTR with rawKey.
-func (c *Client) DownloadFolderFile(ctx context.Context, folderID, handle string, rawKey []byte, maxBytes int64) ([]byte, error) {
-	if folderID == "" || handle == "" {
-		return nil, errors.New("mega: folderID and handle are required")
-	}
-	if maxBytes <= 0 {
-		return nil, errors.New("mega: maxBytes must be > 0")
-	}
-
-	rawResp, err := c.apiRequest(ctx, fileDownloadRequest{
-		Action: "g",
-		G:      1,
-		Node:   handle,
-	}, map[string]string{
-		"n": folderID,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	var fr fileResponse
-	if err := json.Unmarshal(rawResp, &fr); err != nil {
-		return nil, err
-	}
-	if fr.G == "" {
-		return nil, errors.New("mega: missing download URL in response")
-	}
-	if fr.S > maxBytes {
-		return nil, fmt.Errorf("mega: file size %d exceeds %d byte limit", fr.S, maxBytes)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fr.G, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", userAgent)
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == 509 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorRespBytes))
-		return nil, fmt.Errorf("%w: %w", ErrBandwidthQuota, &HTTPError{StatusCode: resp.StatusCode})
-	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorRespBytes))
-		return nil, &HTTPError{StatusCode: resp.StatusCode}
-	}
-	if resp.ContentLength > maxBytes {
-		return nil, fmt.Errorf("mega: download content-length %d exceeds %d byte limit", resp.ContentLength, maxBytes)
-	}
-
-	decReader, err := fileCTRStream(rawKey, io.LimitReader(resp.Body, maxBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	data, err := io.ReadAll(decReader)
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > maxBytes {
-		return nil, fmt.Errorf("mega: downloaded file exceeds %d byte limit", maxBytes)
-	}
-	return data, nil
 }
 
 // CheckPublicLink verifies that a public MEGA file or folder link exists, its root

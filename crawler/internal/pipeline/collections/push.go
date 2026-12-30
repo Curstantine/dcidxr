@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -106,21 +105,17 @@ type existingReleaseRow struct {
 	Name     string
 	MegaLink string
 	CircleID int32
-	Images   []string
 }
 
 type releaseInsertItem struct {
-	name   string
-	link   string
-	images []string
-	files  []model.ReleaseFile
+	name  string
+	link  string
+	files []model.ReleaseFile
 }
 
 type releaseUpdateItem struct {
-	id           int32
-	name         string
-	images       []string
-	updateImages bool
+	id   int32
+	name string
 }
 
 type trackInsertItem struct {
@@ -430,7 +425,7 @@ func loadChunkReleasesAndTracks(ctx context.Context, pool *pgxpool.Pool, circleI
 
 	batch := &pgx.Batch{}
 	batch.Queue(`
-		SELECT id, name, mega_link, circle_id, images
+		SELECT id, name, mega_link, circle_id
 		FROM collection_release
 		WHERE circle_id = ANY($1::int4[])
 	`, circleIDs)
@@ -499,8 +494,6 @@ func diffReleasesAndTracks(
 	incomingReleases []model.Release,
 	existing []existingReleaseRow,
 	tracksByRelease map[int32][]string,
-	hasCoversIndex bool,
-	coversByReleaseLink map[string][]string,
 ) releaseDiff {
 	existingByLink := make(map[string]existingReleaseRow, len(existing))
 	for _, r := range existing {
@@ -520,30 +513,20 @@ func diffReleasesAndTracks(
 	}
 
 	for _, item := range incomingReleases {
-		var nextImages []string
-		if hasCoversIndex {
-			nextImages = coversByReleaseLink[item.Link]
-			if nextImages == nil {
-				nextImages = []string{}
-			}
-		}
-
 		current, ok := existingByLink[item.Link]
 		if !ok {
 			diff.releasesToInsert = append(diff.releasesToInsert, releaseInsertItem{
-				name:   item.Name,
-				link:   item.Link,
-				images: nextImages,
-				files:  item.Files,
+				name:  item.Name,
+				link:  item.Link,
+				files: item.Files,
 			})
 			continue
 		}
 
-		relNameChanged := current.Name != item.Name
-		if relNameChanged {
+		relMetaChanged := current.Name != item.Name
+		if current.Name != item.Name {
 			diff.relNameChanged = true
 		}
-		imagesChanged := hasCoversIndex && !slices.Equal(current.Images, nextImages)
 
 		tracksChanged := false
 		prevTracks := tracksByRelease[current.ID]
@@ -557,12 +540,10 @@ func diffReleasesAndTracks(
 			tracksChanged = !sameSortedStrings(prevTracks, nextTrackNames)
 		}
 
-		if relNameChanged || imagesChanged {
+		if relMetaChanged {
 			diff.releasesToUpdate = append(diff.releasesToUpdate, releaseUpdateItem{
-				id:           current.ID,
-				name:         item.Name,
-				images:       nextImages,
-				updateImages: imagesChanged,
+				id:   current.ID,
+				name: item.Name,
 			})
 		}
 		if tracksChanged {
@@ -586,11 +567,9 @@ func planCircleSync(
 	existing []existingReleaseRow,
 	tracksByRelease map[int32][]string,
 	isNew bool,
-	hasCoversIndex bool,
-	coversByReleaseLink map[string][]string,
 ) (*preparedCirclePlan, error) {
 	id := currentCircle.id
-	diff := diffReleasesAndTracks(id, group.Releases, existing, tracksByRelease, hasCoversIndex, coversByReleaseLink)
+	diff := diffReleasesAndTracks(id, group.Releases, existing, tracksByRelease)
 
 	nextStatus := normalizeStatus(group.Status)
 	nextStatusText := buildStatusText(group, nextStatus)
@@ -690,25 +669,16 @@ func applyReleaseAndTrackDiffs(ctx context.Context, tx pgx.Tx, in releaseTrackAp
 		for uChunk := range slices.Chunk(in.releasesToUpdate, db.DefaultChunkSize) {
 			uIDs := make([]int32, len(uChunk))
 			uNames := make([]string, len(uChunk))
-			uImagesJSON := make([]string, len(uChunk))
-			uUpdateImages := make([]bool, len(uChunk))
 			for i, u := range uChunk {
 				uIDs[i] = u.id
 				uNames[i] = u.name
-				uUpdateImages[i] = u.updateImages
-				imgJSON, err := db.MarshalStringArrayJSON(u.images)
-				if err != nil {
-					return res, err
-				}
-				uImagesJSON[i] = imgJSON
 			}
 			if _, err := tx.Exec(ctx, `
 				UPDATE collection_release AS r
-				SET name = v.name,
-				    images = CASE WHEN v.update_images THEN ARRAY(SELECT jsonb_array_elements_text(v.images::jsonb)) ELSE r.images END
-				FROM unnest($1::int4[], $2::text[], $3::text[], $4::bool[]) AS v(id, name, images, update_images)
+				SET name = v.name
+				FROM unnest($1::int4[], $2::text[]) AS v(id, name)
 				WHERE r.id = v.id
-			`, uIDs, uNames, uImagesJSON, uUpdateImages); err != nil {
+			`, uIDs, uNames); err != nil {
 				return res, err
 			}
 		}
@@ -733,23 +703,16 @@ func applyReleaseAndTrackDiffs(ctx context.Context, tx pgx.Tx, in releaseTrackAp
 		cIDs := make([]int32, len(rChunk))
 		rNames := make([]string, len(rChunk))
 		rLinks := make([]string, len(rChunk))
-		rImagesJSON := make([]string, len(rChunk))
 		for i, pr := range rChunk {
 			cIDs[i] = pr.circleID
 			rNames[i] = pr.item.name
 			rLinks[i] = pr.item.link
-			imgJSON, err := db.MarshalStringArrayJSON(pr.item.images)
-			if err != nil {
-				return res, err
-			}
-			rImagesJSON[i] = imgJSON
 		}
 		rows, err := tx.Query(ctx, `
-			INSERT INTO collection_release (circle_id, name, mega_link, images)
-			SELECT v.circle_id, v.name, v.mega_link, ARRAY(SELECT jsonb_array_elements_text(v.images::jsonb))
-			FROM unnest($1::int4[], $2::text[], $3::text[], $4::text[]) AS v(circle_id, name, mega_link, images)
+			INSERT INTO collection_release (circle_id, name, mega_link)
+			SELECT * FROM unnest($1::int4[], $2::text[], $3::text[])
 			RETURNING id, circle_id, mega_link
-		`, cIDs, rNames, rLinks, rImagesJSON)
+		`, cIDs, rNames, rLinks)
 		if err != nil {
 			return res, err
 		}
@@ -1037,28 +1000,12 @@ func buildWeightedChunks(groups []model.CrawledGroup, maxCircles, maxWeight int)
 
 func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool *pgxpool.Pool) error {
 	inputPath := cfg.ResolvePath(inputArg, "dist/collections/releases.json")
-	coversIndexPath := filepath.Join(filepath.Dir(inputPath), "images.json")
-
 	input, err := jsonfile.Read[model.CrawlOutputPayload](inputPath)
 	if err != nil {
 		return err
 	}
 	if input.Groups == nil {
 		return errors.New("collections: invalid input JSON: expected top-level 'groups' array")
-	}
-
-	var coversByReleaseLink map[string][]string
-	hasCoversIndex := false
-	if idxPayload, ok, err := jsonfile.ReadOptional[model.CollectionCoversIndexPayload](coversIndexPath); err != nil {
-		return err
-	} else if ok {
-		hasCoversIndex = true
-		coversByReleaseLink = idxPayload.CoversByReleaseLink
-		if coversByReleaseLink == nil {
-			coversByReleaseLink = make(map[string][]string)
-		}
-	} else {
-		slog.Info("no images.json found; preserving existing DB images for collection releases", "path", coversIndexPath)
 	}
 
 	circles := make([]model.CrawledGroup, 0, len(input.Groups))
@@ -1139,7 +1086,7 @@ func Push(ctx context.Context, cfg config.Config, inputArg string, existingPool 
 				if exists {
 					existingRels = loaded.releasesByCircle[currentCircle.id]
 				}
-				return planCircleSync(group, currentCircle, existingRels, loaded.tracksByRelease, !exists, hasCoversIndex, coversByReleaseLink)
+				return planCircleSync(group, currentCircle, existingRels, loaded.tracksByRelease, !exists)
 			})
 			if err != nil {
 				return chunkStat{}, err

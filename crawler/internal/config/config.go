@@ -61,8 +61,6 @@ type Config struct {
 	ForceFull                  bool
 	SkipLinkCheck              bool
 	SkipNotifications          bool
-	SkipCovers                 bool
-	MaxCovers                  int
 	LinkCheck                  linkcheck.Options
 }
 
