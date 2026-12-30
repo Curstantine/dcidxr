@@ -151,3 +151,48 @@ func TestSyncPendingSQLUsesSearchVectorExprPrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectReleasesForCoverSyncAndBuildMap(t *testing.T) {
+	existing := []existingReleaseRow{
+		{ID: 1, Name: "Has Cover", MegaLink: "https://mega.nz/folder/has", Images: []string{"covers/aa/old.webp"}},
+		{ID: 2, Name: "No Cover Yet", MegaLink: "https://mega.nz/folder/empty", Images: nil},
+	}
+	releases := []model.Release{
+		{Name: "Has Cover", Link: "https://mega.nz/folder/has", Covers: []model.CoverCandidate{{FolderID: "F", Handle: "h1"}}},
+		{Name: "No Cover Yet", Link: "https://mega.nz/folder/empty", Covers: []model.CoverCandidate{{FolderID: "F", Handle: "h2"}}},
+		{Name: "New Link", Link: "https://mega.nz/folder/new", Covers: []model.CoverCandidate{{FolderID: "F", Handle: "h3"}, {FolderID: "F", Handle: "h4"}}},
+		{Name: "New No Covers", Link: "https://mega.nz/folder/nocovers"},
+	}
+
+	toFetch, preserved := selectReleasesForCoverSync(releases, existing, false)
+	if len(toFetch) != 2 || toFetch[0].Link != "https://mega.nz/folder/empty" || toFetch[1].Link != "https://mega.nz/folder/new" {
+		t.Fatalf("unexpected toFetch (forceFull=false): %+v", toFetch)
+	}
+	if !slices.Equal(preserved["https://mega.nz/folder/has"], []string{"covers/aa/old.webp"}) {
+		t.Fatalf("expected existing cover to be preserved, got %+v", preserved)
+	}
+
+	// forceFull=true re-fetches existing releases that already have covers while keeping preserved fallback.
+	toFetchFull, preservedFull := selectReleasesForCoverSync(releases, existing, true)
+	if len(toFetchFull) != 3 {
+		t.Fatalf("expected 3 releases to fetch when forceFull=true, got %d", len(toFetchFull))
+	}
+	if !slices.Equal(preservedFull["https://mega.nz/folder/has"], []string{"covers/aa/old.webp"}) {
+		t.Fatalf("expected fallback preserved cover under forceFull, got %+v", preservedFull)
+	}
+
+	// Dedupes identical hashes within a release and keeps fallback when a release download fails.
+	mapped := buildSyncedCoversMap(toFetchFull, preservedFull, map[string]string{
+		"F/h3": "covers/bb/dup.webp",
+		"F/h4": "covers/bb/dup.webp",
+	})
+	if !slices.Equal(mapped["https://mega.nz/folder/has"], []string{"covers/aa/old.webp"}) {
+		t.Errorf("expected failed refresh to keep old cover, got %v", mapped["https://mega.nz/folder/has"])
+	}
+	if !slices.Equal(mapped["https://mega.nz/folder/new"], []string{"covers/bb/dup.webp"}) {
+		t.Errorf("expected deduplicated new cover, got %v", mapped["https://mega.nz/folder/new"])
+	}
+	if _, exists := mapped["https://mega.nz/folder/empty"]; exists {
+		t.Errorf("expected failed empty release to remain absent, got %v", mapped["https://mega.nz/folder/empty"])
+	}
+}
