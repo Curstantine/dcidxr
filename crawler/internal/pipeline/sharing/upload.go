@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -49,15 +50,23 @@ func UploadImages(ctx context.Context, cfg config.Config, channel model.ShareCha
 		return err
 	}
 
-	existingKeys, err := client.ListKeysByPrefix(ctx, string(channel)+"/")
+	existingKeys, err := client.ListKeysByPrefix(ctx, r2.CoversPrefix)
 	if err != nil {
 		return err
 	}
-	slog.Info("listed existing R2 objects", "count", len(existingKeys), "channel", channel, "bucket", client.Bucket)
+	slog.Info("listed existing R2 objects", "count", len(existingKeys), "prefix", r2.CoversPrefix, "channel", channel, "bucket", client.Bucket)
 
 	var uploadTasks []model.DownloadedImageRecord
+	seenUploadKeys := make(map[string]struct{})
 	skippedExisting := 0
 	for _, rec := range manifest.Images {
+		if rec.Key == "" {
+			continue
+		}
+		if _, dup := seenUploadKeys[rec.Key]; dup {
+			continue
+		}
+		seenUploadKeys[rec.Key] = struct{}{}
 		if _, ok := existingKeys[rec.Key]; ok {
 			skippedExisting++
 		} else {
@@ -121,9 +130,13 @@ func UploadImages(ctx context.Context, cfg config.Config, channel model.ShareCha
 		}
 		var keys []string
 		for _, att := range rel.Attachments {
-			k := r2.BuildImageKey(channel, rel.MessageID, att.ID)
-			if _, ok := existingKeys[k]; ok {
-				keys = append(keys, k)
+			manifestKey := r2.BuildImageKey(channel, rel.MessageID, att.ID)
+			rec, found := manifest.Images[manifestKey]
+			if !found || rec.Key == "" {
+				continue
+			}
+			if _, ok := existingKeys[rec.Key]; ok && !slices.Contains(keys, rec.Key) {
+				keys = append(keys, rec.Key)
 			}
 		}
 		if len(keys) > 0 {

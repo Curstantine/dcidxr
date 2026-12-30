@@ -1,7 +1,11 @@
 package sharing
 
 import (
+	"bytes"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +17,7 @@ import (
 	"github.com/Curstantine/dcidxr/crawler/internal/config"
 	"github.com/Curstantine/dcidxr/crawler/internal/jsonfile"
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
+	"github.com/Curstantine/dcidxr/crawler/internal/r2"
 )
 
 func TestLoadManifestMissingAndChannelMismatch(t *testing.T) {
@@ -125,5 +130,72 @@ func TestDownloadAttachmentBuffer503RetryAfter(t *testing.T) {
 	elapsed := time.Duration(secondAt.Load() - firstAt.Load())
 	if elapsed < 900*time.Millisecond {
 		t.Errorf("retry elapsed = %v, expected Retry-After >= ~1s", elapsed)
+	}
+}
+
+func TestDownloadImagesDeduplicatesIdenticalContent(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for y := range 8 {
+		for x := range 8 {
+			img.SetRGBA(x, y, color.RGBA{R: 100, G: uint8(x * 20), B: uint8(y * 20), A: 255})
+		}
+	}
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+	pngBytes := pngBuf.Bytes()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(pngBytes)
+	}))
+	defer srv.Close()
+
+	baseDir := t.TempDir()
+	chDir := filepath.Join(baseDir, "dist", "misc")
+	transformedPath := filepath.Join(chDir, "transformed.json")
+	manifestPath := filepath.Join(chDir, "images-manifest.json")
+
+	if err := jsonfile.Write(transformedPath, model.SharingTransformOutputPayload{
+		Channel: model.ShareMisc,
+		Releases: []model.SharedReleaseEntry{
+			{
+				MessageID: "1001",
+				Attachments: []model.SharedAttachmentSource{
+					{ID: "att1", URL: srv.URL + "/a.png", FileName: "a.png", FileSizeBytes: int64(len(pngBytes))},
+				},
+			},
+			{
+				MessageID: "1002",
+				Attachments: []model.SharedAttachmentSource{
+					{ID: "att2", URL: srv.URL + "/b.png", FileName: "b.png", FileSizeBytes: int64(len(pngBytes))},
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := DownloadImages(t.Context(), config.Config{BaseDir: baseDir}, model.ShareMisc, transformedPath, manifestPath); err != nil {
+		t.Fatalf("DownloadImages failed: %v", err)
+	}
+
+	manifest, _, err := loadManifest(manifestPath, model.ShareMisc, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r1 := manifest.Images[r2.BuildImageKey(model.ShareMisc, "1001", "att1")]
+	r2Rec := manifest.Images[r2.BuildImageKey(model.ShareMisc, "1002", "att2")]
+	if !r2.IsContentAddressedKey(r1.Key) {
+		t.Fatalf("expected content-addressed key, got %q", r1.Key)
+	}
+	if r1.Key != r2Rec.Key || r1.SHA256 != r2Rec.SHA256 || r1.LocalPath != r2Rec.LocalPath {
+		t.Fatalf("expected identical attachments to deduplicate: %+v vs %+v", r1, r2Rec)
+	}
+	fullCachePath := filepath.Join(chDir, filepath.FromSlash(r1.LocalPath))
+	if _, err := os.Stat(fullCachePath); err != nil {
+		t.Fatalf("expected cached file at %s: %v", fullCachePath, err)
 	}
 }

@@ -263,6 +263,10 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 		}
 
 		if len(tasks) > 0 {
+			maxCovers := cfg.MaxCovers
+			if maxCovers <= 0 {
+				maxCovers = DefaultMaxCoversPerRelease
+			}
 			client := mega.NewClient()
 			totalLinks := len(tasks)
 			var processed atomic.Int64
@@ -278,7 +282,7 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 				n := processed.Add(1)
 				slog.Info("crawling targeted MEGA link", "progress", n, "total", totalLinks, "circle", task.circle, "link", task.link)
 
-				releases, err := fetchReleasesFromLink(ctx, client, task.link)
+				releases, err := fetchReleasesFromLink(ctx, client, task.link, maxCovers)
 				return targetedLinkResult{
 					groupIndex: task.groupIndex,
 					link:       task.link,
@@ -404,7 +408,7 @@ func SyncPending(ctx context.Context, cfg config.Config, opts SyncPendingOptions
 		}
 		succeededPrepared, err := work.Map(ctx, succeededIndices, prepConcurrency, func(_ context.Context, idx int) (preparedSucceeded, error) {
 			a := &accums[idx]
-			diff := diffReleasesAndTracks(a.row.id, a.releases, releasesByCircle[a.row.id], tracksByRelease)
+			diff := diffReleasesAndTracks(a.row.id, a.releases, releasesByCircle[a.row.id], tracksByRelease, false, nil)
 			releaseNames := make([]string, len(a.releases))
 			var trackNames []string
 			for i, r := range a.releases {

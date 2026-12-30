@@ -155,11 +155,11 @@ func loadManifest(manifestPath string, channel model.ShareChannel, allowMissing 
 }
 
 type downloadTask struct {
-	key        string
-	messageID  string
-	attachment model.SharedAttachmentSource
-	relPath    string
-	fullPath   string
+	manifestKey string
+	messageID   string
+	attachment  model.SharedAttachmentSource
+	relPath     string
+	fullPath    string
 }
 
 type downloadedPayload struct {
@@ -167,10 +167,23 @@ type downloadedPayload struct {
 	raw  []byte
 }
 
+func sharedCoversCacheDir(manifestBaseDir string) string {
+	return filepath.Join(filepath.Dir(manifestBaseDir), "covers")
+}
+
+func localCoverRelPath(sha256Hex string) string {
+	prefix := "00"
+	if len(sha256Hex) >= 2 {
+		prefix = sha256Hex[:2]
+	}
+	return path.Join("..", "covers", prefix, sha256Hex+".webp")
+}
+
 func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareChannel, inputArg, outputArg string) (string, error) {
 	inputPath := cfg.ResolvePath(inputArg, fmt.Sprintf("dist/%s/transformed.json", channel))
 	manifestPath := cfg.ResolvePath(outputArg, fmt.Sprintf("dist/%s/images-manifest.json", channel))
 	manifestBaseDir := filepath.Dir(manifestPath)
+	cacheDir := sharedCoversCacheDir(manifestBaseDir)
 
 	input, err := jsonfile.Read[model.SharingTransformOutputPayload](inputPath)
 	if err != nil {
@@ -189,11 +202,11 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 	seenKeys := make(map[string]struct{})
 	for _, rel := range input.Releases {
 		for _, att := range rel.Attachments {
-			key := r2.BuildImageKey(channel, rel.MessageID, att.ID)
-			if _, ok := seenKeys[key]; ok {
+			manifestKey := r2.BuildImageKey(channel, rel.MessageID, att.ID)
+			if _, ok := seenKeys[manifestKey]; ok {
 				continue
 			}
-			seenKeys[key] = struct{}{}
+			seenKeys[manifestKey] = struct{}{}
 			shard := "00"
 			if len(rel.MessageID) >= 2 {
 				shard = rel.MessageID[len(rel.MessageID)-2:]
@@ -203,11 +216,11 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 			relPath := path.Join("images", shard, fmt.Sprintf("%s_%s.webp", rel.MessageID, att.ID))
 			fullPath := filepath.Join(manifestBaseDir, filepath.FromSlash(relPath))
 			tasks = append(tasks, downloadTask{
-				key:        key,
-				messageID:  rel.MessageID,
-				attachment: att,
-				relPath:    relPath,
-				fullPath:   fullPath,
+				manifestKey: manifestKey,
+				messageID:   rel.MessageID,
+				attachment:  att,
+				relPath:     relPath,
+				fullPath:    fullPath,
 			})
 		}
 	}
@@ -252,12 +265,25 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 		manifestExisted = true
 	}
 
-	recordImage := func(rec model.DownloadedImageRecord) {
+	recordImage := func(manifestKey string, rec model.DownloadedImageRecord) {
 		manifestMu.Lock()
-		manifest.Images[rec.Key] = rec
-		delete(manifest.Errors, rec.Key)
+		manifest.Images[manifestKey] = rec
+		delete(manifest.Errors, manifestKey)
 		manifestMu.Unlock()
 		manifestDirty.Store(true)
+	}
+
+	writeToCache := func(data []byte) (sha, r2Key, relPath string, err error) {
+		sha = r2.HashBytesSHA256(data)
+		r2Key = r2.BuildContentAddressedKey(sha)
+		relPath = localCoverRelPath(sha)
+		cacheFullPath := filepath.Join(cacheDir, sha[:2], sha+".webp")
+		if info, statErr := os.Stat(cacheFullPath); statErr != nil || info.IsDir() || info.Size() == 0 {
+			if err := jsonfile.WriteBytesAtomic(cacheFullPath, data); err != nil {
+				return "", "", "", err
+			}
+		}
+		return sha, r2Key, relPath, nil
 	}
 
 	recordProgress := func() {
@@ -281,8 +307,8 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 			statusPtr = new(he.Status)
 		}
 		manifestMu.Lock()
-		manifest.Errors[t.key] = model.ImageDownloadErrorRecord{
-			Key:          t.key,
+		manifest.Errors[t.manifestKey] = model.ImageDownloadErrorRecord{
+			Key:          t.manifestKey,
 			MessageID:    t.messageID,
 			AttachmentID: t.attachment.ID,
 			URL:          t.attachment.URL,
@@ -292,18 +318,29 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 		manifestMu.Unlock()
 		manifestDirty.Store(true)
 		failedCount.Add(1)
-		slog.Warn("image download failed", "key", t.key, "err", err)
+		slog.Warn("image download failed", "key", t.manifestKey, "err", err)
 	}
 
-	// Filter existing disk files in parallel first; feed missing ones into a 2-stage download -> optimize pipeline.
+	// Filter existing manifest entries / legacy local files in parallel first; feed missing ones into download -> optimize.
 	type statResult struct {
-		task downloadTask
-		info os.FileInfo
-		ok   bool
+		task        downloadTask
+		existingRec model.DownloadedImageRecord
+		hasCA       bool
+		legacyBytes bool
 	}
 	stats, err := work.Map(ctx, tasks, statConcurrency, func(_ context.Context, t downloadTask) (statResult, error) {
+		manifestMu.Lock()
+		rec, exists := manifest.Images[t.manifestKey]
+		manifestMu.Unlock()
+
+		if exists && r2.IsContentAddressedKey(rec.Key) && rec.SHA256 != "" && rec.LocalPath != "" {
+			caPath := filepath.Join(manifestBaseDir, filepath.FromSlash(rec.LocalPath))
+			if info, err := os.Stat(caPath); err == nil && !info.IsDir() && info.Size() > 0 {
+				return statResult{task: t, existingRec: rec, hasCA: true}, nil
+			}
+		}
 		if info, err := os.Stat(t.fullPath); err == nil && !info.IsDir() && info.Size() > 0 {
-			return statResult{task: t, info: info, ok: true}, nil
+			return statResult{task: t, existingRec: rec, legacyBytes: true}, nil
 		}
 		return statResult{task: t}, nil
 	})
@@ -312,25 +349,47 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 	}
 
 	var toDownload []downloadTask
+	var toHashLegacy []downloadTask
 	for _, sr := range stats {
-		if sr.ok {
-			manifestMu.Lock()
-			_, exists := manifest.Images[sr.task.key]
-			manifestMu.Unlock()
-			if !exists {
-				recordImage(model.DownloadedImageRecord{
-					Key:               sr.task.key,
-					MessageID:         sr.task.messageID,
-					AttachmentID:      sr.task.attachment.ID,
-					LocalPath:         sr.task.relPath,
-					SizeBytes:         sr.info.Size(),
-					OriginalSizeBytes: sr.task.attachment.FileSizeBytes,
-				})
-			}
+		if sr.hasCA {
 			skippedCount.Add(1)
 			recordProgress()
+		} else if sr.legacyBytes {
+			toHashLegacy = append(toHashLegacy, sr.task)
 		} else {
 			toDownload = append(toDownload, sr.task)
+		}
+	}
+
+	if len(toHashLegacy) > 0 {
+		optConcurrency := max(1, runtime.GOMAXPROCS(0))
+		if err := work.ForEach(ctx, toHashLegacy, optConcurrency, func(_ context.Context, t downloadTask) error {
+			data, readErr := os.ReadFile(t.fullPath)
+			if readErr != nil {
+				recordError(t, readErr)
+				recordProgress()
+				return nil
+			}
+			sha, r2Key, relPath, cacheErr := writeToCache(data)
+			if cacheErr != nil {
+				recordError(t, cacheErr)
+				recordProgress()
+				return nil
+			}
+			recordImage(t.manifestKey, model.DownloadedImageRecord{
+				Key:               r2Key,
+				SHA256:            sha,
+				MessageID:         t.messageID,
+				AttachmentID:      t.attachment.ID,
+				LocalPath:         relPath,
+				SizeBytes:         int64(len(data)),
+				OriginalSizeBytes: t.attachment.FileSizeBytes,
+			})
+			skippedCount.Add(1)
+			recordProgress()
+			return nil
+		}); err != nil {
+			return "", err
 		}
 	}
 
@@ -380,8 +439,9 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 						recordProgress()
 						continue
 					}
-					if err := jsonfile.WriteBytesAtomic(item.task.fullPath, optimized); err != nil {
-						recordError(item.task, err)
+					sha, r2Key, relPath, cacheErr := writeToCache(optimized)
+					if cacheErr != nil {
+						recordError(item.task, cacheErr)
 						recordProgress()
 						continue
 					}
@@ -391,11 +451,12 @@ func DownloadImages(ctx context.Context, cfg config.Config, channel model.ShareC
 						origSize = int64(len(item.raw))
 					}
 
-					recordImage(model.DownloadedImageRecord{
-						Key:               item.task.key,
+					recordImage(item.task.manifestKey, model.DownloadedImageRecord{
+						Key:               r2Key,
+						SHA256:            sha,
 						MessageID:         item.task.messageID,
 						AttachmentID:      item.task.attachment.ID,
-						LocalPath:         item.task.relPath,
+						LocalPath:         relPath,
 						SizeBytes:         int64(len(optimized)),
 						OriginalSizeBytes: origSize,
 					})

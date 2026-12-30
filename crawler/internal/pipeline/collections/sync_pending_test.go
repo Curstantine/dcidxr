@@ -31,7 +31,7 @@ func TestDiffReleasesAndTracks(t *testing.T) {
 		{Name: "Album One", Link: "https://mega.nz/folder/1", SizeBytes: 100 * 1024 * 1024, Files: []model.ReleaseFile{{Name: "02 B.flac"}, {Name: "01 A.flac"}}},
 		{Name: "Album Two", Link: "https://mega.nz/folder/2", SizeBytes: 200 * 1024 * 1024, Files: []model.ReleaseFile{{Name: "01 Old.flac"}}},
 		{Name: "Removed Album", Link: "https://mega.nz/folder/3", SizeBytes: 50 * 1024 * 1024, Files: []model.ReleaseFile{{Name: "01 Gone.flac"}}},
-	}, existing, tracks)
+	}, existing, tracks, false, nil)
 	if noop.hasChanges() {
 		t.Fatalf("expected no changes for identical releases, got %+v", noop)
 	}
@@ -41,7 +41,7 @@ func TestDiffReleasesAndTracks(t *testing.T) {
 		{Name: "Album One", Link: "https://mega.nz/folder/1", SizeBytes: 100 * 1024 * 1024, Files: []model.ReleaseFile{{Name: "01 A.flac"}, {Name: "02 B.flac"}}},
 		{Name: "Album Two (Remastered)", Link: "https://mega.nz/folder/2", SizeBytes: 220 * 1024 * 1024, Files: []model.ReleaseFile{{Name: "01 New.flac"}}},
 		{Name: "Album Four", Link: "https://mega.nz/folder/4", SizeBytes: 80 * 1024 * 1024, Files: []model.ReleaseFile{{Name: "01 Four.flac"}}},
-	}, existing, tracks)
+	}, existing, tracks, false, nil)
 
 	if !diff.hasChanges() || !diff.relNameChanged {
 		t.Fatalf("expected changes and relNameChanged=true, got %+v", diff)

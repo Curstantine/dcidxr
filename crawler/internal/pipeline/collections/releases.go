@@ -302,7 +302,7 @@ func collectLeafFilesInto(node *mega.Node, out *[]model.ReleaseFile) {
 	}
 }
 
-func buildReleaseFromFiles(node *mega.Node, rootLink string, isSingleFileRoot bool, files []model.ReleaseFile) model.Release {
+func buildReleaseFromFiles(node *mega.Node, rootLink string, isSingleFileRoot bool, files []model.ReleaseFile, maxCovers int) model.Release {
 	name := cmp.Or(strings.TrimSpace(node.Name), "Unknown")
 
 	var sizeBytes int64
@@ -320,16 +320,22 @@ func buildReleaseFromFiles(node *mega.Node, rootLink string, isSingleFileRoot bo
 		link = fmt.Sprintf("%s/%s/%s", normRoot, kind, node.DownloadID[1])
 	}
 
+	var covers []model.CoverCandidate
+	if node.Directory {
+		covers = selectCoverCandidates(node, maxCovers)
+	}
+
 	return model.Release{
 		Name:      name,
 		Link:      link,
 		Directory: node.Directory,
 		SizeBytes: sizeBytes,
 		Files:     files,
+		Covers:    covers,
 	}
 }
 
-func buildRelease(node *mega.Node, rootLink string, isSingleFileRoot bool) model.Release {
+func buildRelease(node *mega.Node, rootLink string, isSingleFileRoot bool, maxCovers int) model.Release {
 	name := cmp.Or(strings.TrimSpace(node.Name), "Unknown")
 	var files []model.ReleaseFile
 	if node.Directory {
@@ -338,7 +344,7 @@ func buildRelease(node *mega.Node, rootLink string, isSingleFileRoot bool) model
 	} else {
 		files = []model.ReleaseFile{{Name: name, SizeBytes: max(0, node.Size)}}
 	}
-	return buildReleaseFromFiles(node, rootLink, isSingleFileRoot, files)
+	return buildReleaseFromFiles(node, rootLink, isSingleFileRoot, files, maxCovers)
 }
 
 func collectReleasesFromDir(
@@ -347,10 +353,11 @@ func collectReleasesFromDir(
 	stats map[*mega.Node]nodeStats,
 	depth int,
 	memo map[*mega.Node]bool,
+	maxCovers int,
 	out *[]model.Release,
 ) {
 	if !isGroupingDir(node, stats, depth, memo) {
-		*out = append(*out, buildRelease(node, rootLink, false))
+		*out = append(*out, buildRelease(node, rootLink, false, maxCovers))
 		return
 	}
 
@@ -362,13 +369,13 @@ func collectReleasesFromDir(
 		if child.Directory {
 			cs := stats[child]
 			if hasNodeContent(cs) || looksLikeReleaseName(childName) {
-				collectReleasesFromDir(child, rootLink, stats, depth+1, memo, out)
+				collectReleasesFromDir(child, rootLink, stats, depth+1, memo, maxCovers, out)
 			}
 			continue
 		}
 		switch {
 		case isArchiveFileName(childName):
-			*out = append(*out, buildRelease(child, rootLink, false))
+			*out = append(*out, buildRelease(child, rootLink, false, maxCovers))
 		case isAudioFileName(childName):
 			looseAudio = append(looseAudio, model.ReleaseFile{
 				Name:      childName,
@@ -378,18 +385,22 @@ func collectReleasesFromDir(
 	}
 
 	if len(looseAudio) > 0 {
-		*out = append(*out, buildReleaseFromFiles(node, rootLink, false, looseAudio))
+		*out = append(*out, buildReleaseFromFiles(node, rootLink, false, looseAudio, maxCovers))
 	}
 
 	if len(*out) == before {
-		*out = append(*out, buildRelease(node, rootLink, false))
+		*out = append(*out, buildRelease(node, rootLink, false, maxCovers))
 	}
 }
 
 func extractReleasesFromNode(root *mega.Node, rootLink string) []model.Release {
+	return extractReleasesFromNodeWithMaxCovers(root, rootLink, DefaultMaxCoversPerRelease)
+}
+
+func extractReleasesFromNodeWithMaxCovers(root *mega.Node, rootLink string, maxCovers int) []model.Release {
 	name := cmp.Or(strings.TrimSpace(root.Name), "Root")
 	if !root.Directory {
-		return []model.Release{buildRelease(root, rootLink, true)}
+		return []model.Release{buildRelease(root, rootLink, true, maxCovers)}
 	}
 	if len(root.Children) == 0 {
 		return []model.Release{{
@@ -407,10 +418,10 @@ func extractReleasesFromNode(root *mega.Node, rootLink string) []model.Release {
 
 	for _, child := range root.Children {
 		if !child.Directory {
-			releases = append(releases, buildRelease(child, rootLink, false))
+			releases = append(releases, buildRelease(child, rootLink, false, maxCovers))
 			continue
 		}
-		collectReleasesFromDir(child, rootLink, stats, 0, memo, &releases)
+		collectReleasesFromDir(child, rootLink, stats, 0, memo, maxCovers, &releases)
 	}
 	return releases
 }

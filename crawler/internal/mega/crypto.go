@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 )
 
@@ -67,6 +68,26 @@ func decryptCBC(aesKey, data []byte) error {
 	}
 	cipher.NewCBCDecrypter(block, zeroIV[:]).CryptBlocks(data, data)
 	return nil
+}
+
+func fileCTRStream(rawKey []byte, r io.Reader) (io.Reader, error) {
+	if len(rawKey) < 24 {
+		return nil, errors.New("mega: file key shorter than 24 bytes")
+	}
+	aesKey, err := unmergeKeyMac(rawKey)
+	if err != nil {
+		return nil, err
+	}
+	block, err := aes.NewCipher(aesKey)
+	if err != nil {
+		return nil, err
+	}
+	var iv [aes.BlockSize]byte
+	copy(iv[:8], rawKey[16:24])
+	return &cipher.StreamReader{
+		S: cipher.NewCTR(block, iv[:]),
+		R: r,
+	}, nil
 }
 
 type nodeAttributes struct {

@@ -196,12 +196,21 @@ type ReleaseFile struct {
 	SizeBytes int64  `json:"sizeBytes"`
 }
 
+type CoverCandidate struct {
+	FolderID  string `json:"folderId"`
+	Handle    string `json:"handle"`
+	FileName  string `json:"fileName"`
+	SizeBytes int64  `json:"sizeBytes"`
+	Key       string `json:"key"`
+}
+
 type Release struct {
-	Name      string        `json:"name"`
-	Link      string        `json:"link"`
-	Directory bool          `json:"directory"`
-	SizeBytes int64         `json:"sizeBytes"`
-	Files     []ReleaseFile `json:"files"`
+	Name      string           `json:"name"`
+	Link      string           `json:"link"`
+	Directory bool             `json:"directory"`
+	SizeBytes int64            `json:"sizeBytes"`
+	Files     []ReleaseFile    `json:"files"`
+	Covers    []CoverCandidate `json:"covers,omitempty"`
 }
 
 type CrawledGroup struct {
@@ -320,11 +329,21 @@ type SharingTransformOutputPayload struct {
 
 type DownloadedImageRecord struct {
 	Key               string `json:"key"`
+	SHA256            string `json:"sha256,omitempty"`
 	MessageID         string `json:"messageId"`
 	AttachmentID      string `json:"attachmentId"`
 	LocalPath         string `json:"localPath"`
 	SizeBytes         int64  `json:"sizeBytes"`
 	OriginalSizeBytes int64  `json:"originalSizeBytes"`
+}
+
+type CollectionCoversManifestPayload struct {
+	Images map[string]DownloadedImageRecord    `json:"images"`
+	Errors map[string]ImageDownloadErrorRecord `json:"errors"`
+}
+
+type CollectionCoversIndexPayload struct {
+	CoversByReleaseLink map[string][]string `json:"coversByReleaseLink"`
 }
 
 type ImageDownloadErrorRecord struct {
