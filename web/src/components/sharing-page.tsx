@@ -636,32 +636,61 @@ function SharedReleaseGridCard({
 			)}
 		>
 			<article className="flex h-full flex-col">
-				{showCovers &&
-					(item.images.length > 0 ? (
-						<ReleaseCoverThumbnail
-							images={item.images}
-							title={displayTitle}
-							index={index}
-							variant="card"
-							onOpenLightbox={onOpenLightbox}
-						/>
-					) : (
-						<div
-							aria-hidden="true"
-							className="flex aspect-square w-full shrink-0 items-center justify-center border-b border-border bg-muted/50 text-muted-foreground/50"
-						>
-							<span className="iconify size-10 lucide--disc-3" aria-hidden="true" />
-						</div>
-					))}
+				{showCovers && (
+					<div className="relative">
+						{item.images.length > 0 ? (
+							<ReleaseCoverThumbnail
+								images={item.images}
+								title={displayTitle}
+								index={index}
+								variant="card"
+								onOpenLightbox={onOpenLightbox}
+							/>
+						) : (
+							<div
+								aria-hidden="true"
+								className="flex aspect-square w-full shrink-0 items-center justify-center border-b border-border bg-muted/50 text-muted-foreground/50"
+							>
+								<span
+									className="iconify size-10 lucide--disc-3"
+									aria-hidden="true"
+								/>
+							</div>
+						)}
+						{isAdmin && (
+							<div className="absolute top-1.5 right-1.5 z-10">
+								<AdminCardActions
+									onEdit={() => onEdit(item)}
+									editLabel={m.common_edit_item({ name: displayTitle })}
+									onDelete={() => onDelete(item)}
+									deleteLabel={m.common_delete_item({ name: displayTitle })}
+									triggerClassName="bg-background/85 backdrop-blur-xs hover:bg-muted dark:bg-background/85 dark:hover:bg-muted"
+								/>
+							</div>
+						)}
+					</div>
+				)}
 
 				<div className="flex flex-1 flex-col gap-2 p-2.5">
 					<header className="flex flex-col gap-1.5">
-						<h2 className="line-clamp-2 text-sm leading-snug font-medium">
-							{item.catalog && (
-								<span className="text-muted-foreground">[{item.catalog}] </span>
+						<div className="flex items-start justify-between gap-2">
+							<h2 className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug font-medium">
+								{item.catalog && (
+									<span className="text-muted-foreground">[{item.catalog}] </span>
+								)}
+								{displayTitle}
+							</h2>
+							{isAdmin && !showCovers && (
+								<div className="shrink-0">
+									<AdminCardActions
+										onEdit={() => onEdit(item)}
+										editLabel={m.common_edit_item({ name: displayTitle })}
+										onDelete={() => onDelete(item)}
+										deleteLabel={m.common_delete_item({ name: displayTitle })}
+									/>
+								</div>
 							)}
-							{displayTitle}
-						</h2>
+						</div>
 
 						{(item.event ||
 							item.format ||
@@ -704,32 +733,19 @@ function SharedReleaseGridCard({
 
 					<InfoLinksRow links={item.infoLinks} />
 
-					<footer className="mt-auto flex items-center justify-between gap-2 border-t border-border/60 pt-2">
-						<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-muted-foreground">
-							{created.label && (
-								<time dateTime={created.iso} className="shrink-0">
-									{created.label}
-								</time>
-							)}
-							{item.authorName && (
-								<>
-									{created.label && <span aria-hidden="true">•</span>}
-									<span className="truncate">
-										{m.common_by_author({ name: item.authorName })}
-									</span>
-								</>
-							)}
-						</div>
-
-						{isAdmin && (
-							<div className="flex shrink-0 items-center gap-1">
-								<AdminCardActions
-									onEdit={() => onEdit(item)}
-									editLabel={m.common_edit_item({ name: displayTitle })}
-									onDelete={() => onDelete(item)}
-									deleteLabel={m.common_delete_item({ name: displayTitle })}
-								/>
-							</div>
+					<footer className="mt-auto flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+						{created.label && (
+							<time dateTime={created.iso} className="shrink-0">
+								{created.label}
+							</time>
+						)}
+						{item.authorName && (
+							<>
+								{created.label && <span aria-hidden="true">•</span>}
+								<span className="truncate">
+									{m.common_by_author({ name: item.authorName })}
+								</span>
+							</>
 						)}
 					</footer>
 				</div>

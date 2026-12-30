@@ -68,11 +68,13 @@ export function AdminCardActions({
 	editLabel,
 	onDelete,
 	deleteLabel,
+	triggerClassName,
 }: {
 	onEdit: () => void;
 	editLabel: string;
 	onDelete: () => void;
 	deleteLabel: string;
+	triggerClassName?: string;
 }) {
 	return (
 		<DropdownMenu>
@@ -84,6 +86,7 @@ export function AdminCardActions({
 						size="icon-sm"
 						aria-label={m.common_actions()}
 						title={m.common_actions()}
+						className={triggerClassName}
 					/>
 				}
 			>
