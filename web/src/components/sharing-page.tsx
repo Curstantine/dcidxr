@@ -22,6 +22,7 @@ import {
 	ReleaseFormatBadge,
 } from "@/components/sharing/release-card-parts";
 import { SortSelect } from "@/components/sort-select";
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/tooltip";
 
 import { META_KEY_BY_CHANNEL, serverMetaQueryOptions } from "@/queries/meta";
@@ -253,39 +254,35 @@ function SharingLayoutToggle({
 	];
 
 	return (
-		<div
-			role="group"
+		<ToggleGroup<ShareLayout>
+			variant="outline"
+			value={[value]}
 			aria-label={m.sharing_layout_aria()}
-			className="inline-flex h-8 shrink-0 items-center rounded-md border border-input bg-background p-0.5"
+			className="shrink-0"
+			onValueChange={(nextValues) => {
+				const next = nextValues[0];
+				if (next === "list" || next === "grid") {
+					onValueChange(next);
+				}
+			}}
 		>
-			{options.map((opt) => {
-				const active = value === opt.value;
-				return (
-					<Tooltip key={opt.value}>
-						<TooltipTrigger
-							render={
-								<button
-									type="button"
-									aria-pressed={active}
-									aria-label={opt.label}
-									title={opt.label}
-									onClick={() => onValueChange(opt.value)}
-									className={cn(
-										"inline-flex size-7 items-center justify-center rounded-sm transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring/50",
-										active
-											? "bg-accent text-foreground"
-											: "text-muted-foreground hover:bg-muted hover:text-foreground",
-									)}
-								/>
-							}
-						>
-							<span className={cn("iconify size-3.5", opt.icon)} aria-hidden="true" />
-						</TooltipTrigger>
-						<TooltipContent>{opt.label}</TooltipContent>
-					</Tooltip>
-				);
-			})}
-		</div>
+			{options.map((opt) => (
+				<Tooltip key={opt.value}>
+					<TooltipTrigger
+						render={
+							<ToggleGroupItem
+								value={opt.value}
+								aria-label={opt.label}
+								title={opt.label}
+							/>
+						}
+					>
+						<span className={cn("iconify size-3.5", opt.icon)} aria-hidden="true" />
+					</TooltipTrigger>
+					<TooltipContent>{opt.label}</TooltipContent>
+				</Tooltip>
+			))}
+		</ToggleGroup>
 	);
 }
 
@@ -478,7 +475,7 @@ function SharingResults({
 			onFetchNextPage={() => fetchNextPage()}
 			listClassName={
 				isGrid
-					? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,15.5rem),1fr))] gap-2"
+					? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-2"
 					: undefined
 			}
 		>
