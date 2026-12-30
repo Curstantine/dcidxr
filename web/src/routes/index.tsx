@@ -541,7 +541,7 @@ function CircleLine({
 			<div
 				className={cn(
 					"flex items-start justify-between gap-2",
-					hasDetails && expanded && "pb-2",
+					hasDetails && expanded && "pb-1",
 				)}
 			>
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
@@ -621,12 +621,17 @@ function CircleLine({
 			</div>
 			{hasDetails && (
 				<div id={panelId} hidden={!expanded}>
-					<ul className="space-y-3 text-xs text-muted-foreground sm:space-y-0 sm:text-sm">
-						{releases.map((release) => (
-							<ReleaseLine key={release.id} release={release} />
-						))}
-					</ul>
-					<InfoLinksRow links={infoLinks} className="mt-2" />
+					{releases.length > 0 && (
+						<ul className="collection-tree text-xs text-muted-foreground sm:text-sm">
+							{releases.map((release) => (
+								<ReleaseLine key={release.id} release={release} />
+							))}
+						</ul>
+					)}
+					<InfoLinksRow
+						links={infoLinks}
+						className={releases.length > 0 ? "mt-2" : "border-t-0 pt-0"}
+					/>
 				</div>
 			)}
 		</ResultListItem>

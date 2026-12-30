@@ -374,6 +374,63 @@
 	contain-intrinsic-size: auto none auto 400px;
 }
 
+.collection-tree {
+	--tree-trunk-x: -0.75rem;
+	--tree-branch-w: 0.5625rem;
+	--tree-branch-y: 0.75rem;
+	position: relative;
+	padding-inline-start: 1.25rem;
+}
+
+@media (width >= 40rem) {
+	.collection-tree {
+		--tree-branch-y: 0.875rem;
+	}
+}
+
+.collection-tree .collection-tree {
+	--tree-branch-y: 0.625rem;
+}
+
+@media (width >= 40rem) {
+	.collection-tree .collection-tree {
+		--tree-branch-y: 0.75rem;
+	}
+}
+
+.collection-tree-item {
+	position: relative;
+}
+
+.collection-tree-item::before,
+.collection-tree-item::after {
+	content: "";
+	position: absolute;
+	inset-inline-start: var(--tree-trunk-x);
+	background-color: var(--border);
+	pointer-events: none;
+}
+
+.collection-tree-item::before {
+	inset-block-start: 0;
+	inset-block-end: 0;
+	inline-size: 1px;
+}
+
+.collection-tree-item:first-child::before {
+	inset-block-start: -0.25rem;
+}
+
+.collection-tree-item:last-child::before {
+	inset-block-end: calc(100% - var(--tree-branch-y) - 1px);
+}
+
+.collection-tree-item::after {
+	inset-block-start: var(--tree-branch-y);
+	inline-size: var(--tree-branch-w);
+	block-size: 1px;
+}
+
 @layer base {
 	* {
 		@apply border-border outline-ring/50;
