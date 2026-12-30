@@ -19,7 +19,6 @@ import (
 	"github.com/Curstantine/dcidxr/crawler/internal/model"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/changelog"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/collections"
-	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/dedupe"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/missing"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/sharing"
 	"github.com/Curstantine/dcidxr/crawler/internal/pipeline/syncpending"
@@ -37,7 +36,6 @@ func printUsage(w io.Writer) {
   crawler [--dir <path>] [--include-collections] [--force-full] [--skip-link-check] [--skip-images] [--max-images <n>] [--skip-notifications] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] all
   crawler [--dir <path>] [--entity <all|collections|missing|change-log|sharing|misc|ost|upload|requests>] [--id <id>] [--force-full] [--skip-link-check] [--skip-notifications] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] sync-pending
   crawler [--dir <path>] [--force-full] [--recheck-dead] [--alive-ttl <dur>] [--unknown-ttl <dur>] [--limit <n>] check-links
-  crawler [--dir <path>] [--dry-run] [--delete-orphans] dedupe-images
   crawler [--dir <path>] [--force-full] [--skip-images] [--max-images <n>] [--skip-notifications] collections all
   crawler [--dir <path>] collections fetch [outputPath] [channelId]
   crawler [--dir <path>] collections transform [inputPath] [outputPath]
@@ -72,8 +70,6 @@ type cliOptions struct {
 	skipNotifications  bool
 	skipCovers         bool
 	maxCovers          int
-	dryRun             bool
-	deleteOrphans      bool
 	recheckDead        bool
 	aliveTTL          time.Duration
 	unknownTTL        time.Duration
@@ -102,8 +98,6 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 	skipNotificationsFlag := fs.Bool("skip-notifications", false, "skip inserting and dispatching release notifications")
 	skipCoversFlag := fs.Bool("skip-images", false, "skip collection image download/upload in 'all' or 'collections all' runs")
 	maxCoversFlag := fs.Int("max-images", collections.DefaultMaxCoversPerRelease, "maximum number of cover images extracted per collection release")
-	dryRunFlag := fs.Bool("dry-run", false, "preview changes without modifying R2 or DB in 'dedupe-images'")
-	deleteOrphansFlag := fs.Bool("delete-orphans", false, "delete unreferenced legacy R2 objects after DB migration in 'dedupe-images'")
 	recheckDeadFlag := fs.Bool("recheck-dead", false, "re-check links previously marked dead")
 	aliveTTLFlag := fs.Duration("alive-ttl", linkcheck.DefaultAliveTTL, "TTL before re-checking alive links")
 	unknownTTLFlag := fs.Duration("unknown-ttl", linkcheck.DefaultUnknownTTL, "TTL before re-checking unknown links")
@@ -138,8 +132,6 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 		skipNotifications:  *skipNotificationsFlag,
 		skipCovers:         *skipCoversFlag,
 		maxCovers:          *maxCoversFlag,
-		dryRun:             *dryRunFlag,
-		deleteOrphans:      *deleteOrphansFlag,
 		recheckDead:        *recheckDeadFlag,
 		aliveTTL:           *aliveTTLFlag,
 		unknownTTL:         *unknownTTLFlag,
@@ -512,15 +504,6 @@ func run(ctx context.Context, args []string) error {
 			linkOpts := cfg.LinkCheck
 			linkOpts.Force = cfg.ForceFull
 			return sharing.CheckLinks(ctx, cfg, model.ShareChannels(), nil, linkOpts)
-		})
-
-	case "dedupe-images":
-		return withDashboard(opts.baseDir, label, []string{"db", "dedupe"}, func() error {
-			_, err := dedupe.RunImages(ctx, cfg, dedupe.Options{
-				DryRun:        opts.dryRun,
-				DeleteOrphans: opts.deleteOrphans,
-			}, nil)
-			return err
 		})
 	}
 

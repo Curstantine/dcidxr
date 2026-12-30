@@ -7,10 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -25,11 +23,7 @@ import (
 	"github.com/aws/smithy-go"
 )
 
-const (
-	CoversPrefix         = "covers/"
-	maxGetObjectBytes    = 50 << 20
-	deleteObjectsMaxBatch = 1000
-)
+const CoversPrefix = "covers/"
 
 var contentAddressedKeyRe = regexp.MustCompile(`^covers/[0-9a-f]{2}/[0-9a-f]{64}\.webp$`)
 
@@ -144,35 +138,6 @@ func (c *Client) HeadObjectExists(ctx context.Context, key string) (bool, error)
 	return true, nil
 }
 
-var ErrObjectNotFound = errors.New("r2: object not found")
-
-func (c *Client) GetObject(ctx context.Context, key string) ([]byte, string, error) {
-	out, err := c.s3.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(c.Bucket),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		if isS3NotFound(err) {
-			return nil, "", fmt.Errorf("%w: %s", ErrObjectNotFound, key)
-		}
-		return nil, "", err
-	}
-	defer out.Body.Close()
-
-	data, err := io.ReadAll(io.LimitReader(out.Body, maxGetObjectBytes+1))
-	if err != nil {
-		return nil, "", err
-	}
-	if int64(len(data)) > maxGetObjectBytes {
-		return nil, "", fmt.Errorf("r2: object %q exceeds %d byte limit", key, maxGetObjectBytes)
-	}
-	ct := ""
-	if out.ContentType != nil {
-		ct = *out.ContentType
-	}
-	return data, ct, nil
-}
-
 func (c *Client) UploadObject(ctx context.Context, key string, body []byte, contentType string) error {
 	_, err := c.s3.PutObject(ctx, &s3.PutObjectInput{
 		Bucket:       aws.String(c.Bucket),
@@ -182,42 +147,4 @@ func (c *Client) UploadObject(ctx context.Context, key string, body []byte, cont
 		CacheControl: aws.String("public, max-age=31536000, immutable"),
 	})
 	return err
-}
-
-func (c *Client) DeleteObjects(ctx context.Context, keys []string) error {
-	unique := work.DedupeByKey(keys, func(k string) string { return k })
-	for chunk := range slices.Chunk(unique, deleteObjectsMaxBatch) {
-		objs := make([]s3types.ObjectIdentifier, 0, len(chunk))
-		for _, k := range chunk {
-			if k == "" {
-				continue
-			}
-			objs = append(objs, s3types.ObjectIdentifier{Key: aws.String(k)})
-		}
-		if len(objs) == 0 {
-			continue
-		}
-		out, err := c.s3.DeleteObjects(ctx, &s3.DeleteObjectsInput{
-			Bucket: aws.String(c.Bucket),
-			Delete: &s3types.Delete{
-				Objects: objs,
-				Quiet:   aws.Bool(true),
-			},
-		})
-		if err != nil {
-			return err
-		}
-		if len(out.Errors) > 0 {
-			first := out.Errors[0]
-			var key, msg string
-			if first.Key != nil {
-				key = *first.Key
-			}
-			if first.Message != nil {
-				msg = *first.Message
-			}
-			return fmt.Errorf("r2: delete %d object(s) failed (first: %s: %s)", len(out.Errors), key, msg)
-		}
-	}
-	return nil
 }
