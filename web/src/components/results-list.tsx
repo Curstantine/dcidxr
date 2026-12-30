@@ -13,6 +13,7 @@ type InfiniteResultsSectionProps = {
 	hasNextPage: boolean;
 	isFetchingNextPage: boolean;
 	onFetchNextPage: () => void;
+	listClassName?: string;
 	children: ReactNode;
 };
 
@@ -23,12 +24,15 @@ export function InfiniteResultsSection({
 	hasNextPage,
 	isFetchingNextPage,
 	onFetchNextPage,
+	listClassName,
 	children,
 }: InfiniteResultsSectionProps) {
 	return (
 		<section id={id} tabIndex={-1} className="mt-1 flex flex-col gap-2">
 			{!isEmpty && (
-				<ul className="overflow-hidden rounded-md border border-border">{children}</ul>
+				<ul className={listClassName ?? "overflow-hidden rounded-md border border-border"}>
+					{children}
+				</ul>
 			)}
 
 			<section className="mt-2 flex justify-center">

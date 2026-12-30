@@ -18,6 +18,7 @@ import type {
 } from "@/types/global-search";
 
 import { buildPrefixTsQuerySql, normalizeSearch } from "./search-helpers";
+import { resolveR2ImageUrls } from "./sharing-images";
 
 import { db } from "@/db";
 
@@ -122,6 +123,7 @@ export const fetchGlobalSearch = createServerFn({ method: "GET" })
 						genre: sharedRelease.genre,
 						linkStatus: sharedRelease.linkStatus,
 						authorName: sharedRelease.authorName,
+						images: sharedRelease.images,
 						createdAt: sharedRelease.createdAt,
 					})
 					.from(sharedRelease)
@@ -132,6 +134,12 @@ export const fetchGlobalSearch = createServerFn({ method: "GET" })
 						desc(sharedRelease.id),
 					)
 					.limit(sharingLimit)
+					.then((rows) =>
+						rows.map((row) => ({
+							...row,
+							images: resolveR2ImageUrls(row.images),
+						})),
+					)
 			: Promise.resolve([]);
 
 		const [sharingCountRows, circleCountRows, circleRows, releases] = await Promise.all([

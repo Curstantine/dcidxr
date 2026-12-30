@@ -19,6 +19,8 @@ export type { SharedLinkCheckStatus };
 
 export type ShareSearchType = "all" | "artist" | "title" | "event";
 
+export type ShareLayout = "list" | "grid";
+
 export const ALLOWED_IMAGE_MIME_TYPES = new Set([
 	"image/jpeg",
 	"image/png",

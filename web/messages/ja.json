@@ -607,5 +607,8 @@
 				"countPlural=other": "{count} 件の結果が見つかりました"
 			}
 		}
-	]
+	],
+	"sharing_layout_aria": "レイアウト",
+	"sharing_layout_list": "リスト",
+	"sharing_layout_grid": "グリッド"
 }

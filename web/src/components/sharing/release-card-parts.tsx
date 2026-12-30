@@ -147,9 +147,11 @@ export function ReleaseFormatBadge({
 export function CopyLinksButton({
 	urls,
 	successMessage,
+	compact = false,
 }: {
 	urls: readonly string[];
 	successMessage?: string;
+	compact?: boolean;
 }) {
 	const message = successMessage ?? m.common_copied_links();
 	return (
@@ -157,11 +159,14 @@ export function CopyLinksButton({
 			type="button"
 			size="sm"
 			variant="outline"
-			className="w-7 px-0 sm:w-auto sm:px-2.5"
+			className={compact ? "w-7 px-0" : "w-7 px-0 sm:w-auto sm:px-2.5"}
+			title={compact ? m.common_copy_links() : undefined}
 			onClick={() => void copyToClipboard(urls.join("\n"), message)}
 		>
 			<span className="iconify size-3 lucide--copy" aria-hidden="true" />
-			<span className="sr-only sm:not-sr-only">{m.common_copy_links()}</span>
+			<span className={compact ? "sr-only" : "sr-only sm:not-sr-only"}>
+				{m.common_copy_links()}
+			</span>
 		</Button>
 	);
 }
@@ -199,9 +204,15 @@ function formatCheckedTooltip(link: SharedDownloadLink): {
 	}
 }
 
-export function ReleaseDownloadLinks({ links }: { links: readonly SharedDownloadLink[] }) {
+export function ReleaseDownloadLinks({
+	links,
+	className,
+}: {
+	links: readonly SharedDownloadLink[];
+	className?: string;
+}) {
 	return (
-		<ul className="mb-3 flex flex-wrap items-center gap-1.5">
+		<ul className={cn("mb-3 flex flex-wrap items-center gap-1.5", className)}>
 			{links.map((link, idx) => {
 				const label = link.label ?? link.host;
 
@@ -348,18 +359,42 @@ export function ReleaseCoverThumbnail({
 	title,
 	index,
 	size = "md",
+	variant = "thumbnail",
+	priority = "default",
 	onOpenLightbox,
 }: {
 	images: string[];
 	title: string;
 	index: number;
-	size?: "sm" | "md";
+	size?: "xs" | "sm" | "md";
+	variant?: "thumbnail" | "card";
+	priority?: "default" | "modal";
 	onOpenLightbox: (images: string[], title: string) => void;
 }) {
 	const coverSrc = images[0];
 	const { imgRef, isLoaded, handleLoadOrError } = useCachedImageLoad(coverSrc ?? null);
 	const isCoverLoading = Boolean(coverSrc && !isLoaded);
-	const dimension = size === "sm" ? 96 : 128;
+	const isCard = variant === "card";
+	const isCompact = size === "xs";
+	const dimension = isCard ? 320 : isCompact ? 48 : size === "sm" ? 96 : 128;
+	const fetchPriority =
+		priority === "modal"
+			? undefined
+			: isCard
+				? index < 3
+					? "high"
+					: undefined
+				: index === 0
+					? "high"
+					: undefined;
+	const loading =
+		priority === "modal" || isCard
+			? index >= 6
+				? "lazy"
+				: undefined
+			: index >= 2
+				? "lazy"
+				: undefined;
 
 	return (
 		<button
@@ -367,8 +402,18 @@ export function ReleaseCoverThumbnail({
 			onClick={() => onOpenLightbox(images, title)}
 			aria-label={m.sharing_view_covers_aria({ count: images.length, title })}
 			className={cn(
-				"relative mx-auto aspect-square w-full max-w-64 shrink-0 cursor-pointer overflow-hidden rounded-md border border-border bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:mx-0",
-				size === "sm" ? "sm:size-24" : "sm:size-32",
+				"relative block aspect-square shrink-0 cursor-pointer overflow-hidden bg-muted focus-visible:outline-2 focus-visible:outline-ring",
+				isCard
+					? "w-full border-b border-border focus-visible:-outline-offset-2"
+					: cn(
+							"rounded-md border border-border",
+							isCompact
+								? "size-12"
+								: cn(
+										"mx-auto w-full max-w-64 sm:mx-0",
+										size === "sm" ? "sm:size-24" : "sm:size-32",
+									),
+						),
 			)}
 		>
 			{isCoverLoading && (
@@ -377,7 +422,10 @@ export function ReleaseCoverThumbnail({
 					aria-hidden="true"
 				>
 					<span
-						className="iconify size-4 animate-spin text-muted-foreground lucide--loader-2"
+						className={cn(
+							"iconify animate-spin text-muted-foreground lucide--loader-2",
+							isCompact ? "size-3" : "size-4",
+						)}
 						aria-hidden="true"
 					/>
 				</div>
@@ -389,17 +437,27 @@ export function ReleaseCoverThumbnail({
 				width={dimension}
 				height={dimension}
 				decoding="async"
-				fetchPriority={index === 0 ? "high" : undefined}
-				loading={index >= 2 ? "lazy" : undefined}
+				fetchPriority={fetchPriority}
+				loading={loading}
 				onLoad={handleLoadOrError}
 				onError={handleLoadOrError}
-				className={`size-full object-cover transition-opacity duration-150 ${
+				className={`block size-full object-cover transition-opacity duration-150 ${
 					isCoverLoading ? "opacity-0" : "opacity-100"
 				}`}
 			/>
 			{images.length > 1 && (
-				<span className="pointer-events-none absolute right-1 bottom-1 inline-flex items-center gap-0.5 bg-background/85 px-1 py-0.5 text-[10px] font-medium text-foreground backdrop-blur-xs">
-					<span className="iconify size-2.5 lucide--images" aria-hidden="true" />
+				<span
+					className={cn(
+						"pointer-events-none absolute inline-flex items-center gap-0.5 bg-background/85 font-medium text-foreground backdrop-blur-xs",
+						isCompact
+							? "right-0.5 bottom-0.5 rounded-xs px-1 text-[9px] leading-3.5"
+							: "right-1 bottom-1 px-1 py-0.5 text-[10px]",
+					)}
+				>
+					<span
+						className={cn("iconify lucide--images", isCompact ? "size-2" : "size-2.5")}
+						aria-hidden="true"
+					/>
 					{images.length}
 				</span>
 			)}

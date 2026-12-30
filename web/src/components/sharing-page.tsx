@@ -14,13 +14,15 @@ import { SearchInput } from "@/components/search-input";
 import {
 	CopyLinksButton,
 	formatReleaseDisplayTitle,
+	InfoLinksRow,
 	ReleaseCardLayout,
+	ReleaseCoverThumbnail,
 	ReleaseDetailsFooter,
 	ReleaseDownloadLinks,
 	ReleaseFormatBadge,
 } from "@/components/sharing/release-card-parts";
 import { SortSelect } from "@/components/sort-select";
-import { TooltipProvider } from "@/components/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/tooltip";
 
 import { META_KEY_BY_CHANNEL, serverMetaQueryOptions } from "@/queries/meta";
 import { resolveEffectiveSort } from "@/queries/search-helpers";
@@ -34,16 +36,19 @@ import {
 	getShareLinkStatusItems,
 	getShareSearchTypeItems,
 } from "@/utils/grammar";
+import { renderTextWithLinks } from "@/utils/links";
 
 import type {
 	ShareChannel,
 	ShareFormatFilter,
+	ShareLayout,
 	ShareLinkStatusFilter,
 	ShareSearchType,
 } from "@/types/sharing";
 import type { SortOption } from "@/types/sort";
 
 import { useSearchNavigation } from "@/hooks/use-search-navigation";
+import { useSharingLayout } from "@/hooks/use-sharing-layout";
 import { useShowCovers } from "@/hooks/use-show-covers";
 
 const ImageLightbox = lazy(() =>
@@ -121,6 +126,7 @@ export function SharingPage({
 	sort,
 }: SharingPageProps) {
 	const [showCovers] = useShowCovers();
+	const [layout, setLayout] = useSharingLayout();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editTarget, setEditTarget] = useState<FetchSharingShape["releases"][number] | null>(
 		null,
@@ -147,20 +153,8 @@ export function SharingPage({
 			title={getShareChannelHeading(channel)}
 			footer={<ServerMetaFooter keys={META_KEY_BY_CHANNEL[channel]} />}
 		>
-			<SharingForm
-				channel={channel}
-				isAdmin={isAdmin}
-				search={search}
-				searchType={searchType}
-				format={format}
-				linkStatus={linkStatus}
-				releaseId={releaseId}
-				sort={sort}
-				onOpenCreate={handleOpenCreate}
-			/>
-
-			<Suspense fallback={<ResultsFallback />}>
-				<SharingResults
+			<TooltipProvider delay={250}>
+				<SharingForm
 					channel={channel}
 					isAdmin={isAdmin}
 					search={search}
@@ -169,12 +163,29 @@ export function SharingPage({
 					linkStatus={linkStatus}
 					releaseId={releaseId}
 					sort={sort}
-					showCovers={showCovers}
-					onEdit={setEditTarget}
-					onDelete={setDeleteTarget}
-					onOpenLightbox={handleOpenLightbox}
+					layout={layout}
+					onLayoutChange={setLayout}
+					onOpenCreate={handleOpenCreate}
 				/>
-			</Suspense>
+
+				<Suspense fallback={<ResultsFallback />}>
+					<SharingResults
+						channel={channel}
+						isAdmin={isAdmin}
+						search={search}
+						searchType={searchType}
+						format={format}
+						linkStatus={linkStatus}
+						releaseId={releaseId}
+						sort={sort}
+						layout={layout}
+						showCovers={showCovers}
+						onEdit={setEditTarget}
+						onDelete={setDeleteTarget}
+						onOpenLightbox={handleOpenLightbox}
+					/>
+				</Suspense>
+			</TooltipProvider>
 
 			{lightbox !== null && (
 				<Suspense fallback={null}>
@@ -229,6 +240,55 @@ export function SharingPage({
 	);
 }
 
+function SharingLayoutToggle({
+	value,
+	onValueChange,
+}: {
+	value: ShareLayout;
+	onValueChange: (next: ShareLayout) => void;
+}) {
+	const options: readonly { value: ShareLayout; label: string; icon: string }[] = [
+		{ value: "list", label: m.sharing_layout_list(), icon: "lucide--list" },
+		{ value: "grid", label: m.sharing_layout_grid(), icon: "lucide--layout-grid" },
+	];
+
+	return (
+		<div
+			role="group"
+			aria-label={m.sharing_layout_aria()}
+			className="inline-flex h-8 shrink-0 items-center rounded-md border border-input bg-background p-0.5"
+		>
+			{options.map((opt) => {
+				const active = value === opt.value;
+				return (
+					<Tooltip key={opt.value}>
+						<TooltipTrigger
+							render={
+								<button
+									type="button"
+									aria-pressed={active}
+									aria-label={opt.label}
+									title={opt.label}
+									onClick={() => onValueChange(opt.value)}
+									className={cn(
+										"inline-flex size-7 items-center justify-center rounded-sm transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring/50",
+										active
+											? "bg-accent text-foreground"
+											: "text-muted-foreground hover:bg-muted hover:text-foreground",
+									)}
+								/>
+							}
+						>
+							<span className={cn("iconify size-3.5", opt.icon)} aria-hidden="true" />
+						</TooltipTrigger>
+						<TooltipContent>{opt.label}</TooltipContent>
+					</Tooltip>
+				);
+			})}
+		</div>
+	);
+}
+
 function SharingForm({
 	channel,
 	isAdmin,
@@ -238,6 +298,8 @@ function SharingForm({
 	linkStatus,
 	releaseId,
 	sort,
+	layout,
+	onLayoutChange,
 	onOpenCreate,
 }: {
 	channel: ShareChannel;
@@ -248,6 +310,8 @@ function SharingForm({
 	linkStatus: ShareLinkStatusFilter;
 	releaseId?: number;
 	sort?: SortOption;
+	layout: ShareLayout;
+	onLayoutChange: (next: ShareLayout) => void;
 	onOpenCreate: () => void;
 }) {
 	const routePath = `/${channel}` as const;
@@ -291,24 +355,30 @@ function SharingForm({
 						onChange={(value) => queueSearchPreload.maybeExecute(value)}
 					/>
 
-					<Button
-						type="button"
-						size="icon"
-						aria-label={
-							isAdmin
-								? m.sharing_add_release_aria({
-										channel: getShareChannelHeading(channel),
-									})
-								: m.sharing_submit_release_aria({
-										channel: getShareChannelTag(channel),
-									})
-						}
-						title={isAdmin ? m.sharing_add_release() : m.sharing_submit_for_approval()}
-						className="shrink-0 lg:order-last"
-						onClick={onOpenCreate}
-					>
-						<span className="iconify lucide--plus" aria-hidden="true" />
-					</Button>
+					<div className="flex shrink-0 items-center gap-1 lg:order-last">
+						<SharingLayoutToggle value={layout} onValueChange={onLayoutChange} />
+
+						<Button
+							type="button"
+							size="icon"
+							aria-label={
+								isAdmin
+									? m.sharing_add_release_aria({
+											channel: getShareChannelHeading(channel),
+										})
+									: m.sharing_submit_release_aria({
+											channel: getShareChannelTag(channel),
+										})
+							}
+							title={
+								isAdmin ? m.sharing_add_release() : m.sharing_submit_for_approval()
+							}
+							className="shrink-0"
+							onClick={onOpenCreate}
+						>
+							<span className="iconify lucide--plus" aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 
 				<FilterSelect<ShareFormatFilter>
@@ -364,6 +434,7 @@ function SharingResults({
 	linkStatus,
 	releaseId,
 	sort,
+	layout,
 	showCovers,
 	onEdit,
 	onDelete,
@@ -377,6 +448,7 @@ function SharingResults({
 	linkStatus: ShareLinkStatusFilter;
 	releaseId?: number;
 	sort?: SortOption;
+	layout: ShareLayout;
 	showCovers: boolean;
 	onEdit: (item: FetchSharingShape["releases"][number]) => void;
 	onDelete: (item: FetchSharingShape["releases"][number]) => void;
@@ -395,17 +467,35 @@ function SharingResults({
 	);
 
 	const releases = data.pages.flatMap((p) => p.releases);
+	const isGrid = layout === "grid";
 
 	return (
-		<TooltipProvider delay={250}>
-			<InfiniteResultsSection
-				isEmpty={releases.length === 0}
-				emptyMessage={m.sharing_empty()}
-				hasNextPage={hasNextPage}
-				isFetchingNextPage={isFetchingNextPage}
-				onFetchNextPage={() => fetchNextPage()}
-			>
-				{releases.map((item, index) => (
+		<InfiniteResultsSection
+			isEmpty={releases.length === 0}
+			emptyMessage={m.sharing_empty()}
+			hasNextPage={hasNextPage}
+			isFetchingNextPage={isFetchingNextPage}
+			onFetchNextPage={() => fetchNextPage()}
+			listClassName={
+				isGrid
+					? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,15.5rem),1fr))] gap-2"
+					: undefined
+			}
+		>
+			{releases.map((item, index) =>
+				isGrid ? (
+					<SharedReleaseGridCard
+						key={item.id}
+						item={item}
+						index={index}
+						deferred={index >= 9}
+						showCovers={showCovers}
+						isAdmin={isAdmin}
+						onEdit={onEdit}
+						onDelete={onDelete}
+						onOpenLightbox={onOpenLightbox}
+					/>
+				) : (
 					<SharedReleaseCard
 						key={item.id}
 						item={item}
@@ -417,9 +507,9 @@ function SharingResults({
 						onDelete={onDelete}
 						onOpenLightbox={onOpenLightbox}
 					/>
-				))}
-			</InfiniteResultsSection>
-		</TooltipProvider>
+				),
+			)}
+		</InfiniteResultsSection>
 	);
 }
 
@@ -516,5 +606,140 @@ function SharedReleaseCard({
 		>
 			{cardContent}
 		</ReleaseCardLayout>
+	);
+}
+
+function SharedReleaseGridCard({
+	item,
+	index,
+	deferred,
+	showCovers,
+	isAdmin,
+	onEdit,
+	onDelete,
+	onOpenLightbox,
+}: {
+	item: FetchSharingShape["releases"][number];
+	index: number;
+	deferred?: boolean;
+	showCovers: boolean;
+	isAdmin: boolean;
+	onEdit: (item: FetchSharingShape["releases"][number]) => void;
+	onDelete: (item: FetchSharingShape["releases"][number]) => void;
+	onOpenLightbox: (images: string[], title: string) => void;
+}) {
+	const created = formatDateDisplay(item.createdAt);
+	const displayTitle = formatReleaseDisplayTitle(item);
+	const liveUrls = item.downloadLinks.filter((l) => l.status !== "dead").map((l) => l.url);
+	const copyUrls = liveUrls.length > 0 ? liveUrls : item.downloadLinks.map((l) => l.url);
+
+	return (
+		<li
+			className={cn(
+				"flex flex-col overflow-hidden rounded-md border border-border bg-card",
+				deferred && "sharing-grid-item-deferred",
+			)}
+		>
+			<article className="flex h-full flex-col">
+				{showCovers &&
+					(item.images.length > 0 ? (
+						<ReleaseCoverThumbnail
+							images={item.images}
+							title={displayTitle}
+							index={index}
+							variant="card"
+							onOpenLightbox={onOpenLightbox}
+						/>
+					) : (
+						<div
+							aria-hidden="true"
+							className="flex aspect-square w-full shrink-0 items-center justify-center border-b border-border bg-muted/50 text-muted-foreground/50"
+						>
+							<span className="iconify size-10 lucide--disc-3" aria-hidden="true" />
+						</div>
+					))}
+
+				<div className="flex flex-1 flex-col gap-2 p-2.5">
+					<header className="flex flex-col gap-1.5">
+						<h2 className="line-clamp-2 text-sm leading-snug font-medium">
+							{item.catalog && (
+								<span className="text-muted-foreground">[{item.catalog}] </span>
+							)}
+							{displayTitle}
+						</h2>
+
+						{(item.event ||
+							item.format ||
+							item.formatKind !== "other" ||
+							item.linkStatus === "dead") && (
+							<div className="flex flex-wrap items-center gap-1">
+								{item.event && (
+									<Badge variant="outline" className="cursor-default">
+										{item.event}
+									</Badge>
+								)}
+								<ReleaseFormatBadge
+									format={item.format}
+									formatKind={item.formatKind}
+								/>
+								{item.linkStatus === "dead" && (
+									<Badge variant="destructive" className="cursor-default">
+										{m.sharing_dead_links()}
+									</Badge>
+								)}
+							</div>
+						)}
+
+						{item.genre && (
+							<p className="truncate text-xs text-muted-foreground">
+								{m.common_genre_value({ genre: item.genre })}
+							</p>
+						)}
+					</header>
+
+					<ReleaseDownloadLinks links={item.downloadLinks} className="mb-0" />
+
+					{item.notes && (
+						<div className="border-t border-border/60 pt-2">
+							<p className="line-clamp-2 text-xs whitespace-pre-line text-muted-foreground">
+								{renderTextWithLinks(item.notes)}
+							</p>
+						</div>
+					)}
+
+					<InfoLinksRow links={item.infoLinks} />
+
+					<footer className="mt-auto flex items-center justify-between gap-2 border-t border-border/60 pt-2">
+						<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-muted-foreground">
+							{created.label && (
+								<time dateTime={created.iso} className="shrink-0">
+									{created.label}
+								</time>
+							)}
+							{item.authorName && (
+								<>
+									{created.label && <span aria-hidden="true">•</span>}
+									<span className="truncate">
+										{m.common_by_author({ name: item.authorName })}
+									</span>
+								</>
+							)}
+						</div>
+
+						<div className="flex shrink-0 items-center gap-1">
+							<CopyLinksButton urls={copyUrls} compact />
+							{isAdmin && (
+								<AdminCardActions
+									onEdit={() => onEdit(item)}
+									editLabel={m.common_edit_item({ name: displayTitle })}
+									onDelete={() => onDelete(item)}
+									deleteLabel={m.common_delete_item({ name: displayTitle })}
+								/>
+							)}
+						</div>
+					</footer>
+				</div>
+			</article>
+		</li>
 	);
 }

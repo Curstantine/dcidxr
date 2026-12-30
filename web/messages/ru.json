@@ -619,5 +619,8 @@
 				"countPlural=other": "Найдено результатов: {count}"
 			}
 		}
-	]
+	],
+	"sharing_layout_aria": "Вид",
+	"sharing_layout_list": "Список",
+	"sharing_layout_grid": "Сетка"
 }

@@ -23,6 +23,7 @@ export type GlobalSearchSharingItem = {
 	genre: string | null;
 	linkStatus: ShareLinkStatus;
 	authorName: string | null;
+	images: string[];
 	createdAt: Date | string;
 };
 

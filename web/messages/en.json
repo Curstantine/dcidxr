@@ -611,5 +611,8 @@
 				"countPlural=other": "{count} results found"
 			}
 		}
-	]
+	],
+	"sharing_layout_aria": "Layout",
+	"sharing_layout_list": "List",
+	"sharing_layout_grid": "Grid"
 }

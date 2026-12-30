@@ -3,9 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
+	lazy,
 	type KeyboardEvent as ReactKeyboardEvent,
 	type MouseEvent,
+	Suspense,
 	type SubmitEvent,
+	useCallback,
 	useEffect,
 	useId,
 	useRef,
@@ -31,6 +34,7 @@ import {
 } from "@/components/input-group";
 import {
 	formatReleaseDisplayTitle,
+	ReleaseCoverThumbnail,
 	ReleaseFormatBadge,
 } from "@/components/sharing/release-card-parts";
 import { StatusIndicator } from "@/components/status-indicator";
@@ -47,6 +51,14 @@ import type {
 	GlobalSearchSharingItem,
 } from "@/types/global-search";
 import type { ShareChannel } from "@/types/sharing";
+
+import { useShowCovers } from "@/hooks/use-show-covers";
+
+const ImageLightbox = lazy(() =>
+	import("@/components/image-lightbox").then((m) => ({
+		default: m.ImageLightbox,
+	})),
+);
 
 const EMPTY_COUNTS: GlobalSearchCounts = {
 	collections: 0,
@@ -144,10 +156,20 @@ function GlobalSearchDialog({
 }) {
 	const inputId = useId();
 	const inputRef = useRef<HTMLInputElement>(null);
+	const [showCovers] = useShowCovers();
+	const [lightbox, setLightbox] = useState<{
+		title: string;
+		images: string[];
+		index: number;
+	} | null>(null);
 	const [immediateQuery, setImmediateQuery] = useState<string | null>(null);
 	const [debouncedQuery, debouncer] = useDebouncedValue(searchQuery, { wait: 250 }, (state) => ({
 		isPending: state.isPending,
 	}));
+
+	const handleOpenLightbox = useCallback((images: string[], title: string) => {
+		setLightbox({ title, images, index: 0 });
+	}, []);
 
 	useEffect(() => {
 		if (open) {
@@ -183,6 +205,7 @@ function GlobalSearchDialog({
 
 	const circles = hasQuery ? (query.data?.circles ?? []) : [];
 	const releases = hasQuery ? (query.data?.releases ?? []) : [];
+	const showSharingCovers = showCovers && releases.some((release) => release.images.length > 0);
 	const showCirclesSection =
 		effectiveCanAccessCollections &&
 		(scope === "all" || scope === "collections") &&
@@ -260,8 +283,18 @@ function GlobalSearchDialog({
 	return (
 		<Dialog
 			open={open}
-			onOpenChange={(nextOpen) => {
-				if (!nextOpen) onClose();
+			onOpenChange={(nextOpen, eventDetails) => {
+				if (!nextOpen) {
+					if (
+						lightbox !== null &&
+						(eventDetails.reason === "escape-key" ||
+							eventDetails.reason === "outside-press")
+					) {
+						eventDetails.cancel();
+						return;
+					}
+					onClose();
+				}
 			}}
 		>
 			<DialogContent
@@ -511,10 +544,13 @@ function GlobalSearchDialog({
 										role="list"
 										className="divide-y divide-border overflow-hidden rounded-md border border-border"
 									>
-										{releases.map((release) => (
+										{releases.map((release, index) => (
 											<GlobalSearchSharingRow
 												key={release.id}
 												item={release}
+												index={index}
+												showCoverSlot={showSharingCovers}
+												onOpenLightbox={handleOpenLightbox}
 												onNavigateClick={handleNavigateClick}
 											/>
 										))}
@@ -524,6 +560,21 @@ function GlobalSearchDialog({
 						</div>
 					)}
 				</div>
+
+				{lightbox !== null && (
+					<Suspense fallback={null}>
+						<ImageLightbox
+							open
+							title={lightbox.title}
+							images={lightbox.images}
+							index={lightbox.index}
+							onIndexChange={(nextIndex) =>
+								setLightbox((prev) => (prev ? { ...prev, index: nextIndex } : null))
+							}
+							onClose={() => setLightbox(null)}
+						/>
+					</Suspense>
+				)}
 			</DialogContent>
 		</Dialog>
 	);
@@ -562,63 +613,91 @@ function GlobalSearchCircleRow({
 
 function GlobalSearchSharingRow({
 	item,
+	index,
+	showCoverSlot,
+	onOpenLightbox,
 	onNavigateClick,
 }: {
 	item: GlobalSearchSharingItem;
+	index: number;
+	showCoverSlot: boolean;
+	onOpenLightbox: (images: string[], title: string) => void;
 	onNavigateClick: (e: MouseEvent<HTMLAnchorElement>) => void;
 }) {
 	const created = formatDateDisplay(item.createdAt);
 	const displayTitle = formatReleaseDisplayTitle(item);
 
 	return (
-		<li>
+		<li className="flex items-start transition-colors focus-within:bg-accent/60 hover:bg-accent/60">
+			{showCoverSlot && (
+				<div className="shrink-0 py-2 pl-3">
+					{item.images.length > 0 ? (
+						<ReleaseCoverThumbnail
+							images={item.images}
+							title={displayTitle}
+							index={index}
+							size="xs"
+							priority="modal"
+							onOpenLightbox={onOpenLightbox}
+						/>
+					) : (
+						<div
+							aria-hidden="true"
+							className="flex size-12 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground"
+						>
+							<span className="iconify size-4 lucide--image" aria-hidden="true" />
+						</div>
+					)}
+				</div>
+			)}
 			<Link
 				to={`/${item.channel}`}
 				search={{ releaseId: item.id }}
 				onClick={onNavigateClick}
-				className="flex items-start gap-2.5 px-3 py-2 text-left transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
+				className={cn(
+					"min-w-0 flex-1 space-y-1 py-2 pr-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+					showCoverSlot ? "pl-2.5" : "pl-3",
+				)}
 			>
-				<div className="min-w-0 flex-1 space-y-1">
-					<div className="flex flex-wrap items-center gap-1.5">
-						<Badge variant="outline" className="shrink-0 font-mono">
-							{getShareChannelTag(item.channel)}
-						</Badge>
-						<span className="text-xs font-medium text-foreground">
-							{item.catalog && (
-								<span className="text-muted-foreground">[{item.catalog}] </span>
+				<div className="flex flex-wrap items-center gap-1.5">
+					<Badge variant="outline" className="shrink-0 font-mono">
+						{getShareChannelTag(item.channel)}
+					</Badge>
+					<span className="text-xs font-medium text-foreground">
+						{item.catalog && (
+							<span className="text-muted-foreground">[{item.catalog}] </span>
+						)}
+						{displayTitle}
+					</span>
+					<ReleaseFormatBadge format={item.format} formatKind={item.formatKind} />
+					{item.linkStatus === "dead" && (
+						<Badge variant="destructive">{m.sharing_dead_links()}</Badge>
+					)}
+				</div>
+				<div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+					{item.event && (
+						<>
+							<span>{item.event}</span>
+							{(created.label || item.authorName || item.genre) && (
+								<span aria-hidden="true">•</span>
 							)}
-							{displayTitle}
-						</span>
-						<ReleaseFormatBadge format={item.format} formatKind={item.formatKind} />
-						{item.linkStatus === "dead" && (
-							<Badge variant="destructive">{m.sharing_dead_links()}</Badge>
-						)}
-					</div>
-					<div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
-						{item.event && (
-							<>
-								<span>{item.event}</span>
-								{(created.label || item.authorName || item.genre) && (
-									<span aria-hidden="true">•</span>
-								)}
-							</>
-						)}
-						{created.label && <time dateTime={created.iso}>{created.label}</time>}
-						{item.authorName && (
-							<>
-								{created.label && <span aria-hidden="true">•</span>}
-								<span>{m.common_by_author({ name: item.authorName })}</span>
-							</>
-						)}
-						{item.genre && (
-							<>
-								{(created.label || item.authorName) && (
-									<span aria-hidden="true">•</span>
-								)}
-								<span>{m.common_genre_value({ genre: item.genre })}</span>
-							</>
-						)}
-					</div>
+						</>
+					)}
+					{created.label && <time dateTime={created.iso}>{created.label}</time>}
+					{item.authorName && (
+						<>
+							{created.label && <span aria-hidden="true">•</span>}
+							<span>{m.common_by_author({ name: item.authorName })}</span>
+						</>
+					)}
+					{item.genre && (
+						<>
+							{(created.label || item.authorName) && (
+								<span aria-hidden="true">•</span>
+							)}
+							<span>{m.common_genre_value({ genre: item.genre })}</span>
+						</>
+					)}
 				</div>
 			</Link>
 		</li>

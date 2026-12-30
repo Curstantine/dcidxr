@@ -365,6 +365,11 @@
 	contain-intrinsic-size: auto none auto 120px;
 }
 
+.sharing-grid-item-deferred {
+	content-visibility: auto;
+	contain-intrinsic-size: auto none auto 400px;
+}
+
 @layer base {
 	* {
 		@apply border-border outline-ring/50;

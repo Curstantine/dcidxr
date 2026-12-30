@@ -607,5 +607,8 @@
 				"countPlural=other": "{count} hasil ditemukan"
 			}
 		}
-	]
+	],
+	"sharing_layout_aria": "Tata letak",
+	"sharing_layout_list": "Daftar",
+	"sharing_layout_grid": "Kisi"
 }
